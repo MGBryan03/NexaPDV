@@ -19,6 +19,9 @@ export const Route = createFileRoute("/_authenticated/produtos")({
   component: Produtos,
 });
 
+// Lista fixa e definitiva de categorias do Bar do Naldo
+const CATEGORIES = ["Cervejas", "Refrigerantes", "Águas / Sucos", "Destilados", "Porções", "Petiscos / Petisquetes", "Cigarros / Tabacaria"];
+
 const schema = z.object({
   name: z.string().trim().min(2, "Nome muito curto").max(100),
   barcode: z.string().trim().max(50).optional().transform((v) => v || null),
@@ -62,7 +65,7 @@ function Produtos() {
     toast.success("Estoque atualizado"); setAdj(null); qc.invalidateQueries({ queryKey: ["products"] });
   }
 
-  const f = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((s) => s && { ...s, [k]: e.target.value });
+  const f = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm((s) => s && { ...s, [k]: e.target.value });
 
   return (
     <div className="space-y-4">
@@ -103,13 +106,26 @@ function Produtos() {
             <div className="grid grid-cols-2 gap-3">
               <div className="col-span-2 space-y-1"><Label>Nome</Label><Input value={form.name} onChange={f("name")} /></div>
               <div className="space-y-1"><Label>Código de barras</Label><Input value={form.barcode} onChange={f("barcode")} placeholder="Leia com o leitor" /></div>
-              <div className="space-y-1"><Label>Categoria</Label><Input value={form.category} onChange={f("category")} list="cats" /></div>
+              
+              {/* CAMPO DE SELEÇÃO AJUSTADO: Agora exibe uma caixinha de clique nativa muito mais estável */}
+              <div className="space-y-1">
+                <Label>Categoria</Label>
+                <select 
+                  value={form.category} 
+                  onChange={f("category")} 
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {CATEGORIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+
               <div className="space-y-1"><Label>Preço de venda</Label><Input inputMode="decimal" value={form.price} onChange={f("price")} /></div>
               <div className="space-y-1"><Label>Custo</Label><Input inputMode="decimal" value={form.cost} onChange={f("cost")} /></div>
               {!form.id && <div className="space-y-1"><Label>Estoque inicial</Label><Input inputMode="numeric" value={form.stock} onChange={f("stock")} /></div>}
               <div className="space-y-1"><Label>Estoque mínimo</Label><Input inputMode="numeric" value={form.min_stock} onChange={f("min_stock")} /></div>
               <div className="col-span-2 flex items-center gap-2"><Switch checked={form.active} onCheckedChange={(v) => setForm({ ...form, active: v })} /><Label>Ativo no PDV</Label></div>
-              <datalist id="cats">{["Cervejas", "Refrigerantes", "Água", "Destilados", "Porções", "Petiscos"].map((c) => <option key={c} value={c} />)}</datalist>
             </div>
           )}
           <DialogFooter><Button onClick={save}>Salvar</Button></DialogFooter>
