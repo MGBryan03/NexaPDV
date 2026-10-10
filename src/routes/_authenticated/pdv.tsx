@@ -109,7 +109,8 @@ function PDV() {
           total_amount: total,
           amount_paid: paidNum,
           discount: disc,
-          payment_method: method
+          payment_method: method,
+          cash_session_id: session.id
         })
         .select()
         .single();

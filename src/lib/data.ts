@@ -27,15 +27,16 @@ export const openSessionQuery = {
   },
 };
 
-// Processa todo o resumo financeiro exibido na aba do Caixa
+// Processa todo o resumo financeiro filtrando APENAS o turno atual
 export async function sessionSummary(sessionId: string, openingAmount: number) {
-  // 1. Busca todas as vendas realizadas no banco
+  // 1. Busca APENAS as vendas vinculadas a este caixa específico
   const { data: sales, error: salesError } = await supabase
     .from("sales")
-    .select("*");
+    .select("*")
+    .eq("cash_session_id", sessionId); // <-- Filtro adicionado aqui!
   if (salesError) throw salesError;
 
-  // 2. Busca suprimentos e sangrias (se a tabela existir)
+  // 2. Busca suprimentos e sangrias desta sessão
   let movs: any[] = [];
   try {
     const { data } = await supabase
@@ -60,7 +61,7 @@ export async function sessionSummary(sessionId: string, openingAmount: number) {
   let supAmount = 0;
   let sanAmount = 0;
 
-  // Soma os valores das vendas reais
+  // Soma os valores das vendas reais deste turno
   sales?.forEach((s) => {
     const amt = Number(s.total_amount) || 0;
     totalSales += amt;
@@ -76,6 +77,7 @@ export async function sessionSummary(sessionId: string, openingAmount: number) {
     if (m.kind === "sangria") sanAmount += amt;
   });
 
+  // O cálculo do dinheiro esperado agora começa estritamente a partir do troco inicial deste turno!
   const expectedCash = openingAmount + byMethod.dinheiro + supAmount - sanAmount;
 
   return {
