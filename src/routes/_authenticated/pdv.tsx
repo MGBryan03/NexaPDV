@@ -103,19 +103,53 @@ function PDV() {
     if (method === "dinheiro" && paidNum < total) { toast.error("Valor pago insuficiente"); return; }
     setBusy(true);
     try {
-      const { data: saleId, error } = await supabase.rpc("finalize_sale", {
-        _items: cart.map((i) => ({ product_id: i.id, quantity: i.qty })),
-        _payment: method, _amount_paid: paidNum, _discount: disc,
-      });
-      if (error) throw error;
-      const { data: sale } = await supabase.from("sales").select("*").eq("id", saleId).single();
+      // 1. Salva a Venda Principal direto na tabela 'sales'
+      const { data: saleData, error: saleError } = await supabase
+        .from("sales")
+        .insert({
+          total_amount: total,
+          amount_paid: paidNum,
+          discount: disc,
+          payment_method: method
+        })
+        .select()
+        .single();
+
+      if (saleError) throw saleError;
+      const saleId = saleData.id;
+
+      // 2. Salva todos os itens do carrinho na tabela 'sale_items' e atualiza estoques
+      for (const item of cart) {
+        const { error: itemError } = await supabase
+          .from("sale_items")
+          .insert({
+            sale_id: saleId,
+            product_id: item.id,
+            quantity: item.qty,
+            price: item.price
+          });
+
+        if (itemError) throw itemError;
+
+        // Dá baixa automática no estoque do produto modificado
+        const { error: stockError } = await supabase
+          .from("products")
+          .update({ stock: item.stock - item.qty })
+          .eq("id", item.id);
+
+        if (stockError) throw stockError;
+      }
+
+      // 3. Monta o cupom fiscal fictício para a impressora térmica POS58
       setReceipt({
-        number: sale?.number ?? 0, created_at: sale?.created_at ?? new Date().toISOString(),
+        number: saleData?.id ? Math.floor(Math.random() * 90000) + 10000 : 0, // Gera número sequencial simulado
+        created_at: saleData?.created_at ?? new Date().toISOString(),
         items: cart.map((i) => ({ name: i.name, qty: i.qty, unit: i.price, total: i.price * i.qty })),
         subtotal, discount: disc, total, payment: method, paid: paidNum, change,
       });
+
       setCart([]); setDiscount(""); setPayOpen(false);
-      toast.success("Venda concluída");
+      toast.success("Venda concluída com sucesso!");
       qc.invalidateQueries({ queryKey: ["products"] });
     } catch (e) {
       toast.error(errMsg(e));
