@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Minus, Plus, Trash2, ScanBarcode, Banknote, QrCode, CreditCard } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { productsQuery, openSessionQuery } from "@/lib/data";
 import { brl, errMsg } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -103,6 +103,11 @@ function PDV() {
     if (method === "dinheiro" && paidNum < total) { toast.error("Valor pago insuficiente"); return; }
     setBusy(true);
     try {
+      // Busca o ID da empresa vinculada ao usuário logado
+      const companyId = await getCurrentCompanyId();
+      if (!companyId) throw new Error("Empresa não identificada.");
+
+      // 1. Salva a Venda Principal com o vínculo da empresa e do caixa atual
       const { data: saleData, error: saleError } = await supabase
         .from("sales")
         .insert({
@@ -110,7 +115,8 @@ function PDV() {
           amount_paid: paidNum,
           discount: disc,
           payment_method: method,
-          cash_session_id: session.id
+          cash_session_id: session.id,
+          company_id: companyId // <-- Nova amarração adicionada!
         })
         .select()
         .single();

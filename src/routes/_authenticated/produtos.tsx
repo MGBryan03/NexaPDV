@@ -4,7 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { Plus, Pencil, PackagePlus } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { productsQuery } from "@/lib/data";
 import { brl, errMsg } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -47,11 +47,22 @@ function Produtos() {
   async function save() {
     if (!form) return;
     const parsed = schema.safeParse({ ...form, price: form.price.replace(",", "."), cost: form.cost.replace(",", ".") });
-    if (!parsed.success) return void toast.error(parsed.error.issues[0]?.message ?? "Dados inválidos");
-    const payload = { ...parsed.data, updated_at: new Date().toISOString() };
+    if (!parsed.success) return void toast.error(parsed.error.issues?.message ?? "Dados inválidos");
+    
+    const companyId = await getCurrentCompanyId();
+    if (!companyId) return void toast.error("Empresa não identificada.");
+
+    // Insere o company_id no objeto enviado ao banco de dados
+    const payload = { 
+      ...parsed.data, 
+      updated_at: new Date().toISOString(),
+      company_id: companyId // <-- Vincula o produto à empresa correspondente!
+    };
+
     const { error } = form.id
       ? await supabase.from("products").update((({ stock: _s, ...rest }) => rest)(payload)).eq("id", form.id)
       : await supabase.from("products").insert(payload);
+
     if (error) return void toast.error(error.code === "23505" ? "Código de barras já cadastrado" : errMsg(error));
     toast.success("Produto salvo"); setForm(null); qc.invalidateQueries({ queryKey: ["products"] });
   }

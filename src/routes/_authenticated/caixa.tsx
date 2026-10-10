@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { openSessionQuery, sessionSummary } from "@/lib/data";
 import { brl, dateTime, errMsg, paymentLabel } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -32,8 +32,18 @@ function Caixa() {
   const refresh = () => qc.invalidateQueries();
 
   async function open() {
-    // Insere uma nova sessão com o status aberto por padrão
-    const { error } = await supabase.from("cash_sessions").insert({ opening_amount: num(opening), status: "open" });
+    const companyId = await getCurrentCompanyId();
+    if (!companyId) return void toast.error("Empresa não identificada.");
+
+    // Insere a nova sessão amarrada estritamente à empresa logada
+    const { error } = await supabase
+      .from("cash_sessions")
+      .insert({ 
+        opening_amount: num(opening), 
+        status: "open",
+        company_id: companyId // <-- Nova amarração de segurança!
+      });
+
     if (error) return void toast.error(errMsg(error));
     toast.success("Caixa aberto"); setOpening(""); refresh();
   }
