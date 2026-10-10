@@ -27,13 +27,17 @@ function Caixa() {
   const [mvAmount, setMvAmount] = useState("");
   const [mvReason, setMvReason] = useState("");
   const [counted, setCounted] = useState("");
+  
+  // Força o React Query a limpar o cache de todas as consultas e remapear as telas
   const refresh = () => qc.invalidateQueries();
 
   async function open() {
-    const { error } = await supabase.from("cash_sessions").insert({ opening_amount: num(opening) });
+    // Insere uma nova sessão com o status aberto por padrão
+    const { error } = await supabase.from("cash_sessions").insert({ opening_amount: num(opening), status: "open" });
     if (error) return void toast.error(errMsg(error));
     toast.success("Caixa aberto"); setOpening(""); refresh();
   }
+
   async function movement(kind: "sangria" | "suprimento") {
     if (num(mvAmount) <= 0) return void toast.error("Informe um valor");
     const { error } = await supabase.from("cash_movements").insert({ session_id: session!.id, kind, amount: num(mvAmount), reason: mvReason || null });
@@ -41,15 +45,27 @@ function Caixa() {
     toast.success(kind === "sangria" ? "Sangria registrada" : "Suprimento registrado");
     setMvAmount(""); setMvReason(""); refresh();
   }
+
   async function close() {
     if (!counted) return void toast.error("Informe o valor contado em dinheiro");
     if (!confirm("Confirmar fechamento do caixa?")) return;
+    
+    // CORREÇÃO: Altera o status para 'closed', garantindo que o filtro remova essa sessão da tela ativa
     const { error } = await supabase.from("cash_sessions")
-      .update({ closed_at: new Date().toISOString(), counted_amount: num(counted), expected_amount: sum?.expectedCash ?? 0 })
+      .update({ 
+        closed_at: new Date().toISOString(), 
+        status: "closed",
+        counted_amount: num(counted), 
+        expected_amount: sum?.expectedCash ?? 0 
+      })
       .eq("id", session!.id);
+      
     if (error) return void toast.error(errMsg(error));
+    
     const diff = num(counted) - (sum?.expectedCash ?? 0);
-    toast.success(`Caixa fechado. Diferença: ${brl(diff)}`); setCounted(""); refresh();
+    toast.success(`Caixa fechado. Diferença: ${brl(diff)}`); 
+    setCounted(""); 
+    refresh();
   }
 
   if (isLoading) return null;
@@ -58,7 +74,7 @@ function Caixa() {
     return (
       <div className="mx-auto max-w-md space-y-4 rounded-xl border bg-card p-6">
         <h1 className="text-3xl font-bold uppercase">Abrir caixa</h1>
-        <label className="text-sm text-muted-foreground">Fundo de troco (R$)</label>
+        <label className="text-sm text-muted-foreground">Fundo de troco (R\$)</label>
         <Input inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0,00" className="h-12 text-xl" />
         <Button size="lg" className="w-full" onClick={open}>Abrir caixa</Button>
       </div>
@@ -90,7 +106,7 @@ function Caixa() {
         </div>
         <div className="space-y-3 rounded-xl border bg-card p-5">
           <h2 className="text-2xl font-bold uppercase">Sangria / Suprimento</h2>
-          <Input inputMode="decimal" placeholder="Valor (R$)" value={mvAmount} onChange={(e) => setMvAmount(e.target.value)} />
+          <Input inputMode="decimal" placeholder="Valor (R\$)" value={mvAmount} onChange={(e) => setMvAmount(e.target.value)} />
           <Input placeholder="Motivo (opcional)" value={mvReason} onChange={(e) => setMvReason(e.target.value)} />
           <div className="flex gap-2">
             <Button variant="secondary" className="flex-1" onClick={() => movement("sangria")}>Sangria</Button>
@@ -108,7 +124,7 @@ function Caixa() {
       </div>
       <div className="max-w-md space-y-3 rounded-xl border border-primary/40 bg-card p-5">
         <h2 className="text-2xl font-bold uppercase">Fechar caixa</h2>
-        <Input inputMode="decimal" placeholder="Dinheiro contado na gaveta (R$)" value={counted} onChange={(e) => setCounted(e.target.value)} />
+        <Input inputMode="decimal" placeholder="Dinheiro contado na gaveta (R\$)" value={counted} onChange={(e) => setCounted(e.target.value)} />
         {counted && <Line l="Diferença" r={brl(num(counted) - (sum?.expectedCash ?? 0))} />}
         <Button variant="destructive" className="w-full" onClick={close}>Fechar caixa</Button>
       </div>
