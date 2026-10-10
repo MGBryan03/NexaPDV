@@ -24,7 +24,6 @@ const methods: { k: Method; label: string; icon: typeof Banknote; key: string }[
   { k: "debito", label: "Débito", icon: CreditCard, key: "F3" },
   { k: "credito", label: "Crédito", icon: CreditCard, key: "F4" },
 ];
-
 function PDV() {
   const qc = useQueryClient();
   const { data: products = [] } = useQuery(productsQuery);
@@ -63,10 +62,12 @@ function PDV() {
 
   useEffect(() => {
     if (!receipt) return;
-    const t = setTimeout(() => window.print(), 150);
+    const t = setTimeout(() => {
+      window.print();
+      setReceipt(null);
+    }, 150);
     return () => clearTimeout(t);
   }, [receipt]);
-
   function add(p: (typeof products)[number]) {
     setCart((c) => {
       const ex = c.find((i) => i.id === p.id);
@@ -98,12 +99,10 @@ function PDV() {
   }
 
   function openPay() { setMethod("dinheiro"); setPaid(""); setPayOpen(true); }
-
   async function finalize() {
     if (method === "dinheiro" && paidNum < total) { toast.error("Valor pago insuficiente"); return; }
     setBusy(true);
     try {
-      // 1. Salva a Venda Principal direto na tabela 'sales'
       const { data: saleData, error: saleError } = await supabase
         .from("sales")
         .insert({
@@ -118,7 +117,6 @@ function PDV() {
       if (saleError) throw saleError;
       const saleId = saleData.id;
 
-      // 2. Salva todos os itens do carrinho na tabela 'sale_items' e atualiza estoques
       for (const item of cart) {
         const { error: itemError } = await supabase
           .from("sale_items")
@@ -131,7 +129,6 @@ function PDV() {
 
         if (itemError) throw itemError;
 
-        // Dá baixa automática no estoque do produto modificado
         const { error: stockError } = await supabase
           .from("products")
           .update({ stock: item.stock - item.qty })
@@ -140,17 +137,23 @@ function PDV() {
         if (stockError) throw stockError;
       }
 
-      // 3. Monta o cupom fiscal fictício para a impressora térmica POS58
-      setReceipt({
-        number: saleData?.id ? Math.floor(Math.random() * 90000) + 10000 : 0, // Gera número sequencial simulado
-        created_at: saleData?.created_at ?? new Date().toISOString(),
-        items: cart.map((i) => ({ name: i.name, qty: i.qty, unit: i.price, total: i.price * i.qty })),
-        subtotal, discount: disc, total, payment: method, paid: paidNum, change,
-      });
+      const itemsForReceipt = [...cart];
 
-      setCart([]); setDiscount(""); setPayOpen(false);
+      setCart([]); 
+      setDiscount(""); 
+      setPayOpen(false);
       toast.success("Venda concluída com sucesso!");
       qc.invalidateQueries({ queryKey: ["products"] });
+
+      setTimeout(() => {
+        setReceipt({
+          number: saleData?.id ? Math.floor(Math.random() * 90000) + 10000 : 0,
+          created_at: saleData?.created_at ?? new Date().toISOString(),
+          items: itemsForReceipt.map((i) => ({ name: i.name, qty: i.qty, unit: i.price, total: i.price * i.qty })),
+          subtotal, discount: disc, total, payment: method, paid: paidNum, change,
+        });
+      }, 100);
+
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -158,7 +161,6 @@ function PDV() {
       scanRef.current?.focus();
     }
   }
-
   if (isLoading) return null;
   if (!session) {
     return (
@@ -223,7 +225,7 @@ function PDV() {
         </div>
         <div className="space-y-3 border-t p-4">
           <div className="flex items-center justify-between gap-2 text-sm">
-            <span className="text-muted-foreground">Desconto (R$)</span>
+            <span className="text-muted-foreground">Desconto (R\$)</span>
             <Input value={discount} onChange={(e) => setDiscount(e.target.value)} inputMode="decimal" className="h-8 w-28 text-right" placeholder="0,00" />
           </div>
           <div className="flex items-end justify-between">
