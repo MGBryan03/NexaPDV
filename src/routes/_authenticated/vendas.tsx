@@ -53,29 +53,57 @@ function Vendas() {
     return () => clearTimeout(t);
   }, [receipt]);
 
-  // Cancela a venda direto nas tabelas excluindo o registro e devolvendo o estoque
   async function cancel(sale: any) {
     if (!confirm("Cancelar esta venda? O estoque será devolvido.")) return;
     try {
-      // Devolve o estoque de cada item da venda antes de apagá-la
-      for (const item of sale.sale_items) {
-        if (item.product_id) {
-          // Busca o estoque atual do produto
-          const { data: prod } = await supabase.from("products").select("stock").eq("id", item.product_id).single();
-          const currentStock = prod?.stock || 0;
+      // 1. Busca os itens reais desta venda direto na tabela 'sale_items' do Supabase
+      const { data: dbItems, error: fetchItemsError } = await supabase
+        .from("sale_items")
+        .select("product_id, quantity")
+        .eq("sale_id", sale.id);
 
-          // Soma a quantidade cancelada de volta ao estoque
-          await supabase.from("products").update({ stock: currentStock + item.quantity }).eq("id", item.product_id);
+      if (fetchItemsError) throw fetchItemsError;
+
+      // 2. Se encontrou os itens no banco, processa o estorno um por um
+      if (dbItems && dbItems.length > 0) {
+        for (const item of dbItems) {
+          if (item.product_id && item.quantity > 0) {
+            
+            // Busca o saldo atual em estoque direto do produto
+            const { data: prod, error: fetchProdError } = await supabase
+              .from("products")
+              .select("stock")
+              .eq("id", item.product_id)
+              .single();
+
+            if (fetchProdError) throw fetchProdError;
+            
+            const currentStock = prod?.stock || 0;
+            const newStock = currentStock + item.quantity;
+
+            // Devolve as unidades para a prateleira do bar
+            const { error: updateError } = await supabase
+              .from("products")
+              .update({ stock: newStock })
+              .eq("id", item.product_id);
+
+            if (updateError) throw updateError;
+          }
         }
       }
 
-      // Remove a venda (os itens somem juntos por causa do CASCADE configurado no banco)
-      const { error } = await supabase.from("sales").delete().eq("id", sale.id);
-      if (error) throw error;
+      // 3. Após garantir que todo o estoque foi devolvido, remove a venda principal
+      const { error: deleteError } = await supabase
+        .from("sales")
+        .delete()
+        .eq("id", sale.id);
 
-      toast.success("Venda cancelada e estoque estornado!");
-      qc.invalidateQueries({ queryKey: ["sales"] });
-      qc.invalidateQueries({ queryKey: ["products"] });
+      if (deleteError) throw deleteError;
+
+      toast.success("Venda cancelada e estoque estornado com sucesso!");
+      
+      // 4. Força todas as consultas do React Query a atualizarem os dados na tela
+      qc.invalidateQueries();
     } catch (e) {
       toast.error(errMsg(e));
     }
