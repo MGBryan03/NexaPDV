@@ -1,9 +1,31 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 
-// Busca APENAS os produtos pertencentes à empresa do usuário logado
+/**
+ * Trava de Ativação / Segurança Anti-Pirataria
+ * Verifica na tabela 'user_profiles' se o status do cliente é stritamente 'ativo'.
+ */
+export async function checkUserStatus() {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.user) return "unauthenticated";
+
+  const { data: profile } = await supabase
+    .from("user_profiles")
+    .select("status")
+    .eq("id", session.user.id)
+    .maybeSingle();
+
+  return profile?.status || "pendente";
+}
+
+// Busca os produtos cadastrados APENAS se o cliente possuir licença ativa
 export const productsQuery = {
   queryKey: ["products"],
   queryFn: async () => {
+    const status = await checkUserStatus();
+    if (status !== "ativo") {
+      throw new Error("Sua conta está aguardando ativação ou pendente de pagamento. Entre em contato com o suporte.");
+    }
+
     const companyId = await getCurrentCompanyId();
     if (!companyId) return [];
 
@@ -18,10 +40,13 @@ export const productsQuery = {
   },
 };
 
-// Busca se existe uma sessão de caixa aberta para esta empresa específica
+// Busca se existe uma sessão de caixa aberta APENAS se o cliente possuir licença ativa
 export const openSessionQuery = {
   queryKey: ["open-session"],
   queryFn: async () => {
+    const status = await checkUserStatus();
+    if (status !== "ativo") return null;
+
     const companyId = await getCurrentCompanyId();
     if (!companyId) return null;
 
@@ -39,6 +64,9 @@ export const openSessionQuery = {
 
 // Processa o resumo financeiro filtrando estritamente pela empresa e pelo turno ativo
 export async function sessionSummary(sessionId: string, openingAmount: number) {
+  const status = await checkUserStatus();
+  if (status !== "ativo") throw new Error("Acesso bloqueado por falta de ativação da licença.");
+
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
 
@@ -80,4 +108,52 @@ export async function sessionSummary(sessionId: string, openingAmount: number) {
   const expectedCash = openingAmount + byMethod.dinheiro + supAmount - sanAmount;
 
   return { count: sales?.length || 0, total: totalSales, sup: supAmount, san: sanAmount, expectedCash, byMethod, movs };
+}
+
+// Busca as vendas históricas trazendo APENAS as que pertencem à empresa logada!
+export async function getSalesHistory() {
+  const status = await checkUserStatus();
+  if (status !== "ativo") return [];
+
+  const companyId = await getCurrentCompanyId();
+  if (!companyId) return [];
+
+  const { data, error } = await supabase
+    .from("sales")
+    .select(`
+      id,
+      created_at,
+      total_amount,
+      payment_method,
+      amount_paid,
+      discount,
+      sale_items (
+        quantity,
+        price,
+        products (
+          name
+        )
+      )
+    `)
+    .eq("company_id", companyId) // <-- ESSE FILTRO INDEPENDENTE FOI ADICIONADO AQUI!
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+
+  return (data || []).map((sale: any) => {
+    const itemsDescription = sale.sale_items && sale.sale_items.length > 0
+      ? sale.sale_items.map((si: any) => `${si.quantity}x ${si.products?.name || "Produto"}`).join(", ")
+      : "Nenhum item";
+
+    return {
+      id: sale.id,
+      created_at: sale.created_at,
+      total_amount: sale.total_amount,
+      payment_method: sale.payment_method,
+      amount_paid: sale.amount_paid,
+      discount: sale.discount,
+      items_summary: itemsDescription,
+      sale_items: sale.sale_items
+    };
+  });
 }

@@ -27,21 +27,66 @@ function AuthPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // Função interna para checar se a conta criada ou logada está liberada por você
+  async function verifyAccountStatus(userId: string) {
+    const { data: profile } = await supabase
+      .from("user_profiles")
+      .select("status")
+      .eq("id", userId)
+      .maybeSingle();
+
+    return profile?.status || "pendente";
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
       if (mode === "in") {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        // 1. Tenta efetuar o login tradicional
+        const { data: loginData, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
-        nav({ to: "/pdv" });
+
+        if (loginData.user) {
+          const status = await verifyAccountStatus(loginData.user.id);
+          if (status !== "ativo") {
+            await supabase.auth.signOut(); // Desloga imediatamente
+            toast.error("Sua conta está aguardando ativação pelo administrador.");
+            setBusy(false);
+            return;
+          }
+          window.location.href = "/pdv";
+        }
       } else {
-        const { data, error } = await supabase.auth.signUp({
+        // 2. Tenta efetuar a criação de uma nova conta
+        const { data: signUpData, error } = await supabase.auth.signUp({
           email, password, options: { emailRedirectTo: `${window.location.origin}/pdv` },
         });
         if (error) throw error;
-        if (data.session) nav({ to: "/pdv" });
-        else toast.success("Conta criada! Confirme pelo link enviado ao seu e-mail.");
+
+        if (signUpData.user) {
+          // Força uma pequena espera de 400ms para dar tempo do gatilho do banco criar o perfil como pendente
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          
+          const status = await verifyAccountStatus(signUpData.user.id);
+          if (status !== "ativo") {
+            await supabase.auth.signOut(); // Destrói o login automático
+            toast.warning("Conta criada com sucesso! Aguarde a liberação do administrador.");
+            setMode("in");
+            setEmail("");
+            setPassword("");
+            setBusy(false);
+            
+            // Força a página a recarregar limpando qualquer cache de rota preso
+            setTimeout(() => { window.location.href = "/auth"; }, 500);
+            return;
+          }
+          window.location.href = "/pdv";
+        } else {
+          toast.success("Conta criada! Aguarde a liberação do administrador para acessar.");
+          setMode("in");
+          window.location.href = "/auth";
+        }
       }
     } catch (err) {
       toast.error(errMsg(err));
