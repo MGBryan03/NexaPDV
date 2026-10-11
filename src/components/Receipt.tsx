@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { brl, dateTime, paymentLabel } from "@/lib/format";
 
 export type ReceiptData = {
@@ -21,9 +23,38 @@ const Hr = () => <div style={{ borderTop: "1px dashed #000", margin: "4px 0" }} 
 
 export function Receipt({ data }: { data: ReceiptData | null }) {
   if (!data) return null;
+
+  // BUSCA EM TEMPO REAL: Puxa o nome da empresa ativa direto do Supabase
+  const { data: company } = useQuery({
+    queryKey: ["current-company-receipt"],
+    queryFn: async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) return null;
+      
+      const { data: profile } = await supabase
+        .from("user_profiles")
+        .select("company_id")
+        .eq("id", session.user.id)
+        .maybeSingle();
+        
+      if (!profile?.company_id) return null;
+      
+      const { data: comp } = await supabase
+        .from("companies")
+        .select("name")
+        .eq("id", profile.company_id)
+        .maybeSingle();
+        
+      return comp;
+    }
+  });
+
   return (
     <div className="receipt-print">
-      <div style={{ textAlign: "center", fontWeight: 700, fontSize: 14 }}>BAR DO NALDO</div>
+      {/* CORREÇÃO DO CUPOM: Exibe o nome dinâmico da loja cadastrada ou o nome NexaPDV por segurança */}
+      <div style={{ textAlign: "center", fontWeight: 700, fontSize: 14, textTransform: "uppercase" }}>
+        {company?.name || "NexaPDV"}
+      </div>
       <div style={{ textAlign: "center" }}>Cupom não fiscal</div>
       <div style={{ textAlign: "center" }}>{dateTime(data.created_at)} · Venda #{data.number}</div>
       <Hr />
