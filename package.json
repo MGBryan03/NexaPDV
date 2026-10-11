@@ -14,7 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "app": "electron .",
-    "package-win": "electron-packager . \"Bar do Naldo PDV\" --platform=win32 --arch=x64 --out=dist-app --icon=public/favicon.ico --overwrite"
+    "package-win": "electron-packager . \"NexaPDV\" --platform=win32 --arch=x64 --out=dist-app --icon=public/favicon.ico --overwrite"
   },
   "overrides": {
     "rolldown": "1.2.1"
