@@ -80,11 +80,12 @@ function AuthenticatedLayout() {
           {/* CABEÇALHO DO SAAS INTEGRADO E TOTALMENTE DINÂMICO */}
           <div className="p-4 border-b border-slate-800 bg-[#0b1a36] flex items-center gap-3">
             <Store className="h-6 w-6 text-[#10b981] shrink-0" />
-            <div className="flex flex-col min-w-0">
-              <span className="font-bold text-sm text-white uppercase tracking-wider truncate">
+            <div className="flex flex-col min-w-0 flex-1">
+              {/* Removemos o 'truncate' e adicionamos quebra por palavras para ajustar qualquer tamanho de nome */}
+              <span className="font-bold text-sm text-white uppercase tracking-wider break-words whitespace-normal block leading-tight">
                 {company?.name || "NexaPDV"}
               </span>
-              <span className="text-[10px] text-slate-400 font-light tracking-wide">Licença Ativa</span>
+              <span className="text-[10px] text-slate-400 font-light tracking-wide mt-0.5">Licença Ativa</span>
             </div>
           </div>
 
