@@ -15,7 +15,7 @@ function createWindow() {
   });
 
   // Ajustado para a porta 8081 que o seu terminal está abrindo nos testes locais:
-  win.loadURL('http://localhost:8081');
+  win.loadURL('http://localhost:8080');
 
   // Quando você colocar na Hostinger mais para frente, mudamos para a URL real:
   // win.loadURL('https://nexapdv.com.br');
