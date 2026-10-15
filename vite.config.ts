@@ -12,4 +12,11 @@ export default defineConfig({
     // nitro/vite builds from this
     server: { entry: "server" },
   },
+  // 👉 Passando a configuração do Vite de forma correta e segura aqui dentro:
+  vite: {
+    server: {
+      port: 8181,
+      strictPort: true
+    }
+  }
 });
