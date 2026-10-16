@@ -36,6 +36,9 @@ function PDV() {
   const [discount, setDiscount] = useState("");
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
+  const [customerName, setCustomerName] = useState("");
+  const [customerAddress, setCustomerAddress] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
   const scanRef = useRef<HTMLInputElement>(null);
 
   const active = products.filter((p) => p.active);
@@ -146,9 +149,12 @@ function PDV() {
 
       const itemsForReceipt = [...cart];
 
-      setCart([]); 
-      setDiscount(""); 
+      setCart([]);
+      setDiscount("");
       setPayOpen(false);
+      setCustomerName("");
+      setCustomerAddress("");
+      setCustomerPhone("");
       toast.success("Venda concluída com sucesso!");
       qc.invalidateQueries({ queryKey: ["products"] });
 
@@ -158,6 +164,11 @@ function PDV() {
           created_at: saleData?.created_at ?? new Date().toISOString(),
           items: itemsForReceipt.map((i) => ({ name: i.name, qty: i.qty, unit: i.price, total: i.price * i.qty })),
           subtotal, discount: disc, total, payment: method, paid: paidNum, change,
+          paid: paidNum || total,
+          change,
+          customer_name: customerName,
+          customer_address: customerAddress,
+          customer_phone: customerPhone
         });
       }, 100);
 
@@ -252,6 +263,42 @@ function PDV() {
                 <m.icon className="h-5 w-5" />{m.label} <span className="text-[10px] opacity-70">{m.key}</span>
               </Button>
             ))}
+          </div>
+          <div className="space-y-3 p-3 bg-zinc-900 border border-zinc-800 rounded-lg mt-3 text-white">
+            <h4 className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Dados do Cliente (Opcional)</h4>
+
+            <div className="space-y-1">
+              <label className="text-[11px] text-zinc-400">Nome do Cliente:</label>
+              <input
+                type="text"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                className="w-full p-2 bg-zinc-950 border border-zinc-800 rounded text-sm text-white focus:outline-none focus:border-zinc-600"
+                placeholder="Ex: Nome ou Apelido"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] text-zinc-400">Endereço de Entrega:</label>
+              <input
+                type="text"
+                value={customerAddress}
+                onChange={(e) => setCustomerAddress(e.target.value)}
+                className="w-full p-2 bg-zinc-950 border border-zinc-800 rounded text-sm text-white focus:outline-none focus:border-zinc-600"
+                placeholder="Ex: Rua, número, bairro"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] text-zinc-400">Telefone / Celular:</label>
+              <input
+                type="text"
+                value={customerPhone}
+                onChange={(e) => setCustomerPhone(e.target.value)}
+                className="w-full p-2 bg-zinc-950 border border-zinc-800 rounded text-sm text-white focus:outline-none focus:border-zinc-600"
+                placeholder="Ex: (11) 99999-9999"
+              />
+            </div>
           </div>
           {method === "dinheiro" && (
             <div className="space-y-2">
