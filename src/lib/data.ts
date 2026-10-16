@@ -34,7 +34,7 @@ export const productsQuery = {
       .select("*")
       .eq("company_id", companyId)
       .order("name", { ascending: true });
-      
+
     if (error) throw error;
     return data || [];
   },
@@ -56,7 +56,7 @@ export const openSessionQuery = {
       .eq("status", "open")
       .eq("company_id", companyId)
       .maybeSingle();
-      
+
     if (error) throw error;
     return data;
   },
@@ -75,7 +75,7 @@ export async function sessionSummary(sessionId: string, openingAmount: number) {
     .select("*")
     .eq("cash_session_id", sessionId)
     .eq("company_id", companyId);
-    
+
   if (salesError) throw salesError;
 
   let movs: any[] = [];
@@ -127,6 +127,9 @@ export async function getSalesHistory() {
       payment_method,
       amount_paid,
       discount,
+      customer_name,
+      customer_address,
+      customer_phone,
       sale_items (
         quantity,
         price,
@@ -153,7 +156,10 @@ export async function getSalesHistory() {
       amount_paid: sale.amount_paid,
       discount: sale.discount,
       items_summary: itemsDescription,
-      sale_items: sale.sale_items
+      sale_items: sale.sale_items,
+      customer_name: sale.customer_name,
+      customer_address: sale.customer_address,
+      customer_phone: sale.customer_phone
     };
   });
 }

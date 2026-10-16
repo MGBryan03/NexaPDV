@@ -119,7 +119,10 @@ function PDV() {
           discount: disc,
           payment_method: method,
           cash_session_id: session.id,
-          company_id: companyId // <-- Nova amarração adicionada!
+          company_id: companyId, // <-- Nova amarração adicionada!
+          customer_name: customerName,
+          customer_address: customerAddress,
+          customer_phone: customerPhone
         })
         .select()
         .single();

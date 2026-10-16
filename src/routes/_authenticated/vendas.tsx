@@ -109,6 +109,10 @@ function Vendas() {
       payment: s.payment_method,
       paid,
       change,
+      //  INJETANDO OS DADOS SALVOS DO SUPABASE PARA O RECIBO EXIBIR:
+      customer_name: s.customer_name,
+      customer_address: s.customer_address,
+      customer_phone: s.customer_phone,
     });
   }
 
