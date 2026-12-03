@@ -1,4 +1,10 @@
 import { useMemo, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  BUSINESS_SEGMENT_LIST,
+  getSegmentDefinition,
+  type BusinessSegmentId,
+} from "@/config/business-segments";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   getSaasBillingSettings,
@@ -66,7 +72,7 @@ function SuperAdminPage() {
     refetchOnWindowFocus: false,
   });
 
-    const { data: livePlans } = useQuery({
+  const { data: livePlans } = useQuery({
     queryKey: ["public-saas-plans"],
     queryFn: fetchActiveSaasPlans,
     staleTime: 30_000,
@@ -152,6 +158,7 @@ function SuperAdminPage() {
   const [selectedCompany, setSelectedCompany] = useState<SaasCompanyRow | null>(null);
   const [editStatus, setEditStatus] = useState<SubscriptionStatus>("active");
   const [editPlan, setEditPlan] = useState("essencial");
+  const [editSegment, setEditSegment] = useState<BusinessSegmentId>("general_retail");
   const [editExpiresAt, setEditExpiresAt] = useState("");
   const [editNotes, setEditNotes] = useState("");
   const [editOwnerName, setEditOwnerName] = useState("");
@@ -170,6 +177,7 @@ function SuperAdminPage() {
     setSelectedCompany(c);
     setEditStatus(c.status);
     setEditPlan(c.plan_code || "essencial");
+    setEditSegment(((c as any).business_segment as BusinessSegmentId) || "general_retail");
     setEditExpiresAt(c.expires_at ? c.expires_at.slice(0, 10) : "");
     setEditNotes(c.notes || "");
     setEditOwnerName(c.owner_name || "");
@@ -179,6 +187,17 @@ function SuperAdminPage() {
     setEditContractAddress(c.contract_address || "");
     setJustification("");
     setInspectedData(null);
+
+    supabase
+      .from("companies")
+      .select("business_segment")
+      .eq("id", c.id)
+      .single()
+      .then(({ data: compRow }) => {
+        if (compRow?.business_segment) {
+          setEditSegment(compRow.business_segment as BusinessSegmentId);
+        }
+      });
   }
 
   async function handleSaveCompanyLicense() {
@@ -198,6 +217,16 @@ function SuperAdminPage() {
         ownerEmail: editOwnerEmail,
         contractAddress: editContractAddress,
       });
+      const segDef = getSegmentDefinition(editSegment);
+      const { error: segError } = await supabase
+        .from("companies")
+        .update({
+          business_segment: segDef.id,
+          enabled_modules: segDef.defaultModules,
+        })
+        .eq("id", selectedCompany.id);
+
+      if (segError) throw new Error(segError.message);
       toast.success(`Licença de ${selectedCompany.name} atualizada e auditada!`);
       qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
       setSelectedCompany(null);
@@ -408,7 +437,7 @@ function SuperAdminPage() {
                 </Button>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <label className="block mb-1 font-medium">Status da Licença</label>
                   <select
@@ -446,6 +475,24 @@ function SuperAdminPage() {
                     onChange={(e) => setEditExpiresAt(e.target.value)}
                     className="h-9 text-xs"
                   />
+                </div>
+
+                <div>
+                  <label className="block mb-1 font-medium">Segmento / Ramo</label>
+                <div>
+                  <label className="block mb-1 font-medium">Segmento / Ramo</label>
+                  <select
+                    className="w-full rounded-md border bg-background px-2.5 py-2 text-xs"
+                    value={editSegment}
+                    onChange={(e) => setEditSegment(e.target.value as BusinessSegmentId)}
+                  >
+                    {BUSINESS_SEGMENT_LIST.map((seg) => (
+                      <option key={seg.id} value={seg.id}>
+                        {seg.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 </div>
               </div>
 
