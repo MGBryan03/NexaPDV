@@ -61,7 +61,7 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
       
       {/* 1. NOME MESTRE */}
       <div style={{ textAlign: "center", fontWeight: 700, fontSize: "13px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-        {company?.name || "BAR DO NALDO"}
+        {company?.name || "NEXAPDV"}
       </div>
       
       {/* 2. LINHA DO TELEFONE FIXO COM SÍMBOLO */}

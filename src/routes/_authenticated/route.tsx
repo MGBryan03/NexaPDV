@@ -1,38 +1,91 @@
 import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { LogOut, LayoutDashboard, ShoppingCart, Package, Receipt, Store, Settings } from "lucide-react";
+import { OfflineSyncIndicator } from "@/components/OfflineSyncIndicator";
+import { DesktopStationPanel } from "@/components/DesktopStationPanel";
+import {
+  LogOut,
+  LayoutDashboard,
+  ShoppingCart,
+  Package,
+  Receipt,
+  Store,
+  Settings,
+  ShieldCheck,
+  Users,
+  Wallet,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Sun,
+  Moon,
+  Menu,
+  X,
+  BarChart3,
+  FileBarChart2,
+  HeartHandshake,
+  Truck,
+  Crown,
+  Plug,
+  FileCheck2,
+  CreditCard,
+} from "lucide-react";
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { checkUserStatus } from "@/lib/data";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { errMsg } from "@/lib/format";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { errMsg } from "@/utils/format";
 import {
-  Sidebar,
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarProvider,
-} from "@/components/ui/sidebar";
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Utensils } from "lucide-react";
+import {
+  BusinessSegmentId,
+  SystemModuleId,
+  getSegmentDefinition,
+} from "@/config/business-segments";
 
 export const Route = createFileRoute("/_authenticated")({
   component: AuthenticatedLayout,
 });
 
 function AuthenticatedLayout() {
-  const navigate = useNavigate();
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { theme, toggleTheme, sidebarCollapsed, toggleSidebar } = useUiPreferences();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const {
+    permissions,
+    canSell,
+    canViewCosts,
+    canManageProducts,
+    canMoveStock,
+    cancelSaleMode,
+    closeCashMode,
+    manageUsersMode,
+    canConfigureCompany,
+  } = usePermissions();
+
   const [configOpen, setConfigOpen] = useState(false);
   const [newName, setNewName] = useState("");
+  const [newPin, setNewPin] = useState("");
+  const [confirmEmail, setConfirmEmail] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [selectedSegment, setSelectedSegment] = useState<BusinessSegmentId>("general_retail");
+  const [enabledModules, setEnabledModules] = useState<SystemModuleId[]>(
+    getSegmentDefinition("general_retail").defaultModules,
+  );
+  const [isSuperadmin, setIsSuperadmin] = useState(false);
 
-  // 1. Validação contínua da trava de segurança anti-pirataria
   useEffect(() => {
     async function checkAuth() {
       const status = await checkUserStatus();
@@ -44,37 +97,48 @@ function AuthenticatedLayout() {
     checkAuth();
   }, []);
 
-  // 2. BUSCA EM TEMPO REAL: Puxa o nome do estabelecimento logado direto do banco de dados
   const { data: company } = useQuery({
     queryKey: ["current-company"],
     queryFn: async () => {
-      const { data: { session } } = await supabase.auth.getSession();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
       if (!session?.user) return null;
-      
+
+      if (session.user.email && !confirmEmail) {
+        setConfirmEmail(session.user.email);
+      }
+
       const { data: profile } = await supabase
         .from("user_profiles")
-        .select("company_id")
+        .select("company_id, is_superadmin")
         .eq("id", session.user.id)
         .maybeSingle();
-        
+
+      setIsSuperadmin(Boolean((profile as any)?.is_superadmin));
+
       if (!profile?.company_id) return null;
-      
+
       const { data: comp } = await supabase
         .from("companies")
-        .select("id, name")
+        .select("id, name, manager_pin, business_segment, enabled_modules")
         .eq("id", profile.company_id)
         .maybeSingle();
-        
-      if (comp && !newName) {
-        setNewName(comp.name); // Preenche o campo de texto com o nome atual do bar
+
+      if (comp) {
+        if (!newName) setNewName(comp.name);
+        const segDef = getSegmentDefinition((comp as any).business_segment);
+        setSelectedSegment(segDef.id);
+        const mods = (comp as any).enabled_modules;
+        setEnabledModules(Array.isArray(mods) && mods.length > 0 ? mods : segDef.defaultModules);
       }
       return comp;
-    }
+    },
   });
-
-  // 3. ATUALIZAÇÃO DO NOME: Altera o nome do comércio no Supabase
   async function handleSaveConfig() {
     if (!newName.trim()) return void toast.error("O nome não pode ficar vazio");
+
+    setSavingConfig(true);
     try {
       const companyId = await getCurrentCompanyId();
       if (!companyId) throw new Error("Empresa não identificada.");
@@ -86,11 +150,55 @@ function AuthenticatedLayout() {
 
       if (error) throw error;
 
-      toast.success("Configurações atualizadas com sucesso!");
+      if (newPin.trim()) {
+        if (!/^\d{4,8}$/.test(newPin.trim())) {
+          throw new Error("O PIN do gerente deve ter entre 4 e 8 números.");
+        }
+        if (!confirmEmail.trim() || !confirmPassword.trim()) {
+          throw new Error(
+            "Informe seu e-mail e senha de login para definir ou alterar o PIN do gerente.",
+          );
+        }
+
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (
+          session?.user?.email &&
+          session.user.email.toLowerCase() !== confirmEmail.trim().toLowerCase()
+        ) {
+          throw new Error("O e-mail informado não corresponde à conta logada.");
+        }
+
+        const { error: authError } = await supabase.auth.signInWithPassword({
+          email: confirmEmail.trim(),
+          password: confirmPassword,
+        });
+
+        if (authError) {
+          throw new Error("E-mail ou senha de login incorretos. PIN não alterado.");
+        }
+
+        const { error: pinError } = await supabase.rpc("set_manager_pin", {
+          _new_pin: newPin.trim(),
+        });
+
+        if (pinError) throw pinError;
+      }
+
+      toast.success(
+        newPin.trim()
+          ? "Nome da empresa e PIN do gerente atualizados com sucesso!"
+          : "Configurações atualizadas com sucesso!",
+      );
+      setNewPin("");
+      setConfirmPassword("");
       setConfigOpen(false);
-      qc.invalidateQueries({ queryKey: ["current-company"] }); // Atualiza o cabeçalho na hora!
+      qc.invalidateQueries({ queryKey: ["current-company"] });
     } catch (e) {
       toast.error(errMsg(e));
+    } finally {
+      setSavingConfig(false);
     }
   }
 
@@ -99,96 +207,480 @@ function AuthenticatedLayout() {
     window.location.href = "/auth";
   }
 
+  const segmentDef = getSegmentDefinition(selectedSegment);
+  const hasModule = (mod: SystemModuleId) => enabledModules.includes(mod);
+
   const menuItems = [
-    { title: "Ponto de Venda", url: "/pdv", icon: ShoppingCart },
-    { title: "Produtos & Estoque", url: "/produtos", icon: Package },
-    { title: "Histórico de Vendas", url: "/vendas", icon: Receipt },
-    { title: "Controle de Caixa", url: "/caixa", icon: LayoutDashboard },
-  ];
+    {
+      title: "Dashboard",
+      url: "/dashboard",
+      shortcut: "Alt+1",
+      icon: BarChart3,
+      visible: canViewCosts || canConfigureCompany || closeCashMode !== "none",
+    },
+    {
+      title: "Ponto de Venda",
+      url: "/pdv",
+      shortcut: "Alt+2",
+      icon: ShoppingCart,
+      visible: canSell && hasModule("pdv"),
+    },
+    {
+      title: segmentDef.operationNavTitle || "Operação Segmento",
+      url: "/operacao",
+      shortcut: "Alt+O",
+      icon: Utensils,
+      visible: canSell && hasModule("segment_ops") && Boolean(segmentDef.operationNavTitle),
+    },
+    {
+      title: "Produtos & Estoque",
+      url: "/produtos",
+      shortcut: "Alt+3",
+      icon: Package,
+      visible: (canManageProducts || canMoveStock) && hasModule("products"),
+    },
+    {
+      title: "Compras & Fornecedores",
+      url: "/compras",
+      shortcut: "Alt+4",
+      icon: Truck,
+      visible:
+        (canManageProducts || canMoveStock || canViewCosts || canConfigureCompany) &&
+        hasModule("purchases"),
+    },
+    {
+      title: "Histórico de Vendas",
+      url: "/vendas",
+      shortcut: "Alt+5",
+      icon: Receipt,
+      visible: (canSell || cancelSaleMode !== "none") && hasModule("sales"),
+    },
+    {
+      title: "Clientes & CRM",
+      url: "/clientes",
+      shortcut: "Alt+6",
+      icon: HeartHandshake,
+      visible:
+        (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none") &&
+        hasModule("customers"),
+    },
+    {
+      title: "Controle de Caixa",
+      url: "/caixa",
+      shortcut: "Alt+7",
+      icon: LayoutDashboard,
+      visible: (canSell || closeCashMode !== "none") && hasModule("cash"),
+    },
+    {
+      title: "Financeiro",
+      url: "/financeiro",
+      shortcut: "Alt+8",
+      icon: Wallet,
+      visible: (canSell || closeCashMode !== "none") && hasModule("finance"),
+    },
+    {
+      title: "Relatórios",
+      url: "/relatorios",
+      shortcut: "Alt+9",
+      icon: FileBarChart2,
+      visible:
+        (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none") &&
+        hasModule("reports"),
+    },
+    {
+      title: "Equipe & Permissões",
+      url: "/usuarios",
+      shortcut: "Alt+0",
+      icon: Users,
+      visible: manageUsersMode !== "none",
+    },
+    {
+      title: "Integrações & API",
+      url: "/integracoes",
+      shortcut: "Alt+I",
+      icon: Plug,
+      visible: canConfigureCompany,
+    },
+    {
+      title: "Módulo Fiscal",
+      url: "/fiscal",
+      shortcut: "Alt+F",
+      icon: FileCheck2,
+      visible: canConfigureCompany,
+    },
+    {
+      title: "Minha Assinatura",
+      url: "/minha-assinatura",
+      shortcut: "Alt+M",
+      icon: CreditCard,
+      visible: canConfigureCompany,
+    },
+    {
+      title: "Superadmin",
+      url: "/superadmin",
+      shortcut: "Alt+S",
+      icon: Crown,
+      visible: isSuperadmin,
+    },
+  ].filter((item) => item.visible);
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.altKey && (e.key === "b" || e.key === "B")) {
+        e.preventDefault();
+        toggleSidebar();
+        return;
+      }
+      if (e.altKey && /^[0-9]$/.test(e.key)) {
+        const idx = e.key === "0" ? 9 : Number(e.key) - 1;
+        const target = menuItems[idx];
+        if (target) {
+          e.preventDefault();
+          navigate({ to: target.url });
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [menuItems, navigate, toggleSidebar]);
+
+  const isDark = theme === "dark";
   return (
-    <SidebarProvider>
-      <div className="flex min-h-screen w-full bg-[#0a192f]">
-        <Sidebar className="border-r border-slate-800 bg-[#0d1e3d] text-white">
-          {/* CABEÇALHO DO SAAS INTEGRADO E TOTALMENTE DINÂMICO (COM AJUSTE DE TAMANHO) */}
-          <div className="p-4 border-b border-slate-800 bg-[#0b1a36] flex items-center gap-3">
+    <div
+      className={`flex min-h-screen w-full transition-colors duration-150 ${
+        isDark ? "bg-[#0a192f] text-slate-100" : "bg-slate-100 text-slate-900"
+      }`}
+    >
+      {/* Overlay mobile / tablet */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Sidebar Recolhível (Desktop) & Drawer Tátil (Tablet/Mobile) */}
+      <aside
+        aria-label="Menu principal"
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r transition-all duration-200 lg:static ${
+          isDark
+            ? "border-slate-800 bg-[#0d1e3d] text-white"
+            : "border-slate-200 bg-white text-slate-900 shadow-sm"
+        } ${sidebarCollapsed ? "lg:w-[76px]" : "lg:w-64"} w-72 ${
+          mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+        }`}
+      >
+        {/* Cabeçalho da Loja + Botão Recolher */}
+        <div
+          className={`p-3.5 border-b flex items-center justify-between gap-2 ${
+            isDark ? "border-slate-800 bg-[#0b1a36]" : "border-slate-200 bg-slate-50"
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
             <Store className="h-6 w-6 text-[#10b981] shrink-0" />
-            <div className="flex flex-col min-w-0 flex-1">
-              <span className="font-bold text-sm text-white uppercase tracking-wider break-words whitespace-normal block leading-tight">
-                {company?.name || "NexaPDV"}
-              </span>
-              <span className="text-[10px] text-slate-400 font-light tracking-wide mt-0.5">Licença Ativa</span>
+            {!sidebarCollapsed && (
+              <div className="flex flex-col min-w-0">
+                <span className="font-bold text-sm uppercase tracking-wider truncate leading-tight">
+                  {company?.name || "NexaPDV"}
+                </span>
+                <span className="text-[10px] text-[#10b981] font-semibold tracking-wide mt-0.5 uppercase truncate">
+                  {permissions?.role_name || "Carregando perfil..."}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title={sidebarCollapsed ? "Expandir menu (Alt+B)" : "Recolher menu (Alt+B)"}
+            aria-label={sidebarCollapsed ? "Expandir menu" : "Recolher menu"}
+            className={`hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition cursor-pointer ${
+              isDark
+                ? "text-slate-400 hover:bg-[#112240] hover:text-white"
+                : "text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+            }`}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-4 w-4" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Fechar menu"
+            className="lg:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Links de Navegação (Alvos táteis amplos >= 44px) */}
+        <nav className="flex-1 overflow-y-auto p-2.5 space-y-1">
+          {!sidebarCollapsed && (
+            <div className="text-slate-400 text-[11px] px-2.5 py-1.5 uppercase tracking-widest font-semibold">
+              Navegação
             </div>
-          </div>
+          )}
 
-          <SidebarContent className="p-2">
-            <SidebarGroup>
-              <SidebarGroupLabel className="text-slate-400 text-xs px-2 mb-2 uppercase tracking-widest font-semibold">Navegação</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu className="space-y-1">
-                  {menuItems.map((item) => (
-                    <SidebarMenuItem key={item.title}>
-                      <SidebarMenuButton asChild className="text-slate-300 hover:bg-[#112240] hover:text-white transition-colors py-5 rounded-lg">
-                        <Link to={item.url} activeProps={{ className: "bg-[#10b981] text-white font-semibold hover:bg-[#10b981]" }}>
-                          <item.icon className="h-5 w-5 mr-2" />
-                          <span>{item.title}</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          </SidebarContent>
-          
-          {/* RODAPÉ DA SIDEBAR: Botões de Sair e Configurar Licença */}
-          <div className="p-4 border-t border-slate-800 bg-[#0b1a36] space-y-2">
-            <Button 
-              variant="ghost" 
-              className="w-full justify-start text-slate-400 hover:text-white hover:bg-[#112240] transition-colors font-medium text-sm" 
-              onClick={() => setConfigOpen(true)}
+          {menuItems.map((item) => (
+            <Link
+              key={item.title}
+              to={item.url}
+              onClick={() => setMobileMenuOpen(false)}
+              title={`${item.title} (${item.shortcut})`}
+              className={`flex items-center gap-3 rounded-xl px-3 min-h-[46px] text-sm font-medium transition-colors ${
+                sidebarCollapsed ? "lg:justify-center lg:px-0" : "justify-between"
+              } ${
+                isDark
+                  ? "text-slate-300 hover:bg-[#112240] hover:text-white"
+                  : "text-slate-700 hover:bg-slate-100 hover:text-slate-950"
+              }`}
+              activeProps={{
+                className: "!bg-[#10b981] !text-white font-semibold shadow-sm",
+              }}
             >
-              <Settings className="mr-2 h-4 w-4 text-[#10b981]" />
-              Configurar Empresa
-            </Button>
-            
-            <Button variant="ghost" className="w-full justify-start text-slate-400 hover:text-destructive hover:bg-destructive/10 transition-colors font-medium text-sm" onClick={handleLogout}>
-              <LogOut className="mr-2 h-4 w-4" />
-              Sair do Sistema
-            </Button>
-          </div>
-        </Sidebar>
+              <span className="flex items-center gap-3 min-w-0">
+                <item.icon className="h-5 w-5 shrink-0" />
+                {!sidebarCollapsed && <span className="truncate">{item.title}</span>}
+              </span>
+              {!sidebarCollapsed && (
+                <span className="hidden xl:inline text-[10px] font-mono opacity-65">
+                  {item.shortcut}
+                </span>
+              )}
+            </Link>
+          ))}
+        </nav>
 
-        <main className="flex-1 p-8 overflow-y-auto text-slate-100">
+        {/* Rodapé da Sidebar: Tema Claro/Escuro, Configurar Empresa e Sair */}
+        <div
+          className={`p-3 border-t space-y-1.5 ${
+            isDark ? "border-slate-800 bg-[#0b1a36]" : "border-slate-200 bg-slate-50"
+          }`}
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={toggleTheme}
+            title={isDark ? "Alternar para Tema Claro" : "Alternar para Tema Escuro"}
+            className={`w-full min-h-[42px] font-medium text-sm ${
+              sidebarCollapsed ? "lg:justify-center lg:px-0" : "justify-start"
+            } ${
+              isDark
+                ? "text-slate-300 hover:text-white hover:bg-[#112240]"
+                : "text-slate-700 hover:text-slate-950 hover:bg-slate-200"
+            }`}
+          >
+            {isDark ? (
+              <Sun
+                className={`h-4 w-4 text-amber-400 shrink-0 ${sidebarCollapsed ? "" : "mr-2.5"}`}
+              />
+            ) : (
+              <Moon
+                className={`h-4 w-4 text-slate-700 shrink-0 ${sidebarCollapsed ? "" : "mr-2.5"}`}
+              />
+            )}
+            {!sidebarCollapsed && <span>{isDark ? "Tema Claro" : "Tema Escuro"}</span>}
+          </Button>
+
+          {canConfigureCompany && (
+            <Button
+              type="button"
+              variant="ghost"
+              title="Configurar Empresa"
+              className={`w-full min-h-[42px] font-medium text-sm ${
+                sidebarCollapsed ? "lg:justify-center lg:px-0" : "justify-start"
+              } ${
+                isDark
+                  ? "text-slate-300 hover:text-white hover:bg-[#112240]"
+                  : "text-slate-700 hover:text-slate-950 hover:bg-slate-200"
+              }`}
+              onClick={() => {
+                setNewPin("");
+                setConfirmPassword("");
+                setConfigOpen(true);
+              }}
+            >
+              <Settings
+                className={`h-4 w-4 text-[#10b981] shrink-0 ${sidebarCollapsed ? "" : "mr-2.5"}`}
+              />
+              {!sidebarCollapsed && <span>Configurar Empresa</span>}
+            </Button>
+          )}
+
+          <Button
+            type="button"
+            variant="ghost"
+            title="Sair do Sistema"
+            className={`w-full min-h-[42px] text-slate-400 hover:text-destructive hover:bg-destructive/10 font-medium text-sm ${
+              sidebarCollapsed ? "lg:justify-center lg:px-0" : "justify-start"
+            }`}
+            onClick={handleLogout}
+          >
+            <LogOut className={`h-4 w-4 shrink-0 ${sidebarCollapsed ? "" : "mr-2.5"}`} />
+            {!sidebarCollapsed && <span>Sair do Sistema</span>}
+          </Button>
+        </div>
+      </aside>
+      {/* Área Principal Responsiva */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Barra Superior de Status (Tablet/Mobile + Indicador de Conexão) */}
+        <header
+          className={`sticky top-0 z-30 flex items-center justify-between gap-3 border-b px-4 py-2.5 lg:px-6 ${
+            isDark
+              ? "border-slate-800/80 bg-[#0a192f]/95 backdrop-blur-xs"
+              : "border-slate-200 bg-white/95 backdrop-blur-xs"
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Abrir menu de navegação"
+              className="lg:hidden h-10 px-3"
+            >
+              <Menu className="h-5 w-5 mr-1.5" />
+              Menu
+            </Button>
+
+            <span className="text-xs font-semibold uppercase tracking-wider opacity-75 truncate">
+              {company?.name || "NexaPDV"} · {permissions?.role_name || "Operador"}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <OfflineSyncIndicator />
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto nexa-animate-in">
           <Outlet />
         </main>
       </div>
 
-      {/* JANELA FLUTUANTE (DIALOG) DE CONFIGURAÇÕES DE NOME DO ESTABELECIMENTO */}
-      <Dialog open={configOpen} onOpenChange={setConfigOpen}>
-        <DialogContent className="bg-[#0d1e3d] border-slate-800 text-white">
+      {/* Modal de Configurações da Empresa & PIN */}
+      <Dialog
+        open={configOpen}
+        onOpenChange={(open) => {
+          if (!savingConfig) setConfigOpen(open);
+        }}
+      >
+        <DialogContent className="bg-[#0d1e3d] border-slate-800 text-white max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-2xl font-bold uppercase tracking-wide text-white">Configurações do NexaPDV</DialogTitle>
+            <DialogTitle className="text-2xl font-bold uppercase tracking-wide text-white">
+              Configurações do NexaPDV
+            </DialogTitle>
           </DialogHeader>
-          <div className="space-y-3 py-4">
+
+          <div className="space-y-4 py-2">
             <div className="space-y-1">
-              <Label htmlFor="companyName" className="text-slate-300 text-sm">Nome do Estabelecimento Comercial</Label>
-              <Input 
-                id="companyName" 
-                value={newName} 
-                onChange={(e) => setNewName(e.target.value)} 
-                placeholder="Ex: Bar do Naldo, Adega Central..." 
+              <Label htmlFor="companyName" className="text-slate-300 text-sm">
+                Nome do Estabelecimento Comercial
+              </Label>
+              <Input
+                id="companyName"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Ex: Bar do Naldo, Adega Central..."
                 className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981] h-11"
               />
-              <p className="text-[11px] text-slate-400 font-light mt-1">Este é o nome fantasia que aparecerá no topo da barra lateral e nos relatórios de caixa.</p>
+              <p className="text-[11px] text-slate-400 font-light mt-1">
+                Nome exibido na barra lateral e nos comprovantes.
+              </p>
+            </div>
+
+            {/* Plano / Segmento Contratado (Somente Leitura) */}
+            <div className="border-t border-slate-800 pt-4 space-y-1.5">
+              <Label className="text-slate-200 text-sm font-semibold">Segmento Contratado</Label>
+              <div className="rounded-lg bg-[#071329] border border-slate-800 p-3 text-xs text-slate-300 space-y-1">
+                <div className="font-bold text-[#10b981] text-sm">{segmentDef.label}</div>
+                <p className="text-slate-400">{segmentDef.description}</p>
+                <p className="text-[11px] text-slate-500 pt-1">
+                  Para alterar o segmento ou contratar novos módulos, contate o suporte NexaPDV.
+                </p>
+              </div>
+            </div>
+
+            <div className="border-t border-slate-800 pt-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <Label
+                  htmlFor="managerPin"
+                  className="text-slate-200 text-sm font-semibold flex items-center gap-1.5"
+                >
+                  <ShieldCheck className="h-4 w-4 text-[#10b981]" />
+                  PIN do Gerente (Estornos)
+                </Label>
+                <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                  {company?.manager_pin ? "PIN Cadastrado" : "Não definido"}
+                </span>
+              </div>
+
+              <Input
+                id="managerPin"
+                type="password"
+                inputMode="numeric"
+                maxLength={8}
+                value={newPin}
+                onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ""))}
+                placeholder="Novo PIN (4 a 8 números) — deixe vazio para manter"
+                className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981] h-10"
+              />
+
+              {newPin.length > 0 && (
+                <div className="space-y-2 rounded-lg bg-[#071329] border border-slate-800 p-3">
+                  <p className="text-[11px] text-amber-400 font-medium">
+                    Para sua segurança, confirme seu e-mail e senha de login para gravar o novo PIN:
+                  </p>
+                  <Input
+                    type="email"
+                    value={confirmEmail}
+                    onChange={(e) => setConfirmEmail(e.target.value)}
+                    placeholder="Seu e-mail de login"
+                    className="bg-[#0d1e3d] border-slate-700 text-white h-9 text-sm"
+                  />
+                  <Input
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Sua senha de acesso ao sistema"
+                    className="bg-[#0d1e3d] border-slate-700 text-white h-9 text-sm"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Painel da Estação Desktop Windows (Impressoras Térmicas, Auto-start, Logs) */}
+            <div className="border-t border-slate-800 pt-4 text-slate-100">
+              <DesktopStationPanel />
             </div>
           </div>
+
           <DialogFooter>
-            <Button variant="secondary" onClick={() => setConfigOpen(false)} className="bg-slate-800 text-white hover:bg-slate-700 border-0">Cancelar</Button>
-            <Button onClick={handleSaveConfig} className="bg-[#10b981] hover:bg-[#0d9488] text-white font-bold uppercase">Salvar Alterações</Button>
+            <Button
+              variant="secondary"
+              disabled={savingConfig}
+              onClick={() => setConfigOpen(false)}
+              className="bg-slate-800 text-white hover:bg-slate-700 border-0"
+            >
+              Cancelar
+            </Button>
+            <Button
+              onClick={handleSaveConfig}
+              disabled={savingConfig}
+              className="bg-[#10b981] hover:bg-[#0d9488] text-white font-bold uppercase"
+            >
+              {savingConfig ? "Validando..." : "Salvar Alterações"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </SidebarProvider>
+    </div>
   );
 }

@@ -1,0 +1,312 @@
+import type { ReceiptSettings } from "@/repositories/receipt.repository";
+import { brl, dateTime, PAYMENT_LABEL } from "@/utils/format";
+import { isDesktopApp } from "@/services/desktop-runtime.service";
+
+export interface ReceiptLineItem {
+  name: string;
+  qty: number;
+  price: number;
+}
+
+export interface PrintableReceiptPayload {
+  saleId?: string;
+  receiptNumber: number;
+  createdAt?: string;
+  items: ReceiptLineItem[];
+  subtotal: number;
+  discount?: number;
+  surcharge?: number;
+  deliveryFee?: number;
+  serviceFee?: number;
+  total: number;
+  method: string;
+  amountPaid?: number;
+  change?: number;
+  customerName?: string;
+  customerAddress?: string;
+  customerPhone?: string;
+  operatorName?: string;
+  isSecondCopy?: boolean;
+  copyNumber?: number;
+  target?: "receipt" | "kitchen";
+}
+
+export function formatReceiptNumber(num: number): string {
+  return String(Math.max(1, Math.floor(Number(num) || 1))).padStart(6, "0");
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function buildBarcodeSvg(codeText: string): string {
+  const digits = codeText.replace(/\D/g, "") || "000001";
+  let bars = "";
+  let x = 2;
+  for (let i = 0; i < 36; i++) {
+    const ch = digits.charCodeAt(i % digits.length);
+    const w = (ch + i) % 3 === 0 ? 3 : 1.5;
+    if (i % 2 === 0) {
+      bars += `<rect x="${x}" y="0" width="${w}" height="34" fill="#000" />`;
+    }
+    x += w + 1.5;
+  }
+  return `<svg width="${Math.ceil(x)}" height="36" viewBox="0 0 ${Math.ceil(x)} 36" xmlns="http://w3.org">${bars}</svg>`;
+}
+
+export function buildThermalReceiptHtml(
+  payload: PrintableReceiptPayload,
+  settings: ReceiptSettings
+): string {
+  const is58 = settings.paper_width === "58mm";
+  const pageMm = is58 ? "58mm" : "80mm";
+  const contentMm = is58 ? "48mm" : "72mm";
+  const formattedNum = formatReceiptNumber(payload.receiptNumber);
+  const methodLabel =
+    (PAYMENT_LABEL as Record<string, string>)[payload.method] || payload.method.toUpperCase();
+
+  const itemsRows = payload.items
+    .map((it) => {
+      const lineTotal = brl(it.qty * it.price);
+      const unitFormatted = brl(it.price);
+      return `
+        <div class="item-block">
+          <div class="item-name">${escapeHtml(it.name.toUpperCase())}</div>
+          <div class="row">
+            <span>${it.qty} x ${unitFormatted}</span>
+            <span>${lineTotal}</span>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  const secondCopyBanner =
+    payload.isSecondCopy || (payload.copyNumber && payload.copyNumber > 1)
+      ? `<div class="copy-badge">*** SEGUNDA VIA ***</div>`
+      : "";
+
+  const barcodeBlock = settings.show_barcode
+    ? `<div class="barcode-wrap">${buildBarcodeSvg(formattedNum)}</div>`
+    : "";
+
+  return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<title>Cupom #${formattedNum}</title>
+<style>
+  @page { size: ${pageMm} auto; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: ${contentMm};
+    max-width: ${contentMm};
+    margin: 0 auto;
+    padding: 2.5mm 1.5mm;
+    font-family: "Courier New", Courier, monospace;
+    font-size: ${is58 ? "10.5px" : "12px"};
+    line-height: 1.3;
+    color: #000;
+    background: #fff;
+  }
+  .center { text-align: center; }
+  .bold { font-weight: 700; }
+  .store-title {
+    font-size: ${is58 ? "13px" : "15px"};
+    font-weight: 700;
+    text-transform: uppercase;
+    margin-bottom: 2px;
+  }
+  .meta { font-size: ${is58 ? "9.5px" : "10.5px"}; word-break: break-word; }
+  .dash { border-top: 1px dashed #000; margin: 5px 0; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; }
+  .item-block { margin-bottom: 4px; }
+  .item-name { font-weight: 700; word-break: break-word; }
+  .total-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: ${is58 ? "13px" : "15px"};
+    font-weight: 700;
+    margin: 3px 0;
+  }
+  .copy-badge {
+    text-align: center;
+    font-weight: 700;
+    border: 1px solid #000;
+    padding: 2px 4px;
+    margin: 5px 0;
+    font-size: 10px;
+  }
+  .barcode-wrap { display: flex; justify-content: center; margin: 6px 0 3px; }
+  .footer { text-align: center; margin-top: 6px; font-weight: 700; }
+  .legal { text-align: center; font-size: 9px; margin-top: 2px; }
+</style>
+</head>
+<body>
+  <div class="center">
+    ${settings.logo_url ? `<img src="${escapeHtml(settings.logo_url)}" style="max-height:36px;margin-bottom:3px;" />` : ""}
+    <div class="store-title">${escapeHtml(settings.store_name || "SUA EMPRESA")}</div>
+    ${settings.phone ? `<div class="meta">Tel: ${escapeHtml(settings.phone)}</div>` : ""}
+    ${settings.pix_key ? `<div class="meta bold">Pix: ${escapeHtml(settings.pix_key)}</div>` : ""}
+    ${settings.address ? `<div class="meta">${escapeHtml(settings.address)}</div>` : ""}
+    ${settings.city ? `<div class="meta">${escapeHtml(settings.city.toUpperCase())}</div>` : ""}
+    ${settings.cnpj ? `<div class="meta">CNPJ: ${escapeHtml(settings.cnpj)}</div>` : ""}
+    <div class="meta" style="margin-top:3px;">Cupom não fiscal</div>
+    ${payload.createdAt ? `<div class="meta">${escapeHtml(dateTime(payload.createdAt))}</div>` : ""}
+    <div class="bold">Venda #${formattedNum}</div>
+  </div>
+
+  ${secondCopyBanner}
+
+  ${
+    payload.customerName || payload.customerAddress || payload.customerPhone
+      ? `<div class="dash"></div>
+         <div class="meta">
+           ${payload.customerName ? `<div>Cliente: <strong>${escapeHtml(payload.customerName.toUpperCase())}</strong></div>` : ""}
+           ${payload.customerPhone ? `<div>Tel: ${escapeHtml(payload.customerPhone)}</div>` : ""}
+           ${payload.customerAddress ? `<div>Endereço: ${escapeHtml(payload.customerAddress.toUpperCase())}</div>` : ""}
+         </div>`
+      : ""
+  }
+
+  <div class="dash"></div>
+  ${itemsRows}
+  <div class="dash"></div>
+
+  <div class="row"><span>Subtotal</span><span>${brl(payload.subtotal)}</span></div>
+  ${(payload.discount || 0) > 0 ? `<div class="row"><span>Desconto</span><span>- ${brl(payload.discount!)}</span></div>` : ""}
+  ${(payload.surcharge || 0) > 0 ? `<div class="row"><span>Acréscimo</span><span>+ ${brl(payload.surcharge!)}</span></div>` : ""}
+  ${(payload.deliveryFee || 0) > 0 ? `<div class="row"><span>Taxa Entrega</span><span>+ ${brl(payload.deliveryFee!)}</span></div>` : ""}
+  ${(payload.serviceFee || 0) > 0 ? `<div class="row"><span>Taxa Serviço</span><span>+ ${brl(payload.serviceFee!)}</span></div>` : ""}
+
+  <div class="total-row">
+    <span>TOTAL</span>
+    <span>${brl(payload.total)}</span>
+  </div>
+
+  <div class="dash"></div>
+  <div class="row"><span>Pagamento</span><span class="bold">${escapeHtml(methodLabel.toUpperCase())}</span></div>
+  ${payload.amountPaid !== undefined ? `<div class="row"><span>Valor pago</span><span>${brl(payload.amountPaid)}</span></div>` : ""}
+  ${payload.change !== undefined ? `<div class="row"><span>Troco</span><span>${brl(payload.change)}</span></div>` : ""}
+  <div class="dash"></div>
+
+  <div class="footer">${escapeHtml(settings.footer_message || "Obrigado e volte sempre!")}</div>
+  ${barcodeBlock}
+  <div class="legal">Documento sem valor fiscal</div>
+</body>
+</html>`;
+}
+
+export function isElectronPrintAvailable(): boolean {
+  return isDesktopApp() && Boolean(window.nexaDesktop?.printSilent);
+}
+
+export async function listSystemPrinters(): Promise<string[]> {
+  if (!isDesktopApp() || !window.nexaDesktop?.listPrinters) return [];
+  try {
+    const list = await window.nexaDesktop.listPrinters();
+    return Array.isArray(list) ? list.map((p) => p.name) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function executeReceiptPrint(
+  payload: PrintableReceiptPayload,
+  settings: ReceiptSettings
+): Promise<{ ok: boolean; mode: "electron" | "browser"; error?: string }> {
+  const html = buildThermalReceiptHtml(payload, settings);
+
+  // Impressão silenciosa nativa no NexaPDV Desktop Windows
+  if (isDesktopApp() && window.nexaDesktop?.printSilent) {
+    try {
+      const station = await window.nexaDesktop.getStationInfo();
+      const useSilent =
+        settings.silent_print !== false && station?.printerPrefs?.silentPrint !== false;
+
+      if (useSilent) {
+        const res = await window.nexaDesktop.printSilent({
+          html,
+          target: payload.target || "receipt",
+          printerName: settings.printer_name || undefined,
+        });
+        if (!res?.ok) {
+          return {
+            ok: false,
+            mode: "electron",
+            error: "Falha na impressora térmica configurada na estação.",
+          };
+        }
+        return { ok: true, mode: "electron" };
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        mode: "electron",
+        error: err instanceof Error ? err.message : "Erro ao comunicar com a impressora.",
+      };
+    }
+  }
+
+  // Fallback padrão para navegador web (ou quando impressão silenciosa está desmarcada)
+  return new Promise((resolve) => {
+    try {
+      const iframe = document.createElement("iframe");
+      iframe.style.position = "fixed";
+      iframe.style.right = "0";
+      iframe.style.bottom = "0";
+      iframe.style.width = "0";
+      iframe.style.height = "0";
+      iframe.style.border = "0";
+      document.body.appendChild(iframe);
+
+      const doc = iframe.contentWindow?.document;
+      if (!doc || !iframe.contentWindow) {
+        document.body.removeChild(iframe);
+        resolve({
+          ok: false,
+          mode: "browser",
+          error: "Não foi possível abrir a janela de impressão.",
+        });
+        return;
+      }
+
+      doc.open();
+      doc.write(html);
+      doc.close();
+
+      setTimeout(() => {
+        try {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+          setTimeout(() => {
+            if (document.body.contains(iframe)) document.body.removeChild(iframe);
+          }, 1500);
+          resolve({ ok: true, mode: "browser" });
+        } catch {
+          if (document.body.contains(iframe)) document.body.removeChild(iframe);
+          resolve({ ok: false, mode: "browser", error: "Impressão cancelada ou indisponível." });
+        }
+      }, 250);
+    } catch {
+      resolve({ ok: false, mode: "browser", error: "Erro inesperado ao preparar impressão." });
+    }
+  });
+}
+
+export function downloadReceiptPdf(payload: PrintableReceiptPayload, settings: ReceiptSettings): void {
+  const html = buildThermalReceiptHtml(payload, settings);
+  const win = window.open("", "_blank", "width=420,height=720");
+  if (!win) return;
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  setTimeout(() => {
+    win.focus();
+    win.print();
+  }, 300);
+}

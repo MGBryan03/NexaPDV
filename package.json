@@ -1,9 +1,9 @@
 {
-  "name": "tanstack_start_ts",
-  "main": "main.cjs",
+  "name": "nexapdv",
+  "version": "1.20.0",
+  "main": "electron/main.cjs",
   "private": true,
   "sideEffects": false,
-  "type": "module",
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
@@ -14,7 +14,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "app": "electron .",
-    "package-win": "electron-packager . \"NexaPDV\" --platform=win32 --arch=x64 --out=dist-app --icon=public/favicon.ico --overwrite"
+    "desktop:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
+    "desktop:dist": "electron-builder --win nsis --x64 --config.directories.output=release-hostinger",
+    "desktop:publish": "vite build && electron-builder --win nsis --x64 --publish always"
   },
   "overrides": {
     "rolldown": "1.2.1"
@@ -53,13 +55,17 @@
     "@tanstack/react-router": "1.170.41",
     "@tanstack/react-start": "1.168.60",
     "@tanstack/router-plugin": "1.168.42",
+    "@types/qrcode": "^1.5.6",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "date-fns": "^4.1.0",
+    "electron-updater": "^6.8.11",
     "embla-carousel-react": "^8.6.0",
     "input-otp": "^1.4.2",
     "lucide-react": "^0.575.0",
+    "qrcode": "^1.5.4",
+    "qrcode.react": "^4.2.0",
     "react": "^19.2.0",
     "react-day-picker": "^9.14.0",
     "react-dom": "^19.2.0",
@@ -76,17 +82,18 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.32.0",
-    "@lovable.dev/vite-tanstack-config": "2.25.3",
     "@testing-library/jest-dom": "^6.6.0",
     "@testing-library/react": "^16.0.0",
     "@types/node": "^22.16.5",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.2.0",
+    "concurrently": "^9.2.5",
     "dotenv": "^18.0.7",
     "drizzle-kit": "0.x",
     "drizzle-orm": "0.x",
     "electron": "^44.7.0",
+    "electron-builder": "^26.18.0",
     "electron-packager": "^17.1.2",
     "eslint": "^9.32.0",
     "eslint-config-prettier": "^10.1.1",
@@ -101,6 +108,38 @@
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.56.1",
     "vite": "8.1.5",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "wait-on": "^8.0.5"
+  },
+  "build": {
+    "appId": "com.nexapdv.desktop",
+    "productName": "NexaPDV",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**/*",
+      "public/favicon.ico",
+      "package.json"
+    ],
+    "win": {
+      "icon": "public/favicon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "NexaPDV-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "NexaPDV"
+    }
   }
 }

@@ -1,328 +1,1116 @@
+import { PaymentModal, type AdvancedPaymentConfirmPayload } from "@/features/pdv/PaymentModal";
+import {
+  WeightPromptModal,
+  VariantSelectorModal,
+  type WeightedProduct,
+} from "@/features/pdv/CatalogSelectorsModal";
+import { ReceiptPreviewModal } from "@/features/pdv/ReceiptPreviewModal";
+import { ReceiptSettingsModal } from "@/features/pdv/ReceiptSettingsModal";
+import {
+  fetchAllProductBarcodes,
+  fetchAllProductVariants,
+  type ProductVariant,
+} from "@/repositories/catalog.repository";
+import {
+  allocateReceiptNumber,
+  DEFAULT_RECEIPT_SETTINGS,
+  fetchReceiptSettings,
+  registerReceiptPrint,
+  type ReceiptSettings,
+} from "@/repositories/receipt.repository";
+import { executeReceiptPrint, type PrintableReceiptPayload } from "@/services/receipt.service";
+import { checkoutSaleV2 } from "@/services/payments.service";
+import { enqueueOfflineSale } from "@/services/offline-sync.service";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Minus, Plus, Trash2, ScanBarcode, Banknote, QrCode, CreditCard } from "lucide-react";
-import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import {
+  Minus,
+  Plus,
+  Trash2,
+  ScanBarcode,
+  Shield,
+  Star,
+  Flame,
+  PauseCircle,
+  PlayCircle,
+  Maximize2,
+  Minimize2,
+  Keyboard,
+  Scale,
+  Printer,
+} from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { FileCheck2 } from "lucide-react";
+import { getCurrentCompanyId } from "@/integrations/supabase/client";
+import {
+  getFiscalSettings,
+  issueFiscalFromSale,
+  printFiscalDanfe,
+} from "@/services/fiscal.service";
 import { productsQuery, openSessionQuery } from "@/lib/data";
-import { brl, errMsg } from "@/lib/format";
+import { usePermissions } from "@/hooks/usePermissions";
+import { usePdvWorkspace } from "@/hooks/usePdvWorkspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Receipt, type ReceiptData } from "@/components/Receipt";
+import { Badge } from "@/components/ui/badge";
+import { SuspendedSalesModal, ShortcutsModal } from "@/features/pdv/PdvWorkspaceModals";
+import { addProductToCart, calculateCartTotals, updateCartItemQty } from "@/services/pdv.service";
+import { brl, errMsg } from "@/utils/format";
+import type { PaymentMethod } from "@/types/database";
 
 export const Route = createFileRoute("/_authenticated/pdv")({
-  head: () => ({ meta: [{ title: "PDV — Bar do Naldo" }, { name: "description", content: "Frente de caixa." }] }),
-  component: PDV,
+  head: () => ({
+    meta: [{ title: "PDV 2.0 — NexaPDV" }, { name: "description", content: "Frente de caixa." }],
+  }),
+  component: PDVPage,
 });
 
-type CartItem = { id: string; name: string; price: number; qty: number; stock: number };
-type Method = "dinheiro" | "pix" | "debito" | "credito";
-const methods: { k: Method; label: string; icon: typeof Banknote; key: string }[] = [
-  { k: "dinheiro", label: "Dinheiro", icon: Banknote, key: "F1" },
-  { k: "pix", label: "PIX", icon: QrCode, key: "F2" },
-  { k: "debito", label: "Débito", icon: CreditCard, key: "F3" },
-  { k: "credito", label: "Crédito", icon: CreditCard, key: "F4" },
-];
-function PDV() {
+type ExtendedProduct = WeightedProduct & { is_favorite?: boolean };
+
+function PDVPage() {
   const qc = useQueryClient();
+  const {
+    permissions,
+    canSell,
+    discountMode,
+    maxDiscountPercent,
+    isLoading: loadingPerms,
+  } = usePermissions();
   const { data: products = [] } = useQuery(productsQuery);
   const { data: session, isLoading } = useQuery(openSessionQuery);
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const { data: extraBarcodes = [] } = useQuery({
+    queryKey: ["product-barcodes"],
+    queryFn: fetchAllProductBarcodes,
+  });
+  const { data: allVariants = [] } = useQuery({
+    queryKey: ["product-variants"],
+    queryFn: fetchAllProductVariants,
+  });
+  const { data: receiptSettingsData } = useQuery({
+    queryKey: ["receipt-settings"],
+    queryFn: fetchReceiptSettings,
+  });
+
+  const receiptSettings: ReceiptSettings = receiptSettingsData || {
+    company_id: "",
+    ...DEFAULT_RECEIPT_SETTINGS,
+  };
+
+  const { data: topSelling = [] } = useQuery({
+    queryKey: ["top-selling-products"],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("get_top_selling_products", { _limit: 12 });
+      if (error) return [];
+      return (data || []) as { product_id: string; total_qty: number }[];
+    },
+  });
+
+  const {
+    cart,
+    setCart,
+    suspendedSales,
+    suspendCurrentSale,
+    resumeSuspendedSale,
+    deleteSuspendedSale,
+    shortcuts,
+    updateShortcut,
+    resetShortcuts,
+  } = usePdvWorkspace();
+
   const [code, setCode] = useState("");
+  const [selectedFilter, setSelectedFilter] = useState<string>("all");
+  const [editingQtyId, setEditingQtyId] = useState<string | null>(null);
+  const [editingQtyValue, setEditingQtyValue] = useState("");
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [emitNfceOnSale, setEmitNfceOnSale] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("nexapdv:emit-nfce-on-sale") === "true";
+    } catch {
+      return false;
+    }
+  });
+
   const [payOpen, setPayOpen] = useState(false);
-  const [method, setMethod] = useState<Method>("dinheiro");
+  const [suspendedOpen, setSuspendedOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [receiptSettingsOpen, setReceiptSettingsOpen] = useState(false);
+  const [weightProduct, setWeightProduct] = useState<WeightedProduct | null>(null);
+  const [variantProduct, setVariantProduct] = useState<WeightedProduct | null>(null);
+
+  // Estado separado de impressão (independente da confirmação da venda)
+  const [activeReceipt, setActiveReceipt] = useState<PrintableReceiptPayload | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewSettingsOverride, setPreviewSettingsOverride] = useState<ReceiptSettings | null>(
+    null,
+  );
+  const [lastPrintError, setLastPrintError] = useState<string | null>(null);
+
+  const [method, setMethod] = useState<PaymentMethod>("dinheiro");
   const [paid, setPaid] = useState("");
   const [discount, setDiscount] = useState("");
   const [busy, setBusy] = useState(false);
-  const [receipt, setReceipt] = useState<ReceiptData | null>(null);
   const [customerName, setCustomerName] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  const [idempotencyKey, setIdempotencyKey] = useState("");
+
   const scanRef = useRef<HTMLInputElement>(null);
+  const discountRef = useRef<HTMLInputElement>(null);
+  const submittingRef = useRef(false);
+  const typedProducts = products as unknown as ExtendedProduct[];
+  const active = useMemo(() => typedProducts.filter((p) => p.active), [typedProducts]);
 
-  const active = products.filter((p) => p.active);
-  const matches = code.trim() && !/^\d+$/.test(code.trim())
-    ? active.filter((p) => p.name.toLowerCase().includes(code.toLowerCase())).slice(0, 6) : [];
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    active.forEach((p) => {
+      if (p.category) set.add(p.category);
+    });
+    return Array.from(set);
+  }, [active]);
 
-  const subtotal = useMemo(() => cart.reduce((a, i) => a + i.price * i.qty, 0), [cart]);
-  const disc = Math.min(Math.max(Number(discount.replace(",", ".")) || 0, 0), subtotal);
-  const total = subtotal - disc;
-  const paidNum = method === "dinheiro" ? Number(paid.replace(",", ".")) || 0 : total;
-  const change = Math.max(paidNum - total, 0);
+  const topIds = useMemo(() => new Set(topSelling.map((t) => t.product_id)), [topSelling]);
+
+  const displayedProducts = useMemo(() => {
+    const term = code.trim().toLowerCase();
+    return active.filter((p) => {
+      const hasExtraEan = extraBarcodes.some(
+        (b) => b.product_id === p.id && b.barcode.toLowerCase().includes(term),
+      );
+      const matchesSearch =
+        !term ||
+        p.name.toLowerCase().includes(term) ||
+        p.sku?.toLowerCase().includes(term) ||
+        p.barcode?.toLowerCase().includes(term) ||
+        p.category?.toLowerCase().includes(term) ||
+        hasExtraEan;
+      if (!matchesSearch) return false;
+      if (selectedFilter === "favorites") return Boolean(p.is_favorite);
+      if (selectedFilter === "top") return topIds.has(p.id);
+      if (selectedFilter !== "all") return p.category === selectedFilter;
+      return true;
+    });
+  }, [active, code, selectedFilter, topIds, extraBarcodes]);
+
+  const matches =
+    code.trim() && !/^\d+$/.test(code.trim())
+      ? active
+        .filter(
+          (p) =>
+            p.name.toLowerCase().includes(code.toLowerCase()) ||
+            p.sku?.toLowerCase().includes(code.toLowerCase()),
+        )
+        .slice(0, 6)
+      : [];
+
+  const {
+    subtotal,
+    discount: disc,
+    total,
+  } = useMemo(
+    () => calculateCartTotals(cart, discountMode === "none" ? "0" : discount, method, paid),
+    [cart, discount, discountMode, method, paid],
+  );
+
+  const maxAllowedDiscountReais = useMemo(() => {
+    if (discountMode === "unlimited") return subtotal;
+    if (discountMode === "none") return 0;
+    return Number(((subtotal * maxDiscountPercent) / 100).toFixed(2));
+  }, [subtotal, discountMode, maxDiscountPercent]);
+
+  const exceedsDiscountLimit = disc > maxAllowedDiscountReais + 0.009;
 
   useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  async function toggleFullscreen() {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      toast.error("Seu navegador bloqueou o modo tela cheia.");
+    }
+  }
+
+  async function handleToggleFavorite(e: React.MouseEvent, productId: string) {
+    e.stopPropagation();
+    try {
+      await supabase.rpc("toggle_product_favorite", { _product_id: productId });
+      qc.invalidateQueries({ queryKey: ["products"] });
+    } catch (err) {
+      toast.error(errMsg(err));
+    }
+  }
+
+  function handleAddProduct(p: ExtendedProduct) {
+    const prodVariants = allVariants.filter((v) => v.product_id === p.id);
+    if (prodVariants.length > 0) {
+      setVariantProduct(p);
+      setCode("");
+      return;
+    }
+    if (p.is_weighted) {
+      setWeightProduct(p);
+      setCode("");
+      return;
+    }
+    try {
+      setCart((c) => addProductToCart(c, p));
+      setCode("");
+      scanRef.current?.focus();
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  }
+
+  function handleConfirmWeighted(p: WeightedProduct, qty: number) {
+    setCart((prev) => {
+      const existing = prev.find((i) => i.id === p.id);
+      if (existing) {
+        return prev.map((i) =>
+          i.id === p.id ? { ...i, qty: Number((i.qty + qty).toFixed(3)) } : i,
+        );
+      }
+      return [
+        ...prev,
+        {
+          id: p.id,
+          name: `${p.name} (${qty}${p.unit || "KG"})`,
+          price: Number(p.price),
+          qty,
+          stock: Number(p.stock),
+        },
+      ];
+    });
+    setWeightProduct(null);
+    scanRef.current?.focus();
+  }
+
+  function handleSelectVariant(p: WeightedProduct, v: ProductVariant) {
+    const unitPrice = v.price != null ? Number(v.price) : Number(p.price);
+    setCart((prev) => {
+      const existing = prev.find((i) => i.id === p.id);
+      if (existing) {
+        return prev.map((i) => (i.id === p.id ? { ...i, qty: i.qty + 1 } : i));
+      }
+      return [
+        ...prev,
+        {
+          id: p.id,
+          name: `${p.name} — ${v.name}`,
+          price: unitPrice,
+          qty: 1,
+          stock: Number(v.stock),
+        },
+      ];
+    });
+    setVariantProduct(null);
+    scanRef.current?.focus();
+  }
+
+  function handleScan(e: React.FormEvent) {
+    e.preventDefault();
+    const v = code.trim();
+    if (!v) return;
+
+    const variantMatch = allVariants.find(
+      (vr) => vr.barcode === v || vr.sku?.toLowerCase() === v.toLowerCase(),
+    );
+    if (variantMatch) {
+      const parentProd = active.find((p) => p.id === variantMatch.product_id);
+      if (parentProd) {
+        handleSelectVariant(parentProd, variantMatch);
+        setCode("");
+        return;
+      }
+    }
+
+    const extraEanMatch = extraBarcodes.find((eb) => eb.barcode === v);
+    const found =
+      active.find((x) => x.barcode === v || x.sku?.toLowerCase() === v.toLowerCase()) ??
+      (extraEanMatch ? active.find((x) => x.id === extraEanMatch.product_id) : undefined) ??
+      (matches.length === 1 ? matches[0] : undefined);
+
+    if (found) handleAddProduct(found);
+    else toast.error("Produto não encontrado");
+  }
+
+  function handleQtyChange(id: string, delta: number) {
+    try {
+      setCart((c) => updateCartItemQty(c, id, delta));
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  }
+
+  function commitManualQty(id: string, maxStock: number) {
+    const parsed = Math.max(0, Number(editingQtyValue.replace(",", ".")) || 0);
+    setEditingQtyId(null);
+    if (parsed === 0) {
+      setCart((c) => c.filter((x) => x.id !== id));
+      return;
+    }
+    if (parsed > maxStock) {
+      toast.error("Estoque insuficiente");
+      return;
+    }
+    setCart((c) => c.map((x) => (x.id === id ? { ...x, qty: parsed } : x)));
+  }
+
+  function handleSuspendSale() {
+    if (!cart.length) return toast.error("O carrinho está vazio.");
+    suspendCurrentSale(cart, discount, customerName, customerPhone, customerAddress);
+    setCart([]);
+    setDiscount("");
+    setCustomerName("");
+    setCustomerPhone("");
+    setCustomerAddress("");
+    toast.success("Venda pausada com sucesso!");
+  }
+
+  function handleResumeSale(id: string) {
+    const restored = resumeSuspendedSale(id);
+    if (!restored) return;
+    setCart(restored.cart);
+    setDiscount(restored.discount);
+    setCustomerName(restored.customerName);
+    setCustomerPhone(restored.customerPhone);
+    setCustomerAddress(restored.customerAddress);
+    setSuspendedOpen(false);
+    toast.success("Venda retomada no caixa!");
+  }
+
+  function openPaymentModal() {
+    if (!canSell) return toast.error("Seu cargo não tem permissão para finalizar vendas.");
+    if (!session) return toast.error("Abra o caixa antes de vender");
+    if (!cart.length) return toast.error("Carrinho vazio");
+    if (exceedsDiscountLimit) {
+      return toast.error(
+        discountMode === "none"
+          ? "Seu cargo não permite conceder descontos."
+          : `Desconto excede o limite de ${maxDiscountPercent}% (${brl(maxAllowedDiscountReais)}).`,
+      );
+    }
+
+    setIdempotencyKey(`sale-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    setMethod("dinheiro");
+    setPaid("");
+    setPayOpen(true);
+  }
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "F9" && cart.length) { e.preventDefault(); openPay(); }
-      if (payOpen) {
-        const m = methods.find((x) => x.key === e.key);
-        if (m) { e.preventDefault(); setMethod(m.k); }
+      if (
+        payOpen ||
+        suspendedOpen ||
+        shortcutsOpen ||
+        receiptSettingsOpen ||
+        previewOpen ||
+        weightProduct ||
+        variantProduct
+      )
+        return;
+      if (e.key === shortcuts.focusSearch) {
+        e.preventDefault();
+        scanRef.current?.focus();
+      } else if (e.key === shortcuts.openPayment) {
+        e.preventDefault();
+        openPaymentModal();
+      } else if (e.key === shortcuts.focusDiscount) {
+        e.preventDefault();
+        if (discountMode !== "none") discountRef.current?.focus();
+      } else if (e.key === shortcuts.suspendSale) {
+        e.preventDefault();
+        handleSuspendSale();
+      } else if (e.key === shortcuts.openSuspended) {
+        e.preventDefault();
+        setSuspendedOpen(true);
+      } else if (e.key === shortcuts.clearCart && cart.length && !e.ctrlKey) {
+        if ((e.target as HTMLElement)?.tagName === "INPUT") return;
+        e.preventDefault();
+        setCart([]);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [
+    cart,
+    session,
+    payOpen,
+    suspendedOpen,
+    shortcutsOpen,
+    receiptSettingsOpen,
+    previewOpen,
+    weightProduct,
+    variantProduct,
+    shortcuts,
+    exceedsDiscountLimit,
+    discountMode,
+    canSell,
+  ]);
 
-  useEffect(() => {
-    if (!receipt) return;
-    const t = setTimeout(() => {
-      window.print();
-      setReceipt(null);
-    }, 150);
-    return () => clearTimeout(t);
-  }, [receipt]);
-  function add(p: (typeof products)[number]) {
-    setCart((c) => {
-      const ex = c.find((i) => i.id === p.id);
-      const q = (ex?.qty ?? 0) + 1;
-      if (q > p.stock) { toast.error(`Estoque insuficiente: ${p.name} (${p.stock})`); return c; }
-      if (ex) return c.map((i) => (i.id === p.id ? { ...i, qty: q } : i));
-      return [...c, { id: p.id, name: p.name, price: Number(p.price), qty: 1, stock: p.stock }];
-    });
-    setCode("");
-    scanRef.current?.focus();
-  }
+  async function handleConfirmAdvancedPayment(payload: AdvancedPaymentConfirmPayload) {
+    if (busy || submittingRef.current) return;
+    if (!canSell) return void toast.error("Seu cargo não tem permissão para realizar vendas.");
+    if (!session || !cart.length) return;
+    if (exceedsDiscountLimit)
+      return void toast.error("Desconto acima do permitido para seu cargo.");
 
-  function onScan(e: React.FormEvent) {
-    e.preventDefault();
-    const v = code.trim();
-    if (!v) return;
-    const p = active.find((x) => x.barcode === v) ?? (matches.length === 1 ? matches[0] : undefined);
-    if (p) add(p);
-    else toast.error("Produto não encontrado");
-  }
-
-  function setQty(id: string, q: number) {
-    setCart((c) => c.flatMap((i) => {
-      if (i.id !== id) return [i];
-      if (q <= 0) return [];
-      if (q > i.stock) { toast.error("Estoque insuficiente"); return [i]; }
-      return [{ ...i, qty: q }];
-    }));
-  }
-
-  function openPay() { setMethod("dinheiro"); setPaid(""); setPayOpen(true); }
-  async function finalize() {
-    if (method === "dinheiro" && paidNum < total) { toast.error("Valor pago insuficiente"); return; }
+    submittingRef.current = true;
     setBusy(true);
+
     try {
-      // Busca o ID da empresa vinculada ao usuário logado
-      const companyId = await getCurrentCompanyId();
-      if (!companyId) throw new Error("Empresa não identificada.");
+      const key = idempotencyKey || `sale-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const primaryPaymentLabel =
+        payload.payments.length > 1
+          ? "multiplo"
+          : (payload.payments[0]?.method as PaymentMethod) || "dinheiro";
 
-      // 1. Salva a Venda Principal com o vínculo da empresa e do caixa atual
-      const { data: saleData, error: saleError } = await supabase
-        .from("sales")
-        .insert({
-          total_amount: total,
-          amount_paid: paidNum,
+      let saleId = "";
+      let saleNumber = Math.floor(Date.now() / 1000) % 100000;
+      let isOfflineSale = false;
+
+      // Helper para gravar a venda no motor local quando estiver sem internet
+      const saveSaleLocally = async () => {
+        const offlineRes = await enqueueOfflineSale({
+          client_operation_id: crypto.randomUUID(),
+          total: payload.grandTotal,
           discount: disc,
-          payment_method: method,
-          cash_session_id: session.id,
-          company_id: companyId, // <-- Nova amarração adicionada!
-          customer_name: customerName,
-          customer_address: customerAddress,
-          customer_phone: customerPhone
-        })
-        .select()
-        .single();
+          surcharge: payload.surcharge,
+          delivery_fee: payload.deliveryFee,
+          service_fee: payload.serviceFee,
+          payment_method: primaryPaymentLabel,
+          payments: payload.payments,
+          customer_name: customerName || null,
+          notes: [
+            customerName ? `Cliente: ${customerName}` : "",
+            customerPhone ? `Tel: ${customerPhone}` : "",
+            customerAddress ? `End: ${customerAddress}` : "",
+          ]
+            .filter(Boolean)
+            .join(" | "),
+          items: cart.map((c) => ({
+            product_id: c.id,
+            name: c.name,
+            quantity: c.qty,
+            unit_price: c.price,
+            subtotal: Number((c.qty * c.price).toFixed(2)),
+          })),
+        });
+        saleId = `offline-${offlineRes.clientOperationId}`;
+        isOfflineSale = true;
+      };
 
-      if (saleError) throw saleError;
-      const saleId = saleData.id;
-
-      for (const item of cart) {
-        const { error: itemError } = await supabase
-          .from("sale_items")
-          .insert({
-            sale_id: saleId,
-            product_id: item.id,
-            quantity: item.qty,
-            price: item.price
+      // ETAPA A: Confirmação da Venda (Online ou Offline Local)
+      if (!navigator.onLine) {
+        await saveSaleLocally();
+      } else {
+        try {
+          const res = await checkoutSaleV2({
+            items: cart.map((c) => ({ id: c.id, qty: c.qty, price: c.price })),
+            payments: payload.payments,
+            discount: disc,
+            surcharge: payload.surcharge,
+            delivery_fee: payload.deliveryFee,
+            service_fee: payload.serviceFee,
+            split_people: payload.splitPeople,
+            allow_partial: payload.allowPartial,
+            idempotency_key: key,
+            customer_name: customerName,
+            customer_address: customerAddress,
+            customer_phone: customerPhone,
           });
-
-        if (itemError) throw itemError;
-
-        const { error: stockError } = await supabase
-          .from("products")
-          .update({ stock: item.stock - item.qty })
-          .eq("id", item.id);
-
-        if (stockError) throw stockError;
+          saleId = res.sale_id;
+          saleNumber = Number(res.number || 1);
+        } catch (netErr: any) {
+          const msg = String(netErr?.message || "").toLowerCase();
+          if (!navigator.onLine || msg.includes("failed to fetch") || msg.includes("network")) {
+            await saveSaleLocally();
+          } else {
+            throw netErr;
+          }
+        }
       }
 
-      const itemsForReceipt = [...cart];
+      let permanentReceiptNum = saleNumber;
+      if (!isOfflineSale && saleId) {
+        try {
+          permanentReceiptNum = await allocateReceiptNumber(saleId);
+        } catch {
+          // fallback para saleNumber caso necessário
+        }
+      }
 
+      const receiptPayload: PrintableReceiptPayload = {
+        saleId,
+        receiptNumber: permanentReceiptNum,
+        createdAt: new Date().toISOString(),
+        items: cart.map((c) => ({ name: c.name, qty: c.qty, price: c.price })),
+        subtotal,
+        discount: disc,
+        surcharge: payload.surcharge,
+        deliveryFee: payload.deliveryFee,
+        serviceFee: payload.serviceFee,
+        total: payload.grandTotal,
+        method: primaryPaymentLabel,
+        amountPaid: payload.totalPaid,
+        change: payload.change,
+        customerName,
+        customerAddress,
+        customerPhone,
+        operatorName: permissions?.full_name || permissions?.email || undefined,
+        isSecondCopy: false,
+        copyNumber: 1,
+      };
+
+      setPayOpen(false);
       setCart([]);
       setDiscount("");
-      setPayOpen(false);
+      setPaid("");
       setCustomerName("");
       setCustomerAddress("");
       setCustomerPhone("");
-      toast.success("Venda concluída com sucesso!");
-      qc.invalidateQueries({ queryKey: ["products"] });
+      setIdempotencyKey("");
 
-      setTimeout(() => {
-        setReceipt({
-          number: saleData?.id ? Math.floor(Math.random() * 90000) + 10000 : 0,
-          created_at: saleData?.created_at ?? new Date().toISOString(),
-          items: itemsForReceipt.map((i) => ({ name: i.name, qty: i.qty, unit: i.price, total: i.price * i.qty })),
-          subtotal, discount: disc, total, payment: method, paid: paidNum, change,
-          paid: paidNum || total,
-          change,
-          customer_name: customerName,
-          customer_address: customerAddress,
-          customer_phone: customerPhone
-        });
-      }, 100);
+      if (!isOfflineSale) {
+        qc.invalidateQueries({ queryKey: ["products"] });
+        qc.invalidateQueries({ queryKey: ["sales"] });
+        qc.invalidateQueries({ queryKey: ["session-summary"] });
+        qc.invalidateQueries({ queryKey: ["top-selling-products"] });
+        qc.invalidateQueries({ queryKey: ["receipt-settings"] });
+      }
+      let nfcePrinted = false;
+      if (!isOfflineSale && emitNfceOnSale && saleId) {
+        try {
+          const companyId = await getCurrentCompanyId();
+          if (companyId) {
+            const fSettings = await getFiscalSettings(companyId);
+            if (fSettings.fiscal_enabled) {
+              const fiscalDoc = await issueFiscalFromSale({
+                companyId,
+                saleId,
+                docModel: "65",
+              });
+              qc.invalidateQueries({ queryKey: ["fiscal-documents"] });
+              toast.success(`NFC-e #${fiscalDoc.doc_number} autorizada!`);
+              await printFiscalDanfe(fiscalDoc, fSettings);
+              nfcePrinted = true;
+            } else {
+              toast.warning("Venda salva, mas o Módulo Fiscal está desativado nas configurações.");
+            }
+          }
+        } catch (fErr) {
+          toast.warning(`Venda salva, mas falha ao emitir NFC-e: ${errMsg(fErr)}`);
+        }
+      }
 
+      toast.success(
+        isOfflineSale
+          ? `Venda #${permanentReceiptNum} salva no modo OFFLINE! Será sincronizada quando a internet voltar.`
+          : payload.remaining > 0.009
+            ? `Venda #${permanentReceiptNum} confirmada com saldo pendente de ${brl(payload.remaining)}!`
+            : `Venda #${permanentReceiptNum} confirmada!`,
+      );
+
+      // ETAPA B: Confirmação / Tentativa de Impressão (se falhar, a venda já está salva!)
+      setActiveReceipt(receiptPayload);
+      setPreviewSettingsOverride(null);
+      setLastPrintError(null);
+
+      if (!nfcePrinted) {
+        if (receiptSettings.auto_print_on_sale) {
+          try {
+            if (!isOfflineSale && saleId) await registerReceiptPrint(saleId);
+            const printRes = await executeReceiptPrint(receiptPayload, receiptSettings);
+            if (!printRes.ok) {
+              setLastPrintError(printRes.error || "Erro na impressora.");
+              setPreviewOpen(true);
+              toast.warning(
+                "Venda salva, mas houve falha na impressão. Use o painel para reimprimir.",
+              );
+            }
+          } catch {
+            setLastPrintError("Impressora indisponível no momento.");
+            setPreviewOpen(true);
+          }
+        } else {
+          setPreviewOpen(true);
+        }
+      }
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
+      submittingRef.current = false;
       setBusy(false);
-      scanRef.current?.focus();
     }
   }
-  if (isLoading) return null;
-  if (!session) {
+
+  if (isLoading || loadingPerms) return null;
+
+  if (!canSell) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
-        <h1 className="text-4xl font-bold uppercase">Caixa fechado</h1>
-        <p className="text-muted-foreground">Abra o caixa para começar a vender.</p>
-        <Button asChild size="lg"><Link to="/caixa">Abrir caixa</Link></Button>
+      <div className="flex h-full flex-col items-center justify-center gap-3 text-center p-6">
+        <Shield className="h-12 w-12 text-destructive" />
+        <h1 className="text-3xl font-bold uppercase">Acesso Restrito ao PDV</h1>
+        <p className="text-muted-foreground max-w-md">
+          Seu cargo atual (
+          <span className="font-semibold text-foreground">
+            {permissions?.role_name || "Restrito"}
+          </span>
+          ) não possui permissão para operar o Frente de Caixa.
+        </p>
       </div>
     );
   }
 
+  if (!session) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
+        <h1 className="text-3xl font-bold uppercase">Caixa Fechado</h1>
+        <p className="text-muted-foreground">
+          Você precisa abrir o caixa antes de registrar vendas.
+        </p>
+        <Button asChild size="lg">
+          <Link to="/caixa">Ir para Controle de Caixa</Link>
+        </Button>
+      </div>
+    );
+  }
   return (
-    <div className="grid h-full gap-4 lg:grid-cols-[1fr_400px]">
-      <section className="space-y-4">
-        <form onSubmit={onScan} className="relative">
-          <ScanBarcode className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-primary" />
-          <Input ref={scanRef} autoFocus value={code} onChange={(e) => setCode(e.target.value)}
-            placeholder="Leia o código de barras ou digite o nome do produto"
-            className="h-14 pl-11 text-lg" />
+    <div className="grid h-[calc(100vh-4rem)] gap-4 lg:grid-cols-[1fr_430px]">
+      <div className="flex flex-col gap-3 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleSuspendSale}
+              className="h-8 text-xs"
+            >
+              <PauseCircle className="h-3.5 w-3.5 mr-1 text-amber-400" />
+              Pausar ({shortcuts.suspendSale})
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setSuspendedOpen(true)}
+              className="h-8 text-xs"
+            >
+              <PlayCircle className="h-3.5 w-3.5 mr-1 text-emerald-400" />
+              Em Espera ({suspendedSales.length})
+            </Button>
+            {activeReceipt && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => setPreviewOpen(true)}
+                className="h-8 text-xs"
+              >
+                <Printer className="h-3.5 w-3.5 mr-1 text-primary" />
+                Último Cupom (#{String(activeReceipt.receiptNumber).padStart(6, "0")})
+              </Button>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setReceiptSettingsOpen(true)}
+              className="h-8 text-xs"
+            >
+              <Printer className="h-3.5 w-3.5 mr-1" />
+              Cupom / Impressora
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={emitNfceOnSale ? "default" : "ghost"}
+              onClick={() =>
+                setEmitNfceOnSale((prev) => {
+                  const next = !prev;
+                  try {
+                    localStorage.setItem("nexapdv:emit-nfce-on-sale", String(next));
+                  } catch {
+                    // ignore
+                  }
+                  return next;
+                })
+              }
+              className="h-8 text-xs"
+              title="Alternar emissão opcional de NFC-e ao finalizar a venda"
+            >
+              <FileCheck2 className="h-3.5 w-3.5 mr-1" />
+              NFC-e: {emitNfceOnSale ? "ON" : "OFF"}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setShortcutsOpen(true)}
+              className="h-8 text-xs"
+            >
+              <Keyboard className="h-3.5 w-3.5 mr-1" />
+              Atalhos
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={toggleFullscreen}
+              className="h-8 text-xs"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5 mr-1" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5 mr-1" />
+              )}
+              {isFullscreen ? "Sair Tela Cheia" : "Tela Cheia"}
+            </Button>
+          </div>
+        </div>
+
+        <form onSubmit={handleScan} className="relative">
+          <ScanBarcode className="absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            ref={scanRef}
+            autoFocus
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder={`Código de barras, SKU ou nome (${shortcuts.focusSearch})`}
+            className="h-14 pl-11 text-lg"
+          />
           {matches.length > 0 && (
-            <div className="absolute z-10 mt-1 w-full rounded-md border bg-popover">
-              {matches.map((p) => (
-                <button type="button" key={p.id} onClick={() => add(p)} className="flex w-full justify-between px-4 py-2 text-left hover:bg-accent">
-                  <span>{p.name}</span><span className="text-primary">{brl(p.price)}</span>
+            <div className="absolute z-20 mt-1 w-full rounded-lg border bg-popover p-1 shadow-xl">
+              {matches.map((m) => (
+                <button
+                  type="button"
+                  key={m.id}
+                  onClick={() => handleAddProduct(m)}
+                  className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left hover:bg-accent"
+                >
+                  <span>
+                    {m.name}{" "}
+                    <span className="text-xs text-muted-foreground">
+                      ({m.stock} {m.unit || "UN"})
+                    </span>
+                  </span>
+                  <span className="font-semibold text-primary">{brl(m.price)}</span>
                 </button>
               ))}
             </div>
           )}
         </form>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-          {active.map((p) => (
-            <button key={p.id} onClick={() => add(p)} disabled={p.stock <= 0}
-              className="rounded-lg border bg-card p-3 text-left transition hover:border-primary disabled:opacity-40">
-              <div className="text-xs uppercase text-muted-foreground">{p.category}</div>
-              <div className="font-semibold leading-tight">{p.name}</div>
-              <div className="mt-2 flex items-end justify-between">
-                <span className="font-display text-xl font-bold text-primary">{brl(p.price)}</span>
-                <span className={`text-xs ${p.stock <= p.min_stock ? "text-destructive" : "text-muted-foreground"}`}>{p.stock} un</span>
-              </div>
-            </button>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 shrink-0">
+          <Button
+            size="sm"
+            variant={selectedFilter === "all" ? "default" : "outline"}
+            onClick={() => setSelectedFilter("all")}
+            className="h-8 text-xs shrink-0"
+          >
+            Todos ({active.length})
+          </Button>
+          <Button
+            size="sm"
+            variant={selectedFilter === "favorites" ? "default" : "outline"}
+            onClick={() => setSelectedFilter("favorites")}
+            className="h-8 text-xs shrink-0"
+          >
+            <Star className="h-3.5 w-3.5 mr-1 text-amber-400" />
+            Favoritos
+          </Button>
+          <Button
+            size="sm"
+            variant={selectedFilter === "top" ? "default" : "outline"}
+            onClick={() => setSelectedFilter("top")}
+            className="h-8 text-xs shrink-0"
+          >
+            <Flame className="h-3.5 w-3.5 mr-1 text-orange-400" />
+            Mais Vendidos
+          </Button>
+          {categories.map((cat) => (
+            <Button
+              key={cat}
+              size="sm"
+              variant={selectedFilter === cat ? "default" : "outline"}
+              onClick={() => setSelectedFilter(cat)}
+              className="h-8 text-xs shrink-0"
+            >
+              {cat}
+            </Button>
           ))}
         </div>
-      </section>
 
-      <aside className="flex flex-col rounded-xl border bg-card">
-        <div className="border-b p-4"><h2 className="text-2xl font-bold uppercase">Venda atual</h2></div>
-        <div className="flex-1 space-y-2 overflow-auto p-4">
-          {cart.length === 0 && <p className="text-center text-muted-foreground">Nenhum item</p>}
-          {cart.map((i) => (
-            <div key={i.id} className="flex items-center gap-2 rounded-md bg-muted p-2">
-              <div className="flex-1">
-                <div className="text-sm font-medium">{i.name}</div>
-                <div className="text-xs text-muted-foreground">{brl(i.price)}</div>
+        <div className="grid flex-1 grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3 xl:grid-cols-4 content-start">
+          {displayedProducts.map((p) => {
+            const varCount = allVariants.filter((v) => v.product_id === p.id).length;
+            return (
+              <div
+                key={p.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => p.stock > 0 && handleAddProduct(p)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && p.stock > 0) handleAddProduct(p);
+                }}
+                className={`relative flex flex-col justify-between rounded-xl border bg-card p-3.5 text-left transition cursor-pointer ${p.stock <= 0 ? "opacity-40 pointer-events-none" : "hover:border-primary"
+                  }`}
+              >
+                <div className="flex items-start justify-between gap-1">
+                  <div className="flex flex-wrap gap-1">
+                    <Badge variant="secondary" className="text-[10px]">
+                      {p.category}
+                    </Badge>
+                    {p.is_weighted && (
+                      <Badge variant="outline" className="text-[10px] px-1">
+                        <Scale className="h-2.5 w-2.5 mr-0.5" />
+                        {p.unit || "KG"}
+                      </Badge>
+                    )}
+                    {varCount > 0 && (
+                      <Badge variant="outline" className="text-[10px] px-1">
+                        {varCount} var.
+                      </Badge>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => handleToggleFavorite(e, p.id)}
+                    title={p.is_favorite ? "Remover dos favoritos" : "Marcar como favorito"}
+                    className="p-1 rounded hover:bg-muted transition-colors"
+                  >
+                    <Star
+                      className={`h-4 w-4 ${p.is_favorite ? "fill-amber-400 text-amber-400" : "text-muted-foreground"}`}
+                    />
+                  </button>
+                </div>
+                <div className="my-2 line-clamp-2 font-semibold leading-tight">{p.name}</div>
+                <div className="flex items-baseline justify-between">
+                  <span className="font-display text-lg font-bold text-primary">
+                    {brl(p.price)}
+                    {p.is_weighted ? `/${p.unit || "KG"}` : ""}
+                  </span>
+                  <span className="text-xs text-muted-foreground">Est: {p.stock}</span>
+                </div>
               </div>
-              <Button size="icon" variant="ghost" onClick={() => setQty(i.id, i.qty - 1)}><Minus className="h-4 w-4" /></Button>
-              <span className="w-6 text-center font-mono">{i.qty}</span>
-              <Button size="icon" variant="ghost" onClick={() => setQty(i.id, i.qty + 1)}><Plus className="h-4 w-4" /></Button>
-              <span className="w-20 text-right font-mono text-sm">{brl(i.price * i.qty)}</span>
-              <Button size="icon" variant="ghost" onClick={() => setQty(i.id, 0)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="flex flex-col rounded-xl border bg-card p-4 overflow-hidden">
+        <div className="flex items-center justify-between border-b pb-3">
+          <h2 className="text-xl font-bold uppercase">Cupom Atual</h2>
+          {cart.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => setCart([])}>
+              Limpar ({shortcuts.clearCart})
+            </Button>
+          )}
+        </div>
+
+        <div className="flex-1 space-y-2 overflow-y-auto py-3">
+          {!cart.length && (
+            <p className="py-12 text-center text-sm text-muted-foreground">
+              Bipe ou clique em um produto
+            </p>
+          )}
+          {cart.map((c) => (
+            <div key={c.id} className="flex items-center gap-2 rounded-lg bg-muted/40 p-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium">{c.name}</div>
+                <div className="text-xs text-muted-foreground">{brl(c.price)} un.</div>
+              </div>
+              <div className="flex items-center gap-1">
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="h-7 w-7"
+                  onClick={() => handleQtyChange(c.id, -1)}
+                >
+                  <Minus className="h-3 w-3" />
+                </Button>
+                {editingQtyId === c.id ? (
+                  <Input
+                    autoFocus
+                    inputMode="decimal"
+                    value={editingQtyValue}
+                    onChange={(e) => setEditingQtyValue(e.target.value)}
+                    onBlur={() => commitManualQty(c.id, c.stock)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commitManualQty(c.id, c.stock);
+                      if (e.key === "Escape") setEditingQtyId(null);
+                    }}
+                    className="h-7 w-14 text-center text-xs px-1 font-bold"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    title="Clique para digitar a quantidade"
+                    onClick={() => {
+                      setEditingQtyId(c.id);
+                      setEditingQtyValue(String(c.qty));
+                    }}
+                    className="w-10 text-center text-sm font-bold hover:text-primary hover:underline cursor-pointer"
+                  >
+                    {c.qty}
+                  </button>
+                )}
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="h-7 w-7"
+                  onClick={() => handleQtyChange(c.id, 1)}
+                >
+                  <Plus className="h-3 w-3" />
+                </Button>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 text-destructive"
+                  onClick={() => setCart((x) => x.filter((i) => i.id !== c.id))}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
             </div>
           ))}
         </div>
-        <div className="space-y-3 border-t p-4">
-          <div className="flex items-center justify-between gap-2 text-sm">
-            <span className="text-muted-foreground">Desconto (R\$)</span>
-            <Input value={discount} onChange={(e) => setDiscount(e.target.value)} inputMode="decimal" className="h-8 w-28 text-right" placeholder="0,00" />
-          </div>
-          <div className="flex items-end justify-between">
-            <span className="text-muted-foreground">Total</span>
-            <span className="font-display text-4xl font-bold text-primary">{brl(total)}</span>
-          </div>
-          <Button size="lg" className="h-14 w-full text-lg" disabled={!cart.length} onClick={openPay}>Finalizar venda (F9)</Button>
-        </div>
-      </aside>
 
-      <Dialog open={payOpen} onOpenChange={setPayOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle className="text-2xl uppercase">Pagamento — {brl(total)}</DialogTitle></DialogHeader>
-          <div className="grid grid-cols-2 gap-2">
-            {methods.map((m) => (
-              <Button key={m.k} variant={method === m.k ? "default" : "secondary"} className="h-16 flex-col" onClick={() => setMethod(m.k)}>
-                <m.icon className="h-5 w-5" />{m.label} <span className="text-[10px] opacity-70">{m.key}</span>
-              </Button>
-            ))}
+        <div className="space-y-2.5 border-t pt-3">
+          <div className="flex justify-between text-sm">
+            <span className="text-muted-foreground">Subtotal</span>
+            <span>{brl(subtotal)}</span>
           </div>
-          <div className="space-y-3 p-3 bg-zinc-900 border border-zinc-800 rounded-lg mt-3 text-white">
-            <h4 className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Dados do Cliente (Opcional)</h4>
-
+          {discountMode !== "none" && (
             <div className="space-y-1">
-              <label className="text-[11px] text-zinc-400">Nome do Cliente:</label>
-              <input
-                type="text"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                className="w-full p-2 bg-zinc-950 border border-zinc-800 rounded text-sm text-white focus:outline-none focus:border-zinc-600"
-                placeholder="Ex: Nome ou Apelido"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] text-zinc-400">Endereço de Entrega:</label>
-              <input
-                type="text"
-                value={customerAddress}
-                onChange={(e) => setCustomerAddress(e.target.value)}
-                className="w-full p-2 bg-zinc-950 border border-zinc-800 rounded text-sm text-white focus:outline-none focus:border-zinc-600"
-                placeholder="Ex: Rua, número, bairro"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] text-zinc-400">Telefone / Celular:</label>
-              <input
-                type="text"
-                value={customerPhone}
-                onChange={(e) => setCustomerPhone(e.target.value)}
-                className="w-full p-2 bg-zinc-950 border border-zinc-800 rounded text-sm text-white focus:outline-none focus:border-zinc-600"
-                placeholder="Ex: (11) 99999-9999"
-              />
-            </div>
-          </div>
-          {method === "dinheiro" && (
-            <div className="space-y-2">
-              <label className="text-sm text-muted-foreground">Valor recebido</label>
-              <Input autoFocus inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && finalize()} className="h-12 text-xl" placeholder="0,00" />
-              <div className="flex gap-2">
-                {[total, 20, 50, 100].map((v, i) => (
-                  <Button key={i} size="sm" variant="outline" onClick={() => setPaid(v.toFixed(2))}>{i === 0 ? "Exato" : brl(v)}</Button>
-                ))}
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="text-muted-foreground">
+                  Desconto R$ ({shortcuts.focusDiscount})
+                  {discountMode === "limited" && ` · Máx ${maxDiscountPercent}%`}
+                </span>
+                <Input
+                  ref={discountRef}
+                  inputMode="decimal"
+                  value={discount}
+                  onChange={(e) => setDiscount(e.target.value)}
+                  placeholder="0,00"
+                  className={`h-8 w-28 text-right ${exceedsDiscountLimit ? "border-destructive text-destructive" : ""}`}
+                />
               </div>
-              <div className="flex justify-between text-lg"><span>Troco</span><span className="font-bold text-success">{brl(change)}</span></div>
+              {exceedsDiscountLimit && (
+                <p className="text-[11px] text-destructive text-right">
+                  Limite do seu cargo: {brl(maxAllowedDiscountReais)} ({maxDiscountPercent}%)
+                </p>
+              )}
             </div>
           )}
-          <DialogFooter>
-            <Button size="lg" className="w-full" disabled={busy} onClick={finalize}>Confirmar e imprimir cupom</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          <div className="flex justify-between text-2xl font-bold">
+            <span>Total</span>
+            <span className="font-display text-primary">{brl(total)}</span>
+          </div>
+          <Button
+            size="lg"
+            className="h-14 w-full text-lg font-bold"
+            disabled={!cart.length || exceedsDiscountLimit}
+            onClick={openPaymentModal}
+          >
+            Finalizar ({shortcuts.openPayment})
+          </Button>
+        </div>
+      </div>
 
-      <Receipt data={receipt} />
+      <PaymentModal
+        open={payOpen}
+        onOpenChange={setPayOpen}
+        subtotal={subtotal}
+        discount={disc}
+        busy={busy}
+        customerName={customerName}
+        onCustomerNameChange={setCustomerName}
+        customerAddress={customerAddress}
+        onCustomerAddressChange={setCustomerAddress}
+        customerPhone={customerPhone}
+        onCustomerPhoneChange={setCustomerPhone}
+        onConfirm={handleConfirmAdvancedPayment}
+      />
+
+      <SuspendedSalesModal
+        open={suspendedOpen}
+        onOpenChange={setSuspendedOpen}
+        sales={suspendedSales}
+        onResume={handleResumeSale}
+        onDelete={deleteSuspendedSale}
+      />
+
+      <ShortcutsModal
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+        shortcuts={shortcuts}
+        onUpdate={updateShortcut}
+        onReset={resetShortcuts}
+      />
+
+      <WeightPromptModal
+        product={weightProduct}
+        onClose={() => setWeightProduct(null)}
+        onConfirm={handleConfirmWeighted}
+      />
+
+      <VariantSelectorModal
+        product={variantProduct}
+        variants={
+          variantProduct ? allVariants.filter((v) => v.product_id === variantProduct.id) : []
+        }
+        onClose={() => setVariantProduct(null)}
+        onSelect={handleSelectVariant}
+      />
+
+      <ReceiptSettingsModal
+        open={receiptSettingsOpen}
+        onOpenChange={setReceiptSettingsOpen}
+        onOpenSamplePreview={(draftSettings) => {
+          setPreviewSettingsOverride(draftSettings);
+          setActiveReceipt({
+            receiptNumber: draftSettings.next_receipt_number || 1,
+            createdAt: new Date().toISOString(),
+            items: [
+              { name: "Produto A", qty: 2, price: 6.0 },
+              { name: "Produto B", qty: 1, price: 8.0 },
+            ],
+            subtotal: 20.0,
+            total: 20.0,
+            method: "pix",
+          });
+          setPreviewOpen(true);
+        }}
+      />
+
+      <ReceiptPreviewModal
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        data={activeReceipt}
+        settings={previewSettingsOverride || receiptSettings}
+        printError={lastPrintError}
+        onPrinted={(newCopyCount) => {
+          setLastPrintError(null);
+          if (activeReceipt) {
+            setActiveReceipt({
+              ...activeReceipt,
+              copyNumber: newCopyCount,
+              isSecondCopy: newCopyCount > 1,
+            });
+          }
+        }}
+      />
     </div>
   );
 }

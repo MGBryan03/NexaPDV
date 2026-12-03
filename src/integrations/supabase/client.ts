@@ -21,15 +21,27 @@ export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, 
  * Função utilitária para capturar a empresa do usuário logado na sessão atual.
  * Ela será usada por todas as telas para filtrar os produtos e vendas dinamicamente.
  */
-export async function getCurrentCompanyId() {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session?.user) return null;
+export async function getCurrentCompanyId(): Promise<string | null> {
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user) {
+      return localStorage.getItem("nexapdv_cached_company_id");
+    }
 
-  const { data: profile } = await supabase
-    .from('user_profiles')
-    .select('company_id')
-    .eq('id', session.user.id)
-    .maybeSingle();
+    const { data, error } = await supabase
+      .from("user_profiles")
+      .select("company_id")
+      .eq("id", session.user.id)
+      .maybeSingle();
 
-  return profile?.company_id || null;
+    if (!error && data?.company_id) {
+      localStorage.setItem("nexapdv_cached_company_id", data.company_id);
+      return data.company_id;
+    }
+  } catch {
+    // Sem rede: usa o ID salvo em cache local
+  }
+  return localStorage.getItem("nexapdv_cached_company_id");
 }

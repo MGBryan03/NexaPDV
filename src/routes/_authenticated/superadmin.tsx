@@ -1,0 +1,837 @@
+import { useMemo, useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import {
+  getSaasBillingSettings,
+  saveSaasBillingSettings,
+  processPaymentWebhookEvent,
+  type SaasBillingSettings,
+} from "@/services/subscription.service";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ShieldCheck,
+  Search,
+  CheckCircle2,
+  Ban,
+  Eye,
+  Building2,
+  Layers,
+  Megaphone,
+  Activity,
+  History,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  fetchSuperAdminOverview,
+  updateSaasSubscription,
+  inspectCompanyWithAudit,
+  createSaasAnnouncement,
+  toggleAnnouncementActive,
+  saveSaasPlan,
+  resolveSystemLog,
+  type SaasCompanyRow,
+  type SubscriptionStatus,
+  listPendingSaasInvoices,
+} from "@/services/superadmin.service";
+
+export const Route = createFileRoute("/_authenticated/superadmin")({
+  component: SuperAdminPage,
+});
+
+type AdminTab = "companies" | "plans" | "billing" | "announcements" | "monitoring" | "audit";
+
+const STATUS_BADGE: Record<
+  SubscriptionStatus,
+  { label: string; variant: "default" | "secondary" | "destructive" | "outline" }
+> = {
+  active: { label: "Ativo", variant: "default" },
+  pending_activation: { label: "Pendente", variant: "outline" },
+  past_due: { label: "Inadimplente", variant: "destructive" },
+  suspended: { label: "Suspenso", variant: "secondary" },
+};
+
+function SuperAdminPage() {
+  const qc = useQueryClient();
+  const [tab, setTab] = useState<AdminTab>("companies");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+
+  const { data: overview, isLoading, error } = useQuery({
+    queryKey: ["superadmin-overview"],
+    queryFn: fetchSuperAdminOverview,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const { data: billingData } = useQuery({
+    queryKey: ["saas-billing-settings"],
+    queryFn: getSaasBillingSettings,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+
+  const [billingDraft, setBillingDraft] = useState<SaasBillingSettings | null>(null);
+  const currentBilling = billingDraft ?? billingData;
+
+  async function handleSaveBilling() {
+    if (!currentBilling) return;
+    setActionBusy(true);
+    try {
+      await saveSaasBillingSettings(currentBilling);
+      qc.setQueryData(["saas-billing-settings"], currentBilling);
+      toast.success("Dados bancários e chave PIX do SaaS salvos com sucesso!");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+  const { data: pendingInvoices = [], refetch: refetchPendingInvoices } = useQuery({
+    queryKey: ["superadmin-pending-invoices"],
+    queryFn: listPendingSaasInvoices,
+    staleTime: 30_000,
+  });
+
+  async function handleApproveInvoice(invoiceId: string) {
+    setActionBusy(true);
+    try {
+      await processPaymentWebhookEvent({
+        invoiceId,
+        eventType: "payment.approved",
+        gatewayEventId: `superadmin_pix_${Date.now()}`,
+      });
+      toast.success("Pagamento aprovado e plano liberado com sucesso!");
+      refetchPendingInvoices();
+      qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  const companies = overview?.companies || [];
+  const plans = overview?.plans || [];
+  const announcements = overview?.announcements || [];
+  const logs = overview?.logs || [];
+  const audits = overview?.audits || [];
+
+  const stats = useMemo(() => {
+    return {
+      total: companies.length,
+      active: companies.filter((c) => c.status === "active").length,
+      pending: companies.filter((c) => c.status === "pending_activation").length,
+      suspendedOrPastDue: companies.filter(
+        (c) => c.status === "suspended" || c.status === "past_due"
+      ).length,
+    };
+  }, [companies]);
+
+  const filteredCompanies = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return companies.filter((c) => {
+      if (statusFilter !== "all" && c.status !== statusFilter) return false;
+      if (!term) return true;
+      return (
+        c.name.toLowerCase().includes(term) ||
+        c.plan_name.toLowerCase().includes(term) ||
+        c.id.toLowerCase().includes(term)
+      );
+    });
+  }, [companies, search, statusFilter]);
+
+  const [selectedCompany, setSelectedCompany] = useState<SaasCompanyRow | null>(null);
+  const [editStatus, setEditStatus] = useState<SubscriptionStatus>("active");
+  const [editPlan, setEditPlan] = useState("essencial");
+  const [editExpiresAt, setEditExpiresAt] = useState("");
+  const [editNotes, setEditNotes] = useState("");
+  const [editOwnerName, setEditOwnerName] = useState("");
+  const [editOwnerDocument, setEditOwnerDocument] = useState("");
+  const [editOwnerPhone, setEditOwnerPhone] = useState("");
+  const [editOwnerEmail, setEditOwnerEmail] = useState("");
+  const [editContractAddress, setEditContractAddress] = useState("");
+  const [justification, setJustification] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
+  const [inspectedData, setInspectedData] = useState<{
+    company: Record<string, any>;
+    members: Array<Record<string, any>>;
+  } | null>(null);
+
+  function openManageCompany(c: SaasCompanyRow) {
+    setSelectedCompany(c);
+    setEditStatus(c.status);
+    setEditPlan(c.plan_code || "essencial");
+    setEditExpiresAt(c.expires_at ? c.expires_at.slice(0, 10) : "");
+    setEditNotes(c.notes || "");
+    setEditOwnerName(c.owner_name || "");
+    setEditOwnerDocument(c.owner_document || "");
+    setEditOwnerPhone(c.owner_phone || "");
+    setEditOwnerEmail(c.owner_email || "");
+    setEditContractAddress(c.contract_address || "");
+    setJustification("");
+    setInspectedData(null);
+  }
+
+  async function handleSaveCompanyLicense() {
+    if (!selectedCompany) return;
+    setActionBusy(true);
+    try {
+      await updateSaasSubscription({
+        companyId: selectedCompany.id,
+        status: editStatus,
+        planCode: editPlan,
+        expiresAt: editExpiresAt ? `${editExpiresAt}T23:59:59Z` : null,
+        notes: editNotes,
+        justification,
+        ownerName: editOwnerName,
+        ownerDocument: editOwnerDocument,
+        ownerPhone: editOwnerPhone,
+        ownerEmail: editOwnerEmail,
+        contractAddress: editContractAddress,
+      });
+      toast.success(`Licença de ${selectedCompany.name} atualizada e auditada!`);
+      qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
+      setSelectedCompany(null);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleInspectCompany() {
+    if (!selectedCompany) return;
+    setActionBusy(true);
+    try {
+      const res = await inspectCompanyWithAudit({
+        companyId: selectedCompany.id,
+        justification,
+      });
+      setInspectedData(res);
+      toast.success("Acesso auditado registrado com sucesso.");
+      qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  // Estados de Planos e Comunicados
+  const [planCode, setPlanCode] = useState("pro");
+  const [planName, setPlanName] = useState("Pro");
+  const [planPrice, setPlanPrice] = useState("149.90");
+  const [planRegisters, setPlanRegisters] = useState("3");
+  const [planUsers, setPlanUsers] = useState("10");
+  const [planFiscal, setPlanFiscal] = useState(true);
+
+  const [annTitle, setAnnTitle] = useState("");
+  const [annMessage, setAnnMessage] = useState("");
+  const [annSeverity, setAnnSeverity] = useState<"info" | "warning" | "critical">("info");
+  const [annTargetCompanyId, setAnnTargetCompanyId] = useState("");
+
+  async function handleSavePlanForm() {
+    if (!planCode.trim() || !planName.trim()) return toast.error("Informe código e nome do plano.");
+    setActionBusy(true);
+    try {
+      await saveSaasPlan({
+        code: planCode.trim().toLowerCase(),
+        name: planName.trim(),
+        monthly_price: Number(planPrice) || 0,
+        max_registers: Number(planRegisters) || 1,
+        max_users: Number(planUsers) || 3,
+        fiscal_included: planFiscal,
+        active: true,
+      });
+      toast.success("Plano comercial salvo!");
+      qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+  async function handlePublishAnnouncement() {
+    if (!annTitle.trim() || !annMessage.trim()) {
+      return toast.error("Preencha título e mensagem do comunicado.");
+    }
+    setActionBusy(true);
+    try {
+      await createSaasAnnouncement({
+        title: annTitle.trim(),
+        message: annMessage.trim(),
+        severity: annSeverity,
+        targetCompanyId: annTargetCompanyId || null,
+        justification: `Envio de comunicado: ${annTitle.trim()}`,
+      });
+      toast.success("Comunicado publicado!");
+      setAnnTitle("");
+      setAnnMessage("");
+      qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  if (isLoading) {
+    return <div className="p-6 text-sm text-muted-foreground">Carregando Painel Super Admin...</div>;
+  }
+
+  if (error) {
+    return (
+      <div className="p-6 max-w-2xl mx-auto">
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+          {(error as Error).message}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6 p-4 md:p-6 max-w-6xl mx-auto">
+      <div className="flex items-center gap-2.5">
+        <ShieldCheck className="h-6 w-6 text-emerald-500" />
+        <h1 className="text-2xl font-bold tracking-tight">NexaPDV — Super Admin</h1>
+      </div>
+
+      {/* 4 KPIs do Topo */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border bg-card p-4">
+          <div className="text-xs text-muted-foreground">Empresas cadastradas</div>
+          <div className="text-3xl font-bold mt-1">{stats.total}</div>
+        </div>
+        <div className="rounded-xl border bg-card p-4">
+          <div className="text-xs text-muted-foreground">Licenças ativas</div>
+          <div className="text-3xl font-bold mt-1 text-emerald-500">{stats.active}</div>
+        </div>
+        <div className="rounded-xl border bg-card p-4">
+          <div className="text-xs text-muted-foreground">Aguardando ativação</div>
+          <div className="text-3xl font-bold mt-1 text-amber-400">{stats.pending}</div>
+        </div>
+        <div className="rounded-xl border bg-card p-4">
+          <div className="text-xs text-muted-foreground">Licenças suspensas / inadimplentes</div>
+          <div className="text-3xl font-bold mt-1 text-rose-500">{stats.suspendedOrPastDue}</div>
+        </div>
+      </div>
+
+      {/* Navegação por Abas */}
+      <div className="flex flex-wrap gap-2 border-b pb-3">
+        <Button size="sm" variant={tab === "companies" ? "default" : "outline"} onClick={() => setTab("companies")}>
+          <Building2 className="h-4 w-4 mr-1.5" />
+          Empresas & Licenças
+        </Button>
+        <Button size="sm" variant={tab === "plans" ? "default" : "outline"} onClick={() => setTab("plans")}>
+          <Layers className="h-4 w-4 mr-1.5" />
+          Planos ({plans.length})
+        </Button>
+        <Button size="sm" variant={tab === "billing" ? "default" : "outline"} onClick={() => setTab("billing")}>
+          Dados Bancários & PIX ({pendingInvoices.length})
+        </Button>
+        <Button size="sm" variant={tab === "announcements" ? "default" : "outline"} onClick={() => setTab("announcements")}>
+          <Megaphone className="h-4 w-4 mr-1.5" />
+          Comunicados ({announcements.length})
+        </Button>
+        <Button size="sm" variant={tab === "monitoring" ? "default" : "outline"} onClick={() => setTab("monitoring")}>
+          <Activity className="h-4 w-4 mr-1.5" />
+          Versões & Erros ({logs.filter((l) => !l.resolved).length})
+        </Button>
+        <Button size="sm" variant={tab === "audit" ? "default" : "outline"} onClick={() => setTab("audit")}>
+          <History className="h-4 w-4 mr-1.5" />
+          Auditoria ({audits.length})
+        </Button>
+      </div>
+
+      {/* ABA 1: EMPRESAS & LICENÇAS */}
+      {tab === "companies" && (
+        <div className="rounded-xl border bg-card divide-y text-xs">
+          <div className="p-3 flex flex-wrap gap-2 items-center justify-between">
+            <div className="relative w-full sm:w-72">
+              <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar estabelecimento ou plano..."
+                className="pl-8 h-8 text-xs"
+              />
+            </div>
+            <select
+              className="rounded-md border bg-background px-2.5 py-1.5 text-xs"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
+              <option value="all">Todos os status</option>
+              <option value="active">Ativo</option>
+              <option value="pending_activation">Pendente</option>
+              <option value="past_due">Inadimplente</option>
+              <option value="suspended">Suspenso</option>
+            </select>
+          </div>
+
+          {selectedCompany && (
+            <div className="p-4 bg-muted/40 space-y-3 border-b">
+              <div className="flex items-center justify-between">
+                <div className="font-bold text-sm">
+                  Administrar Estabelecimento: {selectedCompany.name}
+                </div>
+                <Button size="sm" variant="ghost" onClick={() => setSelectedCompany(null)}>
+                  Fechar
+                </Button>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="block mb-1 font-medium">Status da Licença</label>
+                  <select
+                    className="w-full rounded-md border bg-background px-2.5 py-2 text-xs"
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as SubscriptionStatus)}
+                  >
+                    <option value="active">Ativo</option>
+                    <option value="pending_activation">Aguardando Ativação</option>
+                    <option value="past_due">Inadimplente</option>
+                    <option value="suspended">Suspenso</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block mb-1 font-medium">Plano Comercial</label>
+                  <select
+                    className="w-full rounded-md border bg-background px-2.5 py-2 text-xs"
+                    value={editPlan}
+                    onChange={(e) => setEditPlan(e.target.value)}
+                  >
+                    {plans.map((p) => (
+                      <option key={p.code} value={p.code}>
+                        {p.name} — R$ {Number(p.monthly_price).toFixed(2)}/mês
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block mb-1 font-medium">Vencimento da Licença</label>
+                  <Input
+                    type="date"
+                    value={editExpiresAt}
+                    onChange={(e) => setEditExpiresAt(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="rounded-lg border bg-background/60 p-3 space-y-2.5">
+                  <div className="font-semibold text-xs">Ficha Contratual do Responsável</div>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="block mb-1 font-medium">Nome Completo do Responsável</label>
+                      <Input value={editOwnerName} onChange={(e) => setEditOwnerName(e.target.value)} placeholder="Ex: João da Silva" className="h-8 text-xs" />
+                    </div>
+                    <div>
+                      <label className="block mb-1 font-medium">CPF ou CNPJ</label>
+                      <Input value={editOwnerDocument} onChange={(e) => setEditOwnerDocument(e.target.value)} placeholder="000.000.000-00 ou 00.000.000/0001-00" className="h-8 text-xs" />
+                    </div>
+                    <div>
+                      <label className="block mb-1 font-medium">WhatsApp / Telefone</label>
+                      <Input value={editOwnerPhone} onChange={(e) => setEditOwnerPhone(e.target.value)} placeholder="(11) 99999-9999" className="h-8 text-xs" />
+                    </div>
+                    <div>
+                      <label className="block mb-1 font-medium">E-mail de Contrato / Cobrança</label>
+                      <Input value={editOwnerEmail} onChange={(e) => setEditOwnerEmail(e.target.value)} placeholder="cliente@empresa.com.br" className="h-8 text-xs" />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block mb-1 font-medium">Endereço Comercial Completo</label>
+                    <Input value={editContractAddress} onChange={(e) => setEditContractAddress(e.target.value)} placeholder="Rua, Número, Bairro, Cidade - UF, CEP" className="h-8 text-xs" />
+                  </div>
+                </div>
+                <label className="block mb-1 font-medium">Observações Internas (Suporte / Cobrança)</label>
+                <Input
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  placeholder="Ex: Pagamento via PIX confirmado até dia 10..."
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block mb-1 font-bold text-amber-400">
+                  Justificativa Obrigatória para Auditoria (mín. 10/15 caracteres)
+                </label>
+                <Input
+                  value={justification}
+                  onChange={(e) => setJustification(e.target.value)}
+                  placeholder="Ex: Ativação de licença após confirmação de pagamento do plano Pro..."
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" disabled={actionBusy} onClick={handleSaveCompanyLicense}>
+                  <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
+                  Salvar Licença & Registrar Auditoria
+                </Button>
+                <Button size="sm" variant="secondary" disabled={actionBusy} onClick={handleInspectCompany}>
+                  <Eye className="h-3.5 w-3.5 mr-1.5" />
+                  Inspecionar Dados do Cliente (Auditado)
+                </Button>
+              </div>
+
+              {inspectedData && (
+                <div className="rounded-lg border bg-background p-3 space-y-1 font-mono text-[11px]">
+                  <div>ID: {inspectedData.company?.id} • Criada em: {inspectedData.company?.created_at}</div>
+                  <div>Membros vinculados: {inspectedData.members?.length || 0}</div>
+                  {inspectedData.members?.map((m: any, i: number) => (
+                    <div key={i} className="text-muted-foreground">
+                      • Usuário {m.user_id} — Cargo: {m.role}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {filteredCompanies.length === 0 ? (
+            <div className="p-6 text-center text-muted-foreground">Nenhuma empresa encontrada.</div>
+          ) : (
+            filteredCompanies.map((c) => {
+              const badge = STATUS_BADGE[c.status] || STATUS_BADGE.pending_activation;
+              return (
+                <div key={c.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="font-bold text-sm flex items-center gap-2">
+                      {c.name}
+                      <Badge variant={badge.variant}>{badge.label}</Badge>
+                    </div>
+                    <div className="text-muted-foreground mt-0.5">
+                      Plano: <strong>{c.plan_name}</strong> • Usuários: {c.members_count} • Vendas: {c.sales_count} • Versão: {c.app_version}
+                      {(c.owner_name || c.owner_phone || c.owner_document) && (
+                        <div className="text-muted-foreground mt-0.5">
+                          Responsável: <strong>{c.owner_name || "Não informado"}</strong>
+                          {c.owner_document ? ` • Doc: ${c.owner_document}` : ""}
+                          {c.owner_phone ? ` • Tel: ${c.owner_phone}` : ""}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" variant="outline" onClick={() => openManageCompany(c)}>
+                      <Eye className="h-3.5 w-3.5 mr-1.5" />
+                      Gerenciar / Auditar
+                    </Button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* ABA 2: PLANOS COMERCIAIS */}
+      {tab === "plans" && (
+        <div className="space-y-4 text-xs">
+          <div className="rounded-xl border bg-card p-4 space-y-3">
+            <div className="font-bold text-sm">Criar / Editar Plano Comercial</div>
+            <div className="grid gap-3 sm:grid-cols-5">
+              <Input value={planCode} onChange={(e) => setPlanCode(e.target.value)} placeholder="Código (ex: pro)" className="h-9 text-xs" />
+              <Input value={planName} onChange={(e) => setPlanName(e.target.value)} placeholder="Nome (ex: Pro)" className="h-9 text-xs" />
+              <Input type="number" step="0.01" value={planPrice} onChange={(e) => setPlanPrice(e.target.value)} placeholder="Preço R$" className="h-9 text-xs" />
+              <Input type="number" value={planRegisters} onChange={(e) => setPlanRegisters(e.target.value)} placeholder="Máx. Caixas" className="h-9 text-xs" />
+              <Input type="number" value={planUsers} onChange={(e) => setPlanUsers(e.target.value)} placeholder="Máx. Usuários" className="h-9 text-xs" />
+            </div>
+            <div className="flex items-center justify-between">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={planFiscal} onChange={(e) => setPlanFiscal(e.target.checked)} />
+                Inclui Módulo Fiscal (NFC-e / NF-e)
+              </label>
+              <Button size="sm" disabled={actionBusy} onClick={handleSavePlanForm}>
+                Salvar Plano
+              </Button>
+            </div>
+          </div>
+
+          <div className="rounded-xl border bg-card divide-y">
+            {plans.map((p) => (
+              <div key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-sm">{p.name} ({p.code})</div>
+                  <div className="text-muted-foreground">
+                    R$ {Number(p.monthly_price).toFixed(2)}/mês • Até {p.max_registers} caixa(s) • Até {p.max_users} usuário(s) • Fiscal: {p.fiscal_included ? "Sim" : "Não"}
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setPlanCode(p.code);
+                    setPlanName(p.name);
+                    setPlanPrice(String(p.monthly_price));
+                    setPlanRegisters(String(p.max_registers));
+                    setPlanUsers(String(p.max_users));
+                    setPlanFiscal(p.fiscal_included);
+                  }}
+                >
+                  Editar
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {/* ABA: DADOS BANCÁRIOS & CHAVE PIX DO SAAS */}
+      {tab === "billing" && currentBilling && (
+        <div className="space-y-4 text-xs">
+          {/* Fila de Pagamentos PIX Aguardando Aprovação */}
+          <div className="rounded-xl border bg-card p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="font-bold text-sm">Pagamentos PIX Aguardando Aprovação</div>
+                <div className="text-muted-foreground">
+                  Confira o recebimento no seu banco antes de liberar o plano da empresa.
+                </div>
+              </div>
+              <Badge variant="outline">{pendingInvoices.length} pendente(s)</Badge>
+            </div>
+
+            {pendingInvoices.length === 0 ? (
+              <div className="text-muted-foreground py-2">
+                Nenhum pagamento pendente no momento.
+              </div>
+            ) : (
+              <div className="divide-y rounded-lg border">
+                {pendingInvoices.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="p-3.5 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="font-bold text-sm">
+                        {inv.companies?.name || inv.company_id} — Plano{" "}
+                        <span className="uppercase">{inv.plan_code}</span>
+                      </div>
+                      <div className="text-muted-foreground">
+                        Valor:{" "}
+                        <strong className="text-emerald-500">
+                          R$ {Number(inv.final_amount).toFixed(2).replace(".", ",")}
+                        </strong>{" "}
+                        • Método: {inv.payment_method.toUpperCase()} • Gerado em:{" "}
+                        {new Date(inv.created_at).toLocaleString("pt-BR")}
+                      </div>
+                    </div>
+
+                    <Button
+                      size="sm"
+                      disabled={actionBusy}
+                      onClick={() => handleApproveInvoice(inv.id)}
+                    >
+                      {actionBusy ? "Liberando..." : "Confirmar Recebimento e Liberar"}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Formulário de Conta de Recebimento do NexaPDV */}
+          <div className="rounded-xl border bg-card p-5 space-y-4">
+            <div className="font-bold text-sm">Conta de Recebimento do NexaPDV (PIX & Gateway)</div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block mb-1 font-medium">Nome do Titular / Empresa Recebedora</label>
+                <Input
+                  value={currentBilling.receiver_name}
+                  onChange={(e) => setBillingDraft({ ...currentBilling, receiver_name: e.target.value })}
+                  placeholder="Ex: NEXAPDV TECNOLOGIA LTDA"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block mb-1 font-medium">Cidade do Recebedor (sem acentos)</label>
+                <Input
+                  value={currentBilling.receiver_city}
+                  onChange={(e) => setBillingDraft({ ...currentBilling, receiver_city: e.target.value })}
+                  placeholder="Ex: SAO PAULO"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block mb-1 font-medium">Banco / Instituição</label>
+                <Input
+                  value={currentBilling.bank_name}
+                  onChange={(e) => setBillingDraft({ ...currentBilling, bank_name: e.target.value })}
+                  placeholder="Ex: Nubank, Inter, Itaú, Mercado Pago..."
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block mb-1 font-medium">Tipo da Chave PIX</label>
+                <select
+                  className="w-full rounded-md border bg-background px-2.5 py-2 text-xs"
+                  value={currentBilling.pix_key_type}
+                  onChange={(e) => setBillingDraft({ ...currentBilling, pix_key_type: e.target.value })}
+                >
+                  <option value="cnpj">CNPJ</option>
+                  <option value="cpf">CPF</option>
+                  <option value="email">E-mail</option>
+                  <option value="phone">Celular (+55...)</option>
+                  <option value="random">Chave Aleatória (EVP)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block mb-1 font-medium">Chave PIX Oficial</label>
+                <Input
+                  value={currentBilling.pix_key}
+                  onChange={(e) => setBillingDraft({ ...currentBilling, pix_key: e.target.value })}
+                  placeholder="Cole sua chave PIX aqui..."
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block mb-1 font-medium">WhatsApp de Suporte / Comprovantes</label>
+                <Input
+                  value={currentBilling.support_whatsapp}
+                  onChange={(e) => setBillingDraft({ ...currentBilling, support_whatsapp: e.target.value })}
+                  placeholder="Ex: 5511999999999"
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+
+            <Button size="sm" disabled={actionBusy} onClick={handleSaveBilling}>
+              Salvar Dados Bancários & PIX
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* ABA 3: COMUNICADOS & SUPORTE */}
+      {tab === "announcements" && (
+        <div className="space-y-4 text-xs">
+          <div className="rounded-xl border bg-card p-4 space-y-3">
+            <div className="font-bold text-sm">Enviar Comunicado aos Clientes</div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Input value={annTitle} onChange={(e) => setAnnTitle(e.target.value)} placeholder="Título do comunicado..." className="h-9 text-xs" />
+              <select className="rounded-md border bg-background px-2.5 py-2 text-xs" value={annSeverity} onChange={(e) => setAnnSeverity(e.target.value as any)}>
+                <option value="info">Informativo (Atualização)</option>
+                <option value="warning">Aviso Importante</option>
+                <option value="critical">Urgente / Manutenção</option>
+              </select>
+              <select className="rounded-md border bg-background px-2.5 py-2 text-xs" value={annTargetCompanyId} onChange={(e) => setAnnTargetCompanyId(e.target.value)}>
+                <option value="">Todas as empresas (Global)</option>
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <Input value={annMessage} onChange={(e) => setAnnMessage(e.target.value)} placeholder="Mensagem detalhada para aparecer no painel do cliente..." className="h-9 text-xs" />
+            <Button size="sm" disabled={actionBusy} onClick={handlePublishAnnouncement}>
+              Publicar Comunicado
+            </Button>
+          </div>
+
+          <div className="rounded-xl border bg-card divide-y">
+            {announcements.length === 0 ? (
+              <div className="p-4 text-muted-foreground">Nenhum comunicado publicado.</div>
+            ) : (
+              announcements.map((a) => (
+                <div key={a.id} className="p-4 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-bold flex items-center gap-2">
+                      {a.title}
+                      <Badge variant={a.active ? "default" : "secondary"}>{a.active ? "Ativo" : "Encerrado"}</Badge>
+                    </div>
+                    <div className="text-muted-foreground mt-0.5">{a.message}</div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      await toggleAnnouncementActive(a.id, !a.active);
+                      qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
+                    }}
+                  >
+                    {a.active ? "Desativar" : "Reativar"}
+                  </Button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ABA 4: MONITORAMENTO DE VERSÕES & ERROS */}
+      {tab === "monitoring" && (
+        <div className="rounded-xl border bg-card divide-y text-xs">
+          {logs.length === 0 ? (
+            <div className="p-6 text-center text-muted-foreground">
+              Nenhum erro registrado pelos terminais até o momento. Versão atual do sistema: <strong>v2.3.0</strong>.
+            </div>
+          ) : (
+            logs.map((l) => (
+              <div key={l.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold flex items-center gap-2">
+                    {l.title}
+                    <Badge variant={l.resolved ? "secondary" : "destructive"}>
+                      {l.resolved ? "Resolvido" : l.log_type.toUpperCase()}
+                    </Badge>
+                    <span className="font-mono text-muted-foreground">{l.app_version}</span>
+                  </div>
+                  {l.details && <div className="text-muted-foreground mt-1">{l.details}</div>}
+                  <div className="text-[11px] text-muted-foreground mt-0.5">
+                    {new Date(l.created_at).toLocaleString("pt-BR")}
+                  </div>
+                </div>
+                {!l.resolved && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      await resolveSystemLog(l.id);
+                      toast.success("Ocorrência marcada como resolvida.");
+                      qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
+                    }}
+                  >
+                    Marcar Resolvido
+                  </Button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* ABA 5: LOG DE AUDITORIA IMUTÁVEL */}
+      {tab === "audit" && (
+        <div className="rounded-xl border bg-card divide-y text-xs">
+          {audits.length === 0 ? (
+            <div className="p-6 text-center text-muted-foreground">
+              Nenhuma ação administrativa registrada ainda.
+            </div>
+          ) : (
+            audits.map((au) => (
+              <div key={au.id} className="p-4 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold">
+                    {au.action} — <span className="text-primary">{au.admin_email}</span>
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">
+                    {new Date(au.created_at).toLocaleString("pt-BR")}
+                  </span>
+                </div>
+                <div className="text-muted-foreground">
+                  <strong>Justificativa:</strong> {au.justification}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -40,21 +40,36 @@ export const productsQuery = {
   },
 };
 
-// Busca se existe uma sessão de caixa aberta APENAS se o cliente possuir licença ativa
 export const openSessionQuery = {
   queryKey: ["open-session"],
   queryFn: async () => {
-    const status = await checkUserStatus();
-    if (status !== "ativo") return null;
-
     const companyId = await getCurrentCompanyId();
     if (!companyId) return null;
+
+    const { data: { session: authSession } } = await supabase.auth.getSession();
+    const uid = authSession?.user?.id;
+
+    if (uid) {
+      const { data: ownSession } = await supabase
+        .from("cash_sessions")
+        .select("*")
+        .eq("company_id", companyId)
+        .eq("status", "open")
+        .eq("user_id", uid)
+        .order("opened_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (ownSession) return ownSession;
+    }
 
     const { data, error } = await supabase
       .from("cash_sessions")
       .select("*")
-      .eq("status", "open")
       .eq("company_id", companyId)
+      .eq("status", "open")
+      .order("opened_at", { ascending: false })
+      .limit(1)
       .maybeSingle();
 
     if (error) throw error;
@@ -108,58 +123,4 @@ export async function sessionSummary(sessionId: string, openingAmount: number) {
   const expectedCash = openingAmount + byMethod.dinheiro + supAmount - sanAmount;
 
   return { count: sales?.length || 0, total: totalSales, sup: supAmount, san: sanAmount, expectedCash, byMethod, movs };
-}
-
-// Busca as vendas históricas trazendo APENAS as que pertencem à empresa logada!
-export async function getSalesHistory() {
-  const status = await checkUserStatus();
-  if (status !== "ativo") return [];
-
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) return [];
-
-  const { data, error } = await supabase
-    .from("sales")
-    .select(`
-      id,
-      created_at,
-      total_amount,
-      payment_method,
-      amount_paid,
-      discount,
-      customer_name,
-      customer_address,
-      customer_phone,
-      sale_items (
-        quantity,
-        price,
-        products (
-          name
-        )
-      )
-    `)
-    .eq("company_id", companyId) // <-- ESSE FILTRO INDEPENDENTE FOI ADICIONADO AQUI!
-    .order("created_at", { ascending: false });
-
-  if (error) throw error;
-
-  return (data || []).map((sale: any) => {
-    const itemsDescription = sale.sale_items && sale.sale_items.length > 0
-      ? sale.sale_items.map((si: any) => `${si.quantity}x ${si.products?.name || "Produto"}`).join(", ")
-      : "Nenhum item";
-
-    return {
-      id: sale.id,
-      created_at: sale.created_at,
-      total_amount: sale.total_amount,
-      payment_method: sale.payment_method,
-      amount_paid: sale.amount_paid,
-      discount: sale.discount,
-      items_summary: itemsDescription,
-      sale_items: sale.sale_items,
-      customer_name: sale.customer_name,
-      customer_address: sale.customer_address,
-      customer_phone: sale.customer_phone
-    };
-  });
 }

@@ -1,0 +1,33 @@
+appId: tech.nexapdv.desktop
+productName: NexaPDV
+copyright: Copyright © 2026 NexaPDV
+directories:
+  output: release
+  buildResources: public
+files:
+  - dist/**/*
+  - electron/**/*
+  - main.cjs
+  - preload.cjs
+  - package.json
+asar: true
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: public/favicon.ico
+  artifactName: NexaPDV-Setup-${version}.${ext}
+  # A assinatura digital é aplicada automaticamente no build quando CSC_LINK e CSC_KEY_PASSWORD estão definidos no ambiente
+  verifyUpdateCodeSignature: false
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: NexaPDV
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+publish:
+  provider: generic
+  url: https://nexapdv.tech

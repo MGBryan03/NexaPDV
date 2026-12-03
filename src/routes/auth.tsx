@@ -1,12 +1,18 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Store } from "lucide-react";
+import { Store, ArrowLeft } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { sendPasswordRecoveryEmail, updateOwnPassword } from "@/repositories/team.repository";
+import {
+  BUSINESS_SEGMENT_LIST,
+  BusinessSegmentId,
+  getSegmentDefinition,
+} from "@/config/business-segments";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { errMsg } from "@/lib/format";
+import { errMsg } from "@/utils/format";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -21,13 +27,32 @@ export const Route = createFileRoute("/auth")({
 });
 
 function AuthPage() {
-  const nav = useNavigate();
-  const [mode, setMode] = useState<"in" | "up">("in");
+  const [mode, setMode] = useState<"in" | "up" | "forgot" | "reset">("in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [companyName, setCompanyName] = useState("");
+  const [businessSegment, setBusinessSegment] = useState<BusinessSegmentId>("general_retail");
   const [busy, setBusy] = useState(false);
 
-  // Mantém a exata função que consulta se você ativou o cliente no Supabase
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlMode = params.get("mode");
+    if (urlMode === "reset") {
+      setMode("reset");
+    } else if (urlMode === "up") {
+      setMode("up");
+    }
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setMode("reset");
+      }
+    });
+
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
   async function verifyAccountStatus(userId: string) {
     const { data: profile } = await supabase
       .from("user_profiles")
@@ -42,41 +67,87 @@ function AuthPage() {
     e.preventDefault();
     setBusy(true);
     try {
+      if (mode === "forgot") {
+        await sendPasswordRecoveryEmail(email);
+        toast.success("Link de recuperação enviado! Verifique sua caixa de entrada e spam.");
+        setMode("in");
+        return;
+      }
+
+      if (mode === "reset") {
+        if (password.length < 6) {
+          toast.error("A nova senha deve ter no mínimo 6 caracteres.");
+          return;
+        }
+        if (password !== confirmPassword) {
+          toast.error("As senhas não coincidem.");
+          return;
+        }
+        await updateOwnPassword(password);
+        toast.success("Senha redefinida com sucesso! Faça login com sua nova senha.");
+        await supabase.auth.signOut();
+        setPassword("");
+        setConfirmPassword("");
+        setMode("in");
+        return;
+      }
+
       if (mode === "in") {
-        const { data: loginData, error } = await supabase.auth.signInWithPassword({ email, password });
+        const { data: loginData, error } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
         if (error) throw error;
 
         if (loginData.user) {
           const status = await verifyAccountStatus(loginData.user.id);
+          if (status === "bloqueado") {
+            await supabase.auth.signOut();
+            toast.error("Seu acesso foi bloqueado pelo gestor da empresa.");
+            return;
+          }
           if (status !== "ativo") {
             await supabase.auth.signOut();
             toast.error("Sua conta está aguardando ativação pelo administrador.");
-            setBusy(false);
             return;
           }
           window.location.href = "/pdv";
         }
       } else {
+        const segDef = getSegmentDefinition(businessSegment);
         const { data: signUpData, error } = await supabase.auth.signUp({
-          email, password, options: { emailRedirectTo: `${window.location.origin}/pdv` },
+          email,
+          password,
+          options: {
+            emailRedirectTo: `${window.location.origin}/pdv`,
+            data: {
+              company_name: companyName.trim() || undefined,
+              business_segment: segDef.id,
+              enabled_modules: segDef.defaultModules,
+            },
+          },
         });
         if (error) throw error;
 
         if (signUpData.user) {
           await new Promise((resolve) => setTimeout(resolve, 400));
-          
+
           const status = await verifyAccountStatus(signUpData.user.id);
           if (status !== "ativo") {
             await supabase.auth.signOut();
-            toast.warning("Conta criada com sucesso! Aguarde a liberação do administrador NexaPDV.");
+            toast.warning(
+              "Conta criada com sucesso! Aguarde a liberação do administrador NexaPDV.",
+            );
             setMode("in");
             setEmail("");
             setPassword("");
-            setBusy(false);
-            
-            setTimeout(() => { window.location.href = "/auth"; }, 500);
+            setCompanyName("");
+            setTimeout(() => {
+              window.location.href = "/auth";
+            }, 500);
             return;
           }
+          toast.success("Convite aceito! Bem-vindo ao NexaPDV.");
           window.location.href = "/pdv";
         } else {
           toast.success("Conta criada! Aguarde a liberação do administrador NexaPDV para acessar.");
@@ -86,34 +157,192 @@ function AuthPage() {
       }
     } catch (err) {
       toast.error(errMsg(err));
-    } finally { // <-- Corrigido o erro de escrita para "finally" com dois LL
+    } finally {
       setBusy(false);
     }
   }
+  const currentSegDef = getSegmentDefinition(businessSegment);
 
   return (
     <div className="flex min-h-screen items-center justify-center p-4 bg-[#0a192f]">
-      <form onSubmit={submit} className="w-full max-w-sm space-y-5 rounded-xl border border-slate-800 bg-[#0d1e3d] p-8 text-white shadow-2xl">
+      <form
+        onSubmit={submit}
+        className={`w-full ${mode === "up" ? "max-w-md" : "max-w-sm"} space-y-5 rounded-xl border border-slate-800 bg-[#0d1e3d] p-8 text-white shadow-2xl`}
+      >
+        <div className="flex items-center justify-between">
+          <Link
+            to="/site"
+            className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-[#10b981] transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Voltar para o site
+          </Link>
+        </div>
+
         <div className="text-center">
           <Store className="mx-auto h-12 w-12 text-[#10b981]" />
-          <h1 className="mt-2 text-4xl font-black uppercase tracking-wider text-white">Nexa<span className="text-[#10b981]">PDV</span></h1>
-          <p className="text-xs font-light text-slate-400 mt-1">{mode === "in" ? "Entre para abrir o ponto de venda" : "Cadastrar novo estabelecimento"}</p>
+          <h1 className="mt-2 text-4xl font-black uppercase tracking-wider text-white">
+            Nexa<span className="text-[#10b981]">PDV</span>
+          </h1>
+          <p className="text-xs font-light text-slate-400 mt-1">
+            {mode === "in" && "Entre para abrir o ponto de venda"}
+            {mode === "up" && "Cadastrar novo estabelecimento ou aceitar convite"}
+            {mode === "forgot" && "Recuperar senha de acesso"}
+            {mode === "reset" && "Defina sua nova senha de acesso"}
+          </p>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="email" className="text-slate-300">E-mail Comercial</Label>
-          <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]" />
+
+{
+  mode === "up" && (
+    <>
+      <div className="space-y-2">
+        <Label htmlFor="companyName" className="text-slate-300">
+          Nome do Estabelecimento (Opcional se for convite)
+        </Label>
+        <Input
+          id="companyName"
+          type="text"
+          placeholder="Ex: Marmitaria Sabor & Fit, Bar do Naldo..."
+          value={companyName}
+          onChange={(e) => setCompanyName(e.target.value)}
+          className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="businessSegment" className="text-slate-300">
+          Segmento Comercial
+        </Label>
+        <select
+          id="businessSegment"
+          value={businessSegment}
+          onChange={(e) => setBusinessSegment(e.target.value as BusinessSegmentId)}
+          className="w-full rounded-md bg-[#071329] border border-slate-800 text-white px-3 h-10 text-sm focus:border-[#10b981] outline-none"
+        >
+          {BUSINESS_SEGMENT_LIST.map((seg) => (
+            <option key={seg.id} value={seg.id}>
+              {seg.label}
+            </option>
+          ))}
+        </select>
+        <div className="rounded-lg bg-[#071329] border border-slate-800 p-2.5 text-[11px] text-slate-300 space-y-1">
+          <p className="text-slate-400">{currentSegDef.description}</p>
+          <div className="flex flex-wrap gap-1 pt-1">
+            {currentSegDef.highlights.map((tag) => (
+              <span
+                key={tag}
+                className="rounded bg-slate-800/90 px-2 py-0.5 text-[10px] text-[#10b981]"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="pw" className="text-slate-300">Senha de Acesso</Label>
-          <Input id="pw" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]" />
-        </div>
-        <Button type="submit" className="w-full bg-[#10b981] hover:bg-[#0d9488] text-white font-bold uppercase transition-colors" disabled={busy}>
-          {mode === "in" ? "Acessar Sistema" : "Registrar Empresa"}
-        </Button>
-        <button type="button" className="w-full text-xs text-slate-400 hover:text-white transition-colors" onClick={() => setMode(mode === "in" ? "up" : "in")}>
-          {mode === "in" ? "Primeiro acesso? Cadastre seu comércio" : "Já possuo uma licença ativa"}
-        </button>
-      </form>
+      </div>
+    </>
+  )
+}
+
+{
+  mode !== "reset" && (
+    <div className="space-y-2">
+      <Label htmlFor="email" className="text-slate-300">
+        E-mail Comercial
+      </Label>
+      <Input
+        id="email"
+        type="email"
+        required
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"
+      />
     </div>
+  )
+}
+
+{
+  (mode === "in" || mode === "up" || mode === "reset") && (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <Label htmlFor="pw" className="text-slate-300">
+          {mode === "reset" ? "Nova Senha" : "Senha de Acesso"}
+        </Label>
+        {mode === "in" && (
+          <button
+            type="button"
+            onClick={() => setMode("forgot")}
+            className="text-[11px] text-[#10b981] hover:underline"
+          >
+            Esqueci minha senha
+          </button>
+        )}
+      </div>
+      <Input
+        id="pw"
+        type="password"
+        required
+        minLength={6}
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"
+      />
+    </div>
+  )
+}
+
+{
+  mode === "reset" && (
+    <div className="space-y-2">
+      <Label htmlFor="pw-confirm" className="text-slate-300">
+        Confirmar Nova Senha
+      </Label>
+      <Input
+        id="pw-confirm"
+        type="password"
+        required
+        minLength={6}
+        value={confirmPassword}
+        onChange={(e) => setConfirmPassword(e.target.value)}
+        className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"
+      />
+    </div>
+  )
+}
+
+<Button
+  type="submit"
+  className="w-full bg-[#10b981] hover:bg-[#0d9488] text-white font-bold uppercase transition-colors"
+  disabled={busy}
+>
+  {mode === "in" && "Acessar Sistema"}
+  {mode === "up" && "Registrar / Aceitar Convite"}
+  {mode === "forgot" && "Enviar Link de Recuperação"}
+  {mode === "reset" && "Salvar Nova Senha"}
+</Button>
+
+{
+  mode === "forgot" || mode === "reset" ? (
+    <button
+      type="button"
+      className="w-full text-xs text-slate-400 hover:text-white transition-colors"
+      onClick={() => setMode("in")}
+    >
+      Voltar para o login
+    </button>
+  ) : (
+  <button
+    type="button"
+    className="w-full text-xs text-slate-400 hover:text-white transition-colors"
+    onClick={() => setMode(mode === "in" ? "up" : "in")}
+  >
+    {mode === "in"
+      ? "Primeiro acesso ou recebeu convite? Cadastre-se"
+      : "Já possuo uma conta ativa"}
+  </button>
+)
+}
+      </form >
+    </div >
   );
 }

@@ -1,0 +1,142 @@
+import { finalizeSaleRpc } from "@/repositories/pdv.repository";
+import { finalizeSaleSchema } from "@/schemas/pdv.schema";
+import { roundMoney } from "@/utils/format";
+import type { FinalizeSaleResult, PaymentMethod, Product } from "@/types/database";
+import type { ReceiptData } from "@/components/Receipt";
+
+export interface CartItem {
+  id: string;
+  name: string;
+  price: number;
+  qty: number;
+  stock: number;
+}
+
+export function parseCurrencyInput(raw: string): number {
+  const normalized = Number(String(raw || "").replace(",", "."));
+  return Number.isFinite(normalized) ? roundMoney(normalized) : 0;
+}
+
+export function calculateCartTotals(
+  cart: CartItem[],
+  rawDiscount: string,
+  method: PaymentMethod,
+  rawPaid: string
+) {
+  const subtotal = roundMoney(cart.reduce((acc, item) => acc + item.price * item.qty, 0));
+  const parsedDiscount = parseCurrencyInput(rawDiscount);
+  const discount = roundMoney(Math.min(Math.max(parsedDiscount, 0), subtotal));
+  const total = roundMoney(subtotal - discount);
+  const amountPaid = method === "dinheiro" ? parseCurrencyInput(rawPaid) : total;
+  const change = roundMoney(Math.max(amountPaid - total, 0));
+
+  return { subtotal, discount, total, amountPaid, change };
+}
+
+export function addProductToCart(cart: CartItem[], product: Product): CartItem[] {
+  const existing = cart.find((item) => item.id === product.id);
+  const nextQty = (existing?.qty ?? 0) + 1;
+
+  if (nextQty > product.stock) {
+    throw new Error(`Estoque insuficiente: ${product.name} (${product.stock} un)`);
+  }
+
+  if (existing) {
+    return cart.map((item) => (item.id === product.id ? { ...item, qty: nextQty } : item));
+  }
+
+  return [
+    ...cart,
+    {
+      id: product.id,
+      name: product.name,
+      price: Number(product.price),
+      qty: 1,
+      stock: product.stock,
+    },
+  ];
+}
+
+export function updateCartItemQty(cart: CartItem[], productId: string, nextQty: number): CartItem[] {
+  return cart.flatMap((item) => {
+    if (item.id !== productId) return [item];
+    if (nextQty <= 0) return [];
+    if (nextQty > item.stock) {
+      throw new Error(`Estoque insuficiente (${item.stock} un disponíveis)`);
+    }
+    return [{ ...item, qty: nextQty }];
+  });
+}
+
+export async function checkoutSale(params: {
+  cart: CartItem[];
+  payment: PaymentMethod;
+  amountPaid: number;
+  discount: number;
+  total: number;
+  idempotencyKey: string;
+  customerName: string;
+  customerAddress: string;
+  customerPhone: string;
+}): Promise<FinalizeSaleResult> {
+  const items = params.cart.map((item) => ({
+    product_id: item.id,
+    quantity: item.qty,
+  }));
+
+  const validated = finalizeSaleSchema.parse({
+    items,
+    payment: params.payment,
+    amountPaid: params.amountPaid,
+    discount: params.discount,
+    total: params.total,
+    customerName: params.customerName,
+    customerAddress: params.customerAddress,
+    customerPhone: params.customerPhone,
+  });
+
+  return await finalizeSaleRpc({
+    items: validated.items,
+    payment: validated.payment,
+    amountPaid: validated.amountPaid,
+    discount: validated.discount,
+    idempotencyKey: params.idempotencyKey || crypto.randomUUID(),
+    customerName: validated.customerName,
+    customerAddress: validated.customerAddress,
+    customerPhone: validated.customerPhone,
+  });
+}
+
+export function buildPdvReceipt(params: {
+  saleInfo: FinalizeSaleResult;
+  items: CartItem[];
+  subtotal: number;
+  discount: number;
+  total: number;
+  payment: PaymentMethod;
+  amountPaid: number;
+  change: number;
+  customerName: string;
+  customerAddress: string;
+  customerPhone: string;
+}): ReceiptData {
+  return {
+    number: params.saleInfo.number ?? 0,
+    created_at: params.saleInfo.created_at ?? new Date().toISOString(),
+    items: params.items.map((i) => ({
+      name: i.name,
+      qty: i.qty,
+      unit: i.price,
+      total: roundMoney(i.price * i.qty),
+    })),
+    subtotal: params.subtotal,
+    discount: params.discount,
+    total: params.total,
+    payment: params.payment,
+    paid: params.amountPaid || params.total,
+    change: params.change,
+    customer_name: params.customerName,
+    customer_address: params.customerAddress,
+    customer_phone: params.customerPhone,
+  };
+}
