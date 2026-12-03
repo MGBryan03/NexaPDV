@@ -32,6 +32,13 @@ export interface SaasPlanRow {
   code: string;
   name: string;
   monthly_price: number;
+  price_suffix?: string;
+  setup_fee?: number;
+  setup_fee_label?: string | null;
+  badge_label?: string | null;
+  ideal_for?: string | null;
+  features?: string[];
+  sort_order?: number;
   max_registers: number;
   max_users: number;
   fiscal_included: boolean;
@@ -149,6 +156,12 @@ export async function saveSaasPlan(plan: {
   code: string;
   name: string;
   monthly_price: number;
+  price_suffix?: string;
+  setup_fee?: number;
+  setup_fee_label?: string | null;
+  badge_label?: string | null;
+  ideal_for?: string | null;
+  features?: string[];
   max_registers: number;
   max_users: number;
   fiscal_included: boolean;
@@ -158,6 +171,21 @@ export async function saveSaasPlan(plan: {
     .from("saas_plans")
     .upsert(plan, { onConflict: "code" });
   if (error) throw new Error(error.message);
+}
+
+export async function fetchActiveSaasPlans(): Promise<SaasPlanRow[]> {
+  const { data, error } = await supabase
+    .from("saas_plans")
+    .select("*")
+    .eq("active", true)
+    .order("sort_order", { ascending: true })
+    .order("monthly_price", { ascending: true });
+
+  if (error) throw new Error(error.message);
+  return (data || []).map((row: any) => ({
+    ...row,
+    features: Array.isArray(row.features) ? row.features : [],
+  }));
 }
 
 export async function resolveSystemLog(logId: string): Promise<void> {

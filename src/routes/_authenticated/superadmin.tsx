@@ -34,6 +34,7 @@ import {
   type SaasCompanyRow,
   type SubscriptionStatus,
   listPendingSaasInvoices,
+  fetchActiveSaasPlans,
 } from "@/services/superadmin.service";
 
 export const Route = createFileRoute("/_authenticated/superadmin")({
@@ -63,6 +64,12 @@ function SuperAdminPage() {
     queryFn: fetchSuperAdminOverview,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
+  });
+
+    const { data: livePlans } = useQuery({
+    queryKey: ["public-saas-plans"],
+    queryFn: fetchActiveSaasPlans,
+    staleTime: 30_000,
   });
 
   const { data: billingData } = useQuery({
@@ -113,7 +120,7 @@ function SuperAdminPage() {
   }
 
   const companies = overview?.companies || [];
-  const plans = overview?.plans || [];
+  const plans = livePlans && livePlans.length > 0 ? livePlans : (overview?.plans || []);
   const announcements = overview?.announcements || [];
   const logs = overview?.logs || [];
   const audits = overview?.audits || [];
@@ -226,6 +233,12 @@ function SuperAdminPage() {
   const [planRegisters, setPlanRegisters] = useState("3");
   const [planUsers, setPlanUsers] = useState("10");
   const [planFiscal, setPlanFiscal] = useState(true);
+  const [planSetupFee, setPlanSetupFee] = useState("700.00");
+  const [planSetupLabel, setPlanSetupLabel] = useState("Implantação: R$ 700,00");
+  const [planPriceSuffix, setPlanPriceSuffix] = useState("/mês");
+  const [planBadge, setPlanBadge] = useState("Principal oferta");
+  const [planIdealFor, setPlanIdealFor] = useState("");
+  const [planFeaturesText, setPlanFeaturesText] = useState("");
 
   const [annTitle, setAnnTitle] = useState("");
   const [annMessage, setAnnMessage] = useState("");
@@ -236,17 +249,30 @@ function SuperAdminPage() {
     if (!planCode.trim() || !planName.trim()) return toast.error("Informe código e nome do plano.");
     setActionBusy(true);
     try {
+      const featuresArray = planFeaturesText
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+
       await saveSaasPlan({
         code: planCode.trim().toLowerCase(),
         name: planName.trim(),
         monthly_price: Number(planPrice) || 0,
+        setup_fee: Number(planSetupFee) || 0,
+        setup_fee_label: planSetupLabel.trim() || `Implantação: R$ ${Number(planSetupFee || 0).toFixed(2).replace(".", ",")}`,
+        price_suffix: planPriceSuffix.trim() || "/mês",
+        badge_label: planBadge.trim() || null,
+        ideal_for: planIdealFor.trim() || null,
+        features: featuresArray,
         max_registers: Number(planRegisters) || 1,
         max_users: Number(planUsers) || 3,
         fiscal_included: planFiscal,
         active: true,
-      });
-      toast.success("Plano comercial salvo!");
+      } as any);
+
+      toast.success("Plano comercial atualizado em todo o sistema!");
       qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
+      qc.invalidateQueries({ queryKey: ["public-saas-plans"] });
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -531,37 +557,92 @@ function SuperAdminPage() {
           )}
         </div>
       )}
-
       {/* ABA 2: PLANOS COMERCIAIS */}
       {tab === "plans" && (
         <div className="space-y-4 text-xs">
           <div className="rounded-xl border bg-card p-4 space-y-3">
-            <div className="font-bold text-sm">Criar / Editar Plano Comercial</div>
+            <div className="font-bold text-sm">Criar / Editar Plano Comercial (Sincronizado com Site e Assinaturas)</div>
             <div className="grid gap-3 sm:grid-cols-5">
-              <Input value={planCode} onChange={(e) => setPlanCode(e.target.value)} placeholder="Código (ex: pro)" className="h-9 text-xs" />
-              <Input value={planName} onChange={(e) => setPlanName(e.target.value)} placeholder="Nome (ex: Pro)" className="h-9 text-xs" />
-              <Input type="number" step="0.01" value={planPrice} onChange={(e) => setPlanPrice(e.target.value)} placeholder="Preço R$" className="h-9 text-xs" />
-              <Input type="number" value={planRegisters} onChange={(e) => setPlanRegisters(e.target.value)} placeholder="Máx. Caixas" className="h-9 text-xs" />
-              <Input type="number" value={planUsers} onChange={(e) => setPlanUsers(e.target.value)} placeholder="Máx. Usuários" className="h-9 text-xs" />
+              <div>
+                <label className="block mb-1 text-muted-foreground">Código</label>
+                <Input value={planCode} onChange={(e) => setPlanCode(e.target.value)} placeholder="ex: pro" className="h-9 text-xs" />
+              </div>
+              <div>
+                <label className="block mb-1 text-muted-foreground">Nome do Plano</label>
+                <Input value={planName} onChange={(e) => setPlanName(e.target.value)} placeholder="ex: NexaPDV Pro" className="h-9 text-xs" />
+              </div>
+              <div>
+                <label className="block mb-1 text-muted-foreground">Mensalidade (R$)</label>
+                <Input type="number" step="0.01" value={planPrice} onChange={(e) => setPlanPrice(e.target.value)} className="h-9 text-xs" />
+              </div>
+              <div>
+                <label className="block mb-1 text-muted-foreground">Implantação (R$)</label>
+                <Input type="number" step="0.01" value={planSetupFee} onChange={(e) => setPlanSetupFee(e.target.value)} className="h-9 text-xs" />
+              </div>
+              <div>
+                <label className="block mb-1 text-muted-foreground">Selo (ex: Principal oferta)</label>
+                <Input value={planBadge} onChange={(e) => setPlanBadge(e.target.value)} placeholder="Opcional" className="h-9 text-xs" />
+              </div>
             </div>
-            <div className="flex items-center justify-between">
+
+            <div className="grid gap-3 sm:grid-cols-4">
+              <div>
+                <label className="block mb-1 text-muted-foreground">Texto Implantação</label>
+                <Input value={planSetupLabel} onChange={(e) => setPlanSetupLabel(e.target.value)} placeholder="Implantação: R$ 700,00" className="h-9 text-xs" />
+              </div>
+              <div>
+                <label className="block mb-1 text-muted-foreground">Sufixo Preço</label>
+                <Input value={planPriceSuffix} onChange={(e) => setPlanPriceSuffix(e.target.value)} placeholder="/mês" className="h-9 text-xs" />
+              </div>
+              <div>
+                <label className="block mb-1 text-muted-foreground">Máx. Caixas</label>
+                <Input type="number" value={planRegisters} onChange={(e) => setPlanRegisters(e.target.value)} className="h-9 text-xs" />
+              </div>
+              <div>
+                <label className="block mb-1 text-muted-foreground">Máx. Usuários</label>
+                <Input type="number" value={planUsers} onChange={(e) => setPlanUsers(e.target.value)} className="h-9 text-xs" />
+              </div>
+            </div>
+
+            <div>
+              <label className="block mb-1 text-muted-foreground">Frase Ideal Para (rodapé do card)</label>
+              <Input value={planIdealFor} onChange={(e) => setPlanIdealFor(e.target.value)} placeholder="Ideal para estabelecimentos..." className="h-9 text-xs" />
+            </div>
+
+            <div>
+              <label className="block mb-1 text-muted-foreground">Funcionalidades do Plano (1 item por linha)</label>
+              <textarea
+                rows={6}
+                value={planFeaturesText}
+                onChange={(e) => setPlanFeaturesText(e.target.value)}
+                placeholder={"1 terminal de caixa\nFrente de caixa completa\nCadastro de produtos..."}
+                className="w-full rounded-md border bg-background p-2.5 text-xs font-mono"
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" checked={planFiscal} onChange={(e) => setPlanFiscal(e.target.checked)} />
                 Inclui Módulo Fiscal (NFC-e / NF-e)
               </label>
               <Button size="sm" disabled={actionBusy} onClick={handleSavePlanForm}>
-                Salvar Plano
+                Salvar Plano e Sincronizar
               </Button>
             </div>
           </div>
 
           <div className="rounded-xl border bg-card divide-y">
-            {plans.map((p) => (
+            {plans.map((p: any) => (
               <div key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="font-bold text-sm">{p.name} ({p.code})</div>
+                  <div className="font-bold text-sm flex items-center gap-2">
+                    {p.name} ({p.code})
+                    {p.badge_label && <Badge variant="secondary">{p.badge_label}</Badge>}
+                  </div>
                   <div className="text-muted-foreground">
-                    R$ {Number(p.monthly_price).toFixed(2)}/mês • Até {p.max_registers} caixa(s) • Até {p.max_users} usuário(s) • Fiscal: {p.fiscal_included ? "Sim" : "Não"}
+                    R$ {Number(p.monthly_price).toFixed(2).replace(".", ",")}{p.price_suffix || "/mês"} •{" "}
+                    {p.setup_fee_label || `Implantação: R$ ${Number(p.setup_fee || 0).toFixed(2).replace(".", ",")}`} •{" "}
+                    {Array.isArray(p.features) ? `${p.features.length} funções` : ""} • Fiscal: {p.fiscal_included ? "Sim" : "Não"}
                   </div>
                 </div>
                 <Button
@@ -571,6 +652,12 @@ function SuperAdminPage() {
                     setPlanCode(p.code);
                     setPlanName(p.name);
                     setPlanPrice(String(p.monthly_price));
+                    setPlanSetupFee(String(p.setup_fee ?? 0));
+                    setPlanSetupLabel(p.setup_fee_label || `Implantação: R$ ${Number(p.setup_fee || 0).toFixed(2).replace(".", ",")}`);
+                    setPlanPriceSuffix(p.price_suffix || "/mês");
+                    setPlanBadge(p.badge_label || "");
+                    setPlanIdealFor(p.ideal_for || "");
+                    setPlanFeaturesText(Array.isArray(p.features) ? p.features.join("\n") : "");
                     setPlanRegisters(String(p.max_registers));
                     setPlanUsers(String(p.max_users));
                     setPlanFiscal(p.fiscal_included);

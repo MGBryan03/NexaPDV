@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { fetchActiveSaasPlans } from "@/services/superadmin.service";
 import {
   Check,
   MonitorDown,
@@ -131,6 +133,28 @@ function NexaCommercialSitePage() {
     { id: "1", name: "Combo X-Burger + Refri", price: 32.9, qty: 1 },
   ]);
   const [legalModal, setLegalModal] = useState<"terms" | "privacy" | null>(null);
+
+    const { data: dbPlans } = useQuery({
+    queryKey: ["public-saas-plans"],
+    queryFn: fetchActiveSaasPlans,
+    staleTime: 30_000,
+  });
+
+  const displayedPlans: CommercialPlan[] =
+    dbPlans && dbPlans.length > 0
+      ? dbPlans.map((p) => ({
+          code: p.code,
+          name: p.name,
+          priceLabel: `R$ ${Number(p.monthly_price).toFixed(2).replace(".", ",")}`,
+          priceSuffix: p.price_suffix || "/mês",
+          setupFeeLabel:
+            p.setup_fee_label ||
+            `Implantação: R$ ${Number(p.setup_fee || 0).toFixed(2).replace(".", ",")}`,
+          badge: p.badge_label || undefined,
+          idealFor: p.ideal_for || "",
+          features: p.features || [],
+        }))
+      : COMMERCIAL_PLANS;
 
   const demoTotal = demoCart.reduce((acc, item) => acc + item.price * item.qty, 0);
 
@@ -334,7 +358,7 @@ function NexaCommercialSitePage() {
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {COMMERCIAL_PLANS.map((plan) => (
+          {displayedPlans.map((plan) => (
             <div
               key={plan.code}
               className={`rounded-2xl border bg-card p-5 flex flex-col justify-between ${

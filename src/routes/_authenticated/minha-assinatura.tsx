@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
+import { fetchActiveSaasPlans } from "@/services/superadmin.service";
 import {
   CreditCard,
   Check,
@@ -61,6 +62,117 @@ function MinhaAssinaturaPage() {
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
+
+    const { data: dbPlans } = useQuery({
+    queryKey: ["public-saas-plans"],
+    queryFn: fetchActiveSaasPlans,
+    staleTime: 30_000,
+  });
+
+  const synchronizedPlans = useMemo(() => {
+    const fallbackPlans = [
+      {
+        code: "essencial",
+        name: "NexaPDV Essencial",
+        monthlyPrice: 100.0,
+        priceSuffix: "/mês",
+        setupFeeLabel: "Implantação: R$ 400,00",
+        idealFor: "Ideal para pequenos bares, adegas e comércios de bairro.",
+        highlights: [
+          "1 terminal de caixa",
+          "Frente de caixa completa",
+          "Cadastro de produtos",
+          "Controle de estoque básico",
+          "Histórico de vendas",
+          "Abertura e fechamento de caixa",
+          "Comprovantes não fiscais",
+          "Hospedagem e manutenção",
+          "Atualizações de segurança",
+          "Suporte básico",
+        ],
+      },
+      {
+        code: "pro",
+        name: "NexaPDV Pro",
+        monthlyPrice: 159.9,
+        priceSuffix: "/mês",
+        setupFeeLabel: "Implantação: R$ 700,00",
+        badge: "Principal oferta",
+        idealFor: "Ideal para estabelecimentos que precisam de maior controle operacional.",
+        highlights: [
+          "Tudo do plano Essencial",
+          "Até 3 terminais de caixa",
+          "Múltiplos operadores",
+          "Cargos e permissões",
+          "PDV 2.0",
+          "Pagamentos divididos",
+          "Estoque avançado",
+          "Inventário de produtos",
+          "Dashboard administrativo",
+          "Relatórios avançados",
+          "Personalização de comprovantes",
+        ],
+      },
+      {
+        code: "business",
+        name: "NexaPDV Business",
+        monthlyPrice: 229.9,
+        priceSuffix: "/mês",
+        setupFeeLabel: "Implantação: R$ 1.000,00",
+        idealFor: "Ideal para empresas que desejam centralizar toda a gestão do estabelecimento.",
+        highlights: [
+          "Tudo do plano Pro",
+          "Até 5 terminais de caixa",
+          "Gestão financeira completa",
+          "Contas a pagar e receber",
+          "Controle de fiado",
+          "Cadastro de fornecedores",
+          "Gestão de compras",
+          "CRM de clientes",
+          "Programa de fidelidade",
+          "Controle de lucratividade",
+          "Módulo específico do segmento",
+          "Suporte prioritário",
+        ],
+      },
+      {
+        code: "enterprise",
+        name: "NexaPDV Enterprise",
+        monthlyPrice: 349.9,
+        priceSuffix: "/mês, a partir de",
+        setupFeeLabel: "Implantação: a partir de R$ 1.800,00",
+        idealFor: "Ideal para empresas maiores. Integrações personalizadas e serviços fiscais sob orçamento.",
+        highlights: [
+          "Tudo do plano Business",
+          "Múltiplas filiais",
+          "Terminais adicionais conforme contrato",
+          "Funcionamento offline",
+          "Aplicativo desktop avançado",
+          "Acesso à API",
+          "Integração com e-commerce",
+          "Sincronização de estoque",
+          "Integrações comerciais",
+          "Treinamento especializado",
+          "Suporte prioritário com prazo contratual",
+        ],
+      },
+    ];
+
+    if (!dbPlans || dbPlans.length === 0) return fallbackPlans;
+
+    return dbPlans.map((p) => ({
+      code: p.code,
+      name: p.name,
+      monthlyPrice: Number(p.monthly_price),
+      priceSuffix: p.price_suffix || "/mês",
+      setupFeeLabel:
+        p.setup_fee_label ||
+        `Implantação: R$ ${Number(p.setup_fee || 0).toFixed(2).replace(".", ",")}`,
+      badge: p.badge_label || undefined,
+      idealFor: p.ideal_for || "",
+      highlights: p.features && p.features.length > 0 ? p.features : [],
+    }));
+  }, [dbPlans]);
 
   const pendingInvoice = useMemo(
     () => invoices.find((inv) => inv.status === "pending" || inv.status === "awaiting_approval") || null,
@@ -285,95 +397,9 @@ function MinhaAssinaturaPage() {
         </div>
       </div>
 
-      {/* Cards dos Planos Oficiais (Essencial, Pro, Business, Enterprise) */}
+      {/* Cards dos Planos Oficiais (Sincronizados com SuperAdmin) */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        {[
-          {
-            code: "essencial",
-            name: "NexaPDV Essencial",
-            monthlyPrice: 100.0,
-            priceSuffix: "/mês",
-            setupFeeLabel: "Implantação: R$ 400,00",
-            idealFor: "Ideal para pequenos bares, adegas e comércios de bairro.",
-            highlights: [
-              "1 terminal de caixa",
-              "Frente de caixa completa",
-              "Cadastro de produtos",
-              "Controle de estoque básico",
-              "Histórico de vendas",
-              "Abertura e fechamento de caixa",
-              "Comprovantes não fiscais",
-              "Hospedagem e manutenção",
-              "Atualizações de segurança",
-              "Suporte básico",
-            ],
-          },
-          {
-            code: "pro",
-            name: "NexaPDV Pro",
-            monthlyPrice: 159.9,
-            priceSuffix: "/mês",
-            setupFeeLabel: "Implantação: R$ 700,00",
-            badge: "Principal oferta",
-            idealFor: "Ideal para estabelecimentos que precisam de maior controle operacional.",
-            highlights: [
-              "Tudo do plano Essencial",
-              "Até 3 terminais de caixa",
-              "Múltiplos operadores",
-              "Cargos e permissões",
-              "PDV 2.0",
-              "Pagamentos divididos",
-              "Estoque avançado",
-              "Inventário de produtos",
-              "Dashboard administrativo",
-              "Relatórios avançados",
-              "Personalização de comprovantes",
-            ],
-          },
-          {
-            code: "business",
-            name: "NexaPDV Business",
-            monthlyPrice: 229.9,
-            priceSuffix: "/mês",
-            setupFeeLabel: "Implantação: R$ 1.000,00",
-            idealFor: "Ideal para empresas que desejam centralizar toda a gestão do estabelecimento.",
-            highlights: [
-              "Tudo do plano Pro",
-              "Até 5 terminais de caixa",
-              "Gestão financeira completa",
-              "Contas a pagar e receber",
-              "Controle de fiado",
-              "Cadastro de fornecedores",
-              "Gestão de compras",
-              "CRM de clientes",
-              "Programa de fidelidade",
-              "Controle de lucratividade",
-              "Módulo específico do segmento",
-              "Suporte prioritário",
-            ],
-          },
-          {
-            code: "enterprise",
-            name: "NexaPDV Enterprise",
-            monthlyPrice: 349.9,
-            priceSuffix: "/mês, a partir de",
-            setupFeeLabel: "Implantação: a partir de R$ 1.800,00",
-            idealFor: "Ideal para empresas maiores. Integrações personalizadas e serviços fiscais sob orçamento.",
-            highlights: [
-              "Tudo do plano Business",
-              "Múltiplas filiais",
-              "Terminais adicionais conforme contrato",
-              "Funcionamento offline",
-              "Aplicativo desktop avançado",
-              "Acesso à API",
-              "Integração com e-commerce",
-              "Sincronização de estoque",
-              "Integrações comerciais",
-              "Treinamento especializado",
-              "Suporte prioritário com prazo contratual",
-            ],
-          },
-        ].map((plan) => {
+        {synchronizedPlans.map((plan) => {
           const isCurrent = sub.plan_code === plan.code;
           const displayPrice =
             billingCycle === "yearly" ? (plan.monthlyPrice * 10) / 12 : plan.monthlyPrice;
