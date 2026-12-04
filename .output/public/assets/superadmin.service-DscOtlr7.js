@@ -1,0 +1,12 @@
+import{y as e}from"./index-x26QwcgW.js";async function t(){let{data:t,error:n}=await e.rpc(`superadmin_get_overview`);if(n)throw Error(n.message);let r=t||{};return{companies:r.companies||[],plans:r.plans||[],announcements:r.announcements||[],logs:r.logs||[],audits:r.audits||[]}}async function n(t){let{error:n}=await e.rpc(`superadmin_update_subscription`,{_company_id:t.companyId,_status:t.status,_plan_code:t.planCode,_expires_at:t.expiresAt,_notes:t.notes||null,_justification:t.justification,_owner_name:t.ownerName||null,_owner_document:t.ownerDocument||null,_owner_phone:t.ownerPhone||null,_owner_email:t.ownerEmail||null,_contract_address:t.contractAddress||null});if(n)throw Error(n.message)}async function r(t){let{error:n}=await e.rpc(`superadmin_create_announcement`,{_title:t.title,_message:t.message,_severity:t.severity,_target_company_id:t.targetCompanyId||null,_justification:t.justification||`Publicação de comunicado operacional`});if(n)throw Error(n.message)}async function i(t,n){let{error:r}=await e.from(`saas_announcements`).update({active:n}).eq(`id`,t);if(r)throw Error(r.message)}async function a(t){let{error:n}=await e.from(`saas_plans`).upsert(t,{onConflict:`code`});if(n)throw Error(n.message)}async function o(){let{data:t,error:n}=await e.from(`saas_plans`).select(`*`).eq(`active`,!0).order(`sort_order`,{ascending:!0}).order(`monthly_price`,{ascending:!0});if(n)throw Error(n.message);return(t||[]).map(e=>({...e,features:Array.isArray(e.features)?e.features:[]}))}async function s(t){let{error:n}=await e.from(`saas_system_logs`).update({resolved:!0}).eq(`id`,t);if(n)throw Error(n.message)}async function c(t){let{data:n,error:r}=await e.rpc(`superadmin_inspect_company`,{_company_id:t.companyId,_justification:t.justification});if(r)throw Error(r.message);return n||{company:{},members:[]}}async function l(){let{data:t,error:n}=await e.from(`saas_invoices`).select(`
+      id,
+      company_id,
+      plan_code,
+      billing_cycle,
+      final_amount,
+      payment_method,
+      status,
+      due_date,
+      created_at,
+      companies ( name, document, email )
+    `).in(`status`,[`pending`,`overdue`,`awaiting_approval`]).order(`created_at`,{ascending:!1});if(n)throw Error(n.message);return t||[]}export{l as a,i as c,c as i,n as l,o as n,s as o,t as r,a as s,r as t};
