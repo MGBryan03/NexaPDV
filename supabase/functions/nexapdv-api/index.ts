@@ -72,26 +72,141 @@ serve(async (req) => {
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/nexapdv-api/, "");
 
-  // 1. Webhook público de confirmação PIX (gateway bancário)
+  // 1A. Webhook Autenticado de Confirmação PIX (Provedor de Pagamento Homologado)
   if (req.method === "POST" && path === "/v1/webhooks/pix-confirm") {
-    const body = await req.json().catch(() => ({}));
+    const providerCode = (req.headers.get("x-payment-provider") || "").trim().toLowerCase();
+    const signatureHeader = (req.headers.get("x-webhook-signature") || "").trim();
+    const rawBody = await req.text();
+
+    if (!providerCode || !signatureHeader) {
+      return json({ error: "Autenticação do provedor ausente (x-payment-provider / x-webhook-signature)" }, 401);
+    }
+
+    const envSecret = Deno.env.get(`PIX_WEBHOOK_SECRET_${providerCode.toUpperCase()}`);
+    if (!envSecret) {
+      return json(
+        {
+          error: "Provedor Pix sem credenciais homologadas no servidor. Confirmação automática desabilitada.",
+          code: "PROVIDER_NOT_CONFIGURED",
+        },
+        503,
+      );
+    }
+
+    const expectedSig = await hmacSha256Hex(envSecret, rawBody);
+    const receivedSig = signatureHeader.replace(/^sha256=/i, "");
+    if (receivedSig !== expectedSig) {
+      await supabase.from("payment_webhook_events").insert({
+        scope: "tenant_payment",
+        provider_code: providerCode,
+        provider_event_id: `invalid_${crypto.randomUUID()}`,
+        event_type: "pix.invalid_signature",
+        signature_valid: false,
+        processing_status: "rejected",
+        rejection_reason: "Assinatura HMAC inválida",
+      });
+      return json({ error: "Assinatura de webhook inválida" }, 401);
+    }
+
+    const body = rawBody ? JSON.parse(rawBody) : {};
     const txid = String(body.txid || body.data?.txid || "").trim();
-    if (!txid) return json({ error: "txid obrigatório" }, 400);
+    const eventId = String(body.event_id || req.headers.get("x-event-id") || "").trim();
+    const paidAmount = Number(body.amount ?? body.data?.amount ?? 0);
+    const currency = String(body.currency || "BRL");
+    const newStatus = String(body.status || "paid");
 
-    const { data: charge, error } = await supabase
-      .from("pix_charges")
-      .update({
-        status: "paid",
-        paid_at: new Date().toISOString(),
-        payer_name: body.payer_name || body.pagador?.nome || null,
-        payer_document: body.payer_document || body.pagador?.cpf || null,
-      })
-      .eq("txid", txid)
-      .select("*")
-      .single();
+    if (!txid || !eventId) {
+      return json({ error: "txid e event_id são obrigatórios" }, 400);
+    }
 
-    if (error || !charge) return json({ error: "Cobrança Pix não encontrada" }, 404);
-    return json({ ok: true, txid: charge.txid, status: charge.status });
+    const { data: result, error } = await supabase.rpc("process_verified_pix_webhook_tx", {
+      p_provider_code: providerCode,
+      p_provider_event_id: eventId,
+      p_txid: txid,
+      p_paid_amount: paidAmount,
+      p_currency: currency,
+      p_new_status: newStatus,
+      p_payer_name: body.payer_name || body.pagador?.nome || null,
+      p_payer_document: body.payer_document || body.pagador?.cpf || null,
+      p_raw_payload: body,
+    });
+
+    if (error) return json({ error: error.message }, 422);
+    if (result && result.ok === false) {
+      const statusMap: Record<string, number> = {
+        CHARGE_NOT_FOUND: 404,
+        PROVIDER_DISABLED: 403,
+        CURRENCY_MISMATCH: 422,
+        AMOUNT_MISMATCH: 422,
+      };
+      return json(result, statusMap[result.code] || 422);
+    }
+
+    return json(result, 200);
+  }
+
+  // 1B. Webhook Autenticado de Assinaturas SaaS do Próprio NexaPDV (separado dos clientes)
+  if (req.method === "POST" && path === "/v1/webhooks/saas-billing") {
+    const signatureHeader = (req.headers.get("x-webhook-signature") || "").trim();
+    const saasSecret = Deno.env.get("SAAS_BILLING_WEBHOOK_SECRET");
+    const rawBody = await req.text();
+
+    if (!saasSecret || !signatureHeader) {
+      return json({ error: "Webhook de assinaturas SaaS não autenticado ou não homologado" }, 401);
+    }
+
+    const expectedSig = await hmacSha256Hex(saasSecret, rawBody);
+    if (signatureHeader.replace(/^sha256=/i, "") !== expectedSig) {
+      return json({ error: "Assinatura inválida no webhook de cobrança SaaS" }, 401);
+    }
+
+    const body = rawBody ? JSON.parse(rawBody) : {};
+    const eventId = String(body.event_id || "").trim();
+    const companyId = String(body.company_id || "").trim();
+    const eventType = String(body.event_type || "").trim();
+
+    if (!eventId || !companyId || !eventType) {
+      return json({ error: "event_id, company_id e event_type são obrigatórios" }, 400);
+    }
+
+    const { error: dupErr } = await supabase.from("payment_webhook_events").insert({
+      scope: "saas_billing",
+      company_id: companyId,
+      provider_code: String(body.provider || "saas_gateway"),
+      provider_event_id: eventId,
+      event_type: eventType,
+      signature_valid: true,
+      processing_status: "processed",
+      raw_payload: body,
+      processed_at: new Date().toISOString(),
+    });
+
+    if (dupErr) {
+      return json({ ok: true, idempotent_replay: true }, 200);
+    }
+
+    if (eventType === "subscription.paid") {
+      await supabase
+        .from("saas_subscriptions")
+        .update({
+          status: "active",
+          current_period_end: body.next_due_date || new Date(Date.now() + 30 * 86400_000).toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("company_id", companyId);
+    } else if (eventType === "subscription.past_due") {
+      await supabase
+        .from("saas_subscriptions")
+        .update({ status: "past_due", updated_at: new Date().toISOString() })
+        .eq("company_id", companyId);
+    } else if (eventType === "subscription.canceled") {
+      await supabase
+        .from("saas_subscriptions")
+        .update({ status: "canceled", updated_at: new Date().toISOString() })
+        .eq("company_id", companyId);
+    }
+
+    return json({ ok: true, scope: "saas_billing", event_type: eventType }, 200);
   }
 
   // 2. Autenticação via x-api-key (Nexa Connect API v1)
