@@ -14,6 +14,7 @@ import {
 } from "@/services/subscription.service";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  MessageSquare,
   ShieldCheck,
   Search,
   CheckCircle2,
@@ -47,7 +48,7 @@ export const Route = createFileRoute("/_authenticated/superadmin")({
   component: SuperAdminPage,
 });
 
-type AdminTab = "companies" | "plans" | "billing" | "announcements" | "monitoring" | "audit";
+type AdminTab = "companies" | "plans" | "billing" | "tickets" | "announcements" | "monitoring" | "audit";
 
 const STATUS_BADGE: Record<
   SubscriptionStatus,
@@ -106,6 +107,47 @@ function SuperAdminPage() {
     queryFn: listPendingSaasInvoices,
     staleTime: 30_000,
   });
+
+    const { data: allTickets = [], refetch: refetchAllTickets } = useQuery({
+    queryKey: ["superadmin-all-tickets"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("saas_support_tickets")
+        .select("*, companies(name)")
+        .order("created_at", { ascending: false });
+      if (error) throw new Error(error.message);
+      return data || [];
+    },
+    staleTime: 30_000,
+  });
+
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+
+  async function handleReplyTicket(ticketId: string, newStatus: "em_andamento" | "resolvido") {
+    const replyText = (replyDrafts[ticketId] || "").trim();
+    if (!replyText && newStatus === "resolvido") {
+      return toast.error("Escreva uma resposta para o cliente antes de finalizar o chamado.");
+    }
+    setActionBusy(true);
+    try {
+      const { error } = await supabase
+        .from("saas_support_tickets")
+        .update({
+          admin_reply: replyText || null,
+          status: newStatus,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", ticketId);
+
+      if (error) throw new Error(error.message);
+      toast.success("Resposta enviada ao cliente com sucesso!");
+      refetchAllTickets();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
 
   async function handleApproveInvoice(invoiceId: string) {
     setActionBusy(true);
@@ -385,6 +427,10 @@ function SuperAdminPage() {
         </Button>
         <Button size="sm" variant={tab === "billing" ? "default" : "outline"} onClick={() => setTab("billing")}>
           Dados Bancários & PIX ({pendingInvoices.length})
+        </Button>
+        <Button size="sm" variant={tab === "tickets" ? "default" : "outline"} onClick={() => setTab("tickets")}>
+          <MessageSquare className="h-4 w-4 mr-1.5" />
+          Chamados ({allTickets.filter((t: any) => t.status !== "resolvido").length})
         </Button>
         <Button size="sm" variant={tab === "announcements" ? "default" : "outline"} onClick={() => setTab("announcements")}>
           <Megaphone className="h-4 w-4 mr-1.5" />
@@ -842,7 +888,89 @@ function SuperAdminPage() {
           </div>
         </div>
       )}
+            {/* ABA: CHAMADOS DE SUPORTE DOS CLIENTES */}
+      {tab === "tickets" && (
+        <div className="space-y-4 text-xs">
+          <div className="rounded-xl border bg-card p-4 flex items-center justify-between">
+            <div>
+              <div className="font-bold text-sm">Central de Atendimento ao Cliente (SuperAdmin)</div>
+              <div className="text-muted-foreground">
+                Visualize de qual estabelecimento veio cada chamado e envie sua resposta oficial.
+              </div>
+            </div>
+            <Badge variant="outline">
+              {allTickets.filter((t: any) => t.status !== "resolvido").length} em aberto
+            </Badge>
+          </div>
 
+          {allTickets.length === 0 ? (
+            <div className="rounded-xl border bg-card p-6 text-center text-muted-foreground">
+              Nenhum chamado aberto pelos clientes até o momento.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {allTickets.map((t: any) => (
+                <div key={t.id} className="rounded-xl border bg-card p-4 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="outline" className="border-emerald-500/40 text-emerald-500">
+                          {t.companies?.name || `Empresa ${t.company_id?.slice(0, 8)}`}
+                        </Badge>
+                        <Badge variant="secondary">{t.category}</Badge>
+                        <Badge variant={t.status === "resolvido" ? "default" : "destructive"}>
+                          {t.status}
+                        </Badge>
+                      </div>
+                      <div className="font-bold text-sm pt-1">{t.subject}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        Enviado por: <strong>{t.user_email}</strong> •{" "}
+                        {new Date(t.created_at).toLocaleString("pt-BR")}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg bg-muted/40 border p-3 text-xs leading-relaxed">
+                    {t.description}
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <label className="block font-medium text-muted-foreground">
+                      Resposta do Suporte NexaPDV (visível para o cliente)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={replyDrafts[t.id] ?? t.admin_reply ?? ""}
+                      onChange={(e) =>
+                        setReplyDrafts((prev) => ({ ...prev, [t.id]: e.target.value }))
+                      }
+                      placeholder="Escreva a solução ou orientação para o estabelecimento..."
+                      className="w-full rounded-md border bg-background p-2.5 text-xs"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        disabled={actionBusy}
+                        onClick={() => handleReplyTicket(t.id, "resolvido")}
+                      >
+                        Enviar Resposta & Marcar Resolvido
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={actionBusy}
+                        onClick={() => handleReplyTicket(t.id, "em_andamento")}
+                      >
+                        Salvar como Em Andamento
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {/* ABA 3: COMUNICADOS & SUPORTE */}
       {tab === "announcements" && (
         <div className="space-y-4 text-xs">
