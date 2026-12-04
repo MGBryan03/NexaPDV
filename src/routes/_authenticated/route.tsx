@@ -75,6 +75,12 @@ function AuthenticatedLayout() {
     closeCashMode,
     manageUsersMode,
     canConfigureCompany,
+    isSuperadmin: isSuperadminHook,
+    planCode,
+    fiscalIncluded,
+    hasPlanPro,
+    hasPlanBusiness,
+    hasPlanEnterprise,
   } = usePermissions();
 
   const [configOpen, setConfigOpen] = useState(false);
@@ -212,6 +218,7 @@ function AuthenticatedLayout() {
 
   const segmentDef = getSegmentDefinition(selectedSegment);
   const hasModule = (mod: SystemModuleId) => enabledModules.includes(mod);
+  const effectiveSuperadmin = Boolean(isSuperadmin || isSuperadminHook);
 
   const menuItems = [
     {
@@ -219,28 +226,35 @@ function AuthenticatedLayout() {
       url: "/dashboard",
       shortcut: "Alt+1",
       icon: BarChart3,
-      visible: canViewCosts || canConfigureCompany || closeCashMode !== "none",
+      visible:
+        effectiveSuperadmin ||
+        (hasPlanPro && (canViewCosts || canConfigureCompany || closeCashMode !== "none")),
     },
     {
       title: "Ponto de Venda",
       url: "/pdv",
       shortcut: "Alt+2",
       icon: ShoppingCart,
-      visible: canSell && hasModule("pdv"),
+      visible: effectiveSuperadmin || (canSell && hasModule("pdv")),
     },
     {
       title: segmentDef.operationNavTitle || "Operação Segmento",
       url: "/operacao",
       shortcut: "Alt+O",
       icon: Utensils,
-      visible: canSell && hasModule("segment_ops") && Boolean(segmentDef.operationNavTitle),
+      visible:
+        effectiveSuperadmin ||
+        (canSell &&
+          hasPlanBusiness &&
+          hasModule("segment_ops") &&
+          Boolean(segmentDef.operationNavTitle)),
     },
     {
       title: "Produtos & Estoque",
       url: "/produtos",
       shortcut: "Alt+3",
       icon: Package,
-      visible: (canManageProducts || canMoveStock) && hasModule("products"),
+      visible: effectiveSuperadmin || ((canManageProducts || canMoveStock) && hasModule("products")),
     },
     {
       title: "Compras & Fornecedores",
@@ -248,15 +262,17 @@ function AuthenticatedLayout() {
       shortcut: "Alt+4",
       icon: Truck,
       visible:
-        (canManageProducts || canMoveStock || canViewCosts || canConfigureCompany) &&
-        hasModule("purchases"),
+        effectiveSuperadmin ||
+        (hasPlanBusiness &&
+          (canManageProducts || canMoveStock || canViewCosts || canConfigureCompany) &&
+          hasModule("purchases")),
     },
     {
       title: "Histórico de Vendas",
       url: "/vendas",
       shortcut: "Alt+5",
       icon: Receipt,
-      visible: (canSell || cancelSaleMode !== "none") && hasModule("sales"),
+      visible: effectiveSuperadmin || ((canSell || cancelSaleMode !== "none") && hasModule("sales")),
     },
     {
       title: "Clientes & CRM",
@@ -264,22 +280,26 @@ function AuthenticatedLayout() {
       shortcut: "Alt+6",
       icon: HeartHandshake,
       visible:
-        (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none") &&
-        hasModule("customers"),
+        effectiveSuperadmin ||
+        (hasPlanPro &&
+          (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none") &&
+          hasModule("customers")),
     },
     {
       title: "Controle de Caixa",
       url: "/caixa",
       shortcut: "Alt+7",
       icon: LayoutDashboard,
-      visible: (canSell || closeCashMode !== "none") && hasModule("cash"),
+      visible: effectiveSuperadmin || ((canSell || closeCashMode !== "none") && hasModule("cash")),
     },
     {
       title: "Financeiro",
       url: "/financeiro",
       shortcut: "Alt+8",
       icon: Wallet,
-      visible: (canSell || closeCashMode !== "none") && hasModule("finance"),
+      visible:
+        effectiveSuperadmin ||
+        (hasPlanBusiness && (canSell || closeCashMode !== "none") && hasModule("finance")),
     },
     {
       title: "Relatórios",
@@ -287,43 +307,45 @@ function AuthenticatedLayout() {
       shortcut: "Alt+9",
       icon: FileBarChart2,
       visible:
-        (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none") &&
-        hasModule("reports"),
+        effectiveSuperadmin ||
+        (hasPlanPro &&
+          (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none") &&
+          hasModule("reports")),
     },
     {
       title: "Equipe & Permissões",
       url: "/usuarios",
       shortcut: "Alt+0",
       icon: Users,
-      visible: manageUsersMode !== "none",
+      visible: effectiveSuperadmin || (hasPlanPro && manageUsersMode !== "none"),
     },
     {
       title: "Integrações & API",
       url: "/integracoes",
       shortcut: "Alt+I",
       icon: Plug,
-      visible: canConfigureCompany,
+      visible: effectiveSuperadmin || (hasPlanEnterprise && canConfigureCompany),
     },
     {
       title: "Módulo Fiscal",
       url: "/fiscal",
       shortcut: "Alt+F",
       icon: FileCheck2,
-      visible: canConfigureCompany,
+      visible: effectiveSuperadmin || (hasPlanBusiness && fiscalIncluded && canConfigureCompany),
     },
     {
       title: "Minha Assinatura",
       url: "/minha-assinatura",
       shortcut: "Alt+M",
       icon: CreditCard,
-      visible: canConfigureCompany,
+      visible: effectiveSuperadmin || canConfigureCompany,
     },
     {
       title: "Implantação",
       url: "/onboarding",
       shortcut: "Alt+G",
       icon: Rocket,
-      visible: canConfigureCompany,
+      visible: effectiveSuperadmin || canConfigureCompany,
     },
     {
       title: "Ajuda & Suporte",
@@ -337,9 +359,15 @@ function AuthenticatedLayout() {
       url: "/superadmin",
       shortcut: "Alt+S",
       icon: Crown,
-      visible: isSuperadmin,
+      visible: effectiveSuperadmin,
     },
   ].filter((item) => item.visible);
+
+  const currentPath = typeof window !== "undefined" ? window.location.pathname : "";
+  const isRouteAllowed =
+    effectiveSuperadmin ||
+    currentPath === "/" ||
+    menuItems.some((item) => currentPath === item.url || currentPath.startsWith(`${item.url}/`));
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -380,8 +408,8 @@ function AuthenticatedLayout() {
       <aside
         aria-label="Menu principal"
         className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r transition-all duration-200 lg:static ${isDark
-            ? "border-slate-800 bg-[#0d1e3d] text-white"
-            : "border-slate-200 bg-white text-slate-900 shadow-sm"
+          ? "border-slate-800 bg-[#0d1e3d] text-white"
+          : "border-slate-200 bg-white text-slate-900 shadow-sm"
           } ${sidebarCollapsed ? "lg:w-[76px]" : "lg:w-64"} w-72 ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
           }`}
       >
@@ -410,8 +438,8 @@ function AuthenticatedLayout() {
             title={sidebarCollapsed ? "Expandir menu (Alt+B)" : "Recolher menu (Alt+B)"}
             aria-label={sidebarCollapsed ? "Expandir menu" : "Recolher menu"}
             className={`hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition cursor-pointer ${isDark
-                ? "text-slate-400 hover:bg-[#112240] hover:text-white"
-                : "text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+              ? "text-slate-400 hover:bg-[#112240] hover:text-white"
+              : "text-slate-500 hover:bg-slate-200 hover:text-slate-900"
               }`}
           >
             {sidebarCollapsed ? (
@@ -551,8 +579,8 @@ function AuthenticatedLayout() {
         {/* Barra Superior de Status (Tablet/Mobile + Indicador de Conexão) */}
         <header
           className={`sticky top-0 z-30 flex items-center justify-between gap-3 border-b px-4 py-2.5 lg:px-6 ${isDark
-              ? "border-slate-800/80 bg-[#0a192f]/95 backdrop-blur-xs"
-              : "border-slate-200 bg-white/95 backdrop-blur-xs"
+            ? "border-slate-800/80 bg-[#0a192f]/95 backdrop-blur-xs"
+            : "border-slate-200 bg-white/95 backdrop-blur-xs"
             }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
@@ -579,7 +607,37 @@ function AuthenticatedLayout() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto nexa-animate-in">
-          <Outlet />
+          {isRouteAllowed ? (
+            <Outlet />
+          ) : (
+            <div className="max-w-lg mx-auto mt-12 rounded-2xl border border-slate-800 bg-[#0d1e3d] p-8 text-center space-y-4">
+              <ShieldCheck className="w-12 h-12 text-amber-400 mx-auto" />
+              <h2 className="text-xl font-bold text-white">
+                Recurso não disponível para seu plano ou cargo
+              </h2>
+              <p className="text-sm text-slate-400">
+                Seu plano atual (<span className="uppercase font-semibold text-emerald-400">{planCode}</span>) ou seu perfil de acesso não inclui esta tela.
+              </p>
+              <div className="flex justify-center gap-3 pt-2">
+                <Button
+                  type="button"
+                  onClick={() => navigate({ to: "/pdv" })}
+                  className="bg-[#10b981] hover:bg-[#0d9488] text-white"
+                >
+                  Ir para o PDV
+                </Button>
+                {canConfigureCompany && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => navigate({ to: "/minha-assinatura" })}
+                  >
+                    Ver Planos
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
         </main>
       </div>
 

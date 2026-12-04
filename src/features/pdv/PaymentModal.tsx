@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { brl } from "@/utils/format";
+import { usePermissions } from "@/hooks/usePermissions";
 import type { AdvancedPaymentMethod, PaymentSplitItem } from "@/repositories/payments.repository";
 
 export interface AdvancedPaymentConfirmPayload {
@@ -36,13 +37,13 @@ const METHOD_CARDS: {
   shortcut: string;
   icon: typeof Banknote;
 }[] = [
-  { id: "dinheiro", label: "Dinheiro", shortcut: "F1", icon: Banknote },
-  { id: "pix", label: "PIX", shortcut: "F2", icon: QrCode },
-  { id: "debito", label: "Débito", shortcut: "F3", icon: CreditCard },
-  { id: "credito", label: "Crédito", shortcut: "F4", icon: CreditCard },
-  { id: "vale_presente", label: "Vale-Presente", shortcut: "F5", icon: Gift },
-  { id: "credito_cliente", label: "Crédito Cliente", shortcut: "F6", icon: Wallet },
-];
+    { id: "dinheiro", label: "Dinheiro", shortcut: "F1", icon: Banknote },
+    { id: "pix", label: "PIX", shortcut: "F2", icon: QrCode },
+    { id: "debito", label: "Débito", shortcut: "F3", icon: CreditCard },
+    { id: "credito", label: "Crédito", shortcut: "F4", icon: CreditCard },
+    { id: "vale_presente", label: "Vale-Presente", shortcut: "F5", icon: Gift },
+    { id: "credito_cliente", label: "Crédito Cliente", shortcut: "F6", icon: Wallet },
+  ];
 
 export function PaymentModal({
   open,
@@ -80,6 +81,16 @@ export function PaymentModal({
   const [selectedMethod, setSelectedMethod] = useState<AdvancedPaymentMethod>("dinheiro");
   const [amountInput, setAmountInput] = useState("");
   const [payments, setPayments] = useState<PaymentSplitItem[]>([]);
+
+  const { hasPlanPro, hasPlanBusiness } = usePermissions();
+
+  const availableMethods = useMemo(() => {
+    return METHOD_CARDS.filter((card) => {
+      if (card.id === "vale_presente") return hasPlanPro;
+      if (card.id === "credito_cliente") return hasPlanBusiness;
+      return true;
+    });
+  }, [hasPlanPro, hasPlanBusiness]);
 
   const surcharge = useMemo(() => Math.max(0, Number(surchargeStr.replace(",", ".")) || 0), [surchargeStr]);
   const deliveryFee = useMemo(() => Math.max(0, Number(deliveryStr.replace(",", ".")) || 0), [deliveryStr]);
@@ -139,7 +150,7 @@ export function PaymentModal({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      const card = METHOD_CARDS.find((c) => c.shortcut === e.key);
+      const card = availableMethods.find((c) => c.shortcut === e.key);
       if (card) {
         e.preventDefault();
         setSelectedMethod(card.id);
@@ -147,7 +158,7 @@ export function PaymentModal({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, availableMethods]);
   function handleAddPayment() {
     const val = Math.max(0, Number(amountInput.replace(",", ".")) || 0);
     if (val <= 0) return;
@@ -206,8 +217,8 @@ export function PaymentModal({
     payments.length > 0
       ? payments.filter((p) => p.method === "dinheiro").reduce((acc, p) => acc + p.amount, 0)
       : selectedMethod === "dinheiro"
-      ? typedAmount
-      : 0;
+        ? typedAmount
+        : 0;
   const effectiveChange =
     effectivePaid > grandTotal && effectiveCash > 0
       ? Number(Math.min(effectiveCash, effectivePaid - grandTotal).toFixed(2))
@@ -239,13 +250,12 @@ export function PaymentModal({
                 {effectiveChange > 0 ? "Troco" : "Saldo Restante"}
               </div>
               <div
-                className={`font-display text-3xl font-bold ${
-                  effectiveChange > 0
-                    ? "text-emerald-400"
-                    : effectiveRemaining > 0
+                className={`font-display text-3xl font-bold ${effectiveChange > 0
+                  ? "text-emerald-400"
+                  : effectiveRemaining > 0
                     ? "text-destructive"
                     : "text-emerald-400"
-                }`}
+                  }`}
               >
                 {effectiveChange > 0 ? brl(effectiveChange) : brl(effectiveRemaining)}
               </div>
@@ -301,164 +311,169 @@ export function PaymentModal({
             </div>
           </div>
 
-          {/* Dividir conta */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Users className="h-4 w-4 text-primary" />
-              <span>Dividir conta por:</span>
-              <div className="flex gap-1">
-                {[1, 2, 3, 4].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => setSplitPeople(n)}
-                    className={`h-7 w-7 rounded text-xs font-bold transition ${
-                      splitPeople === n
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-muted text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {n}x
-                  </button>
-                ))}
+          {/* Dividir conta (Plano Pro+) */}
+          {hasPlanPro && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Users className="h-4 w-4 text-primary" />
+                <span>Dividir conta por:</span>
+                <div className="flex gap-1">
+                  {[1, 2, 3, 4].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setSplitPeople(n)}
+                      className={`h-7 w-7 rounded text-xs font-bold transition ${splitPeople === n
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-muted text-muted-foreground hover:text-foreground"
+                        }`}
+                    >
+                      {n}x
+                    </button>
+                  ))}
+                </div>
               </div>
+              {splitPeople > 1 && (
+                <span className="text-xs font-bold text-primary">
+                  {splitPeople}x de {brl(perPerson)} / pessoa
+                </span>
+              )}
             </div>
-            {splitPeople > 1 && (
-              <span className="text-xs font-bold text-primary">
-                {splitPeople}x de {brl(perPerson)} / pessoa
-              </span>
-            )}
-          </div>
+          )}
+
           {/* Cards visuais das 6 formas de pagamento (estilo clássico com ícones e atalhos F1–F6) */}
           <div className="space-y-2">
             <Label className="text-xs uppercase text-muted-foreground">
               Adicionar Forma de Pagamento
             </Label>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-              {METHOD_CARDS.map((card) => {
-                const Icon = card.icon;
-                const active = selectedMethod === card.id;
-                return (
-                  <button
-                    key={card.id}
-                    type="button"
-                    onClick={() => setSelectedMethod(card.id)}
-                    className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border py-3.5 px-2 transition cursor-pointer ${
-                      active
+
+                {availableMethods.map((card) => {
+                  const Icon = card.icon;
+                  const active = selectedMethod === card.id;
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onClick={() => setSelectedMethod(card.id)}
+                      className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border py-3.5 px-2 transition cursor-pointer ${active
                         ? "border-primary bg-primary text-primary-foreground shadow-md"
                         : "border-border bg-muted/40 text-foreground hover:border-primary/60 hover:bg-muted/70"
-                    }`}
-                  >
-                    <Icon className={`h-5 w-5 ${active ? "text-primary-foreground" : "text-muted-foreground"}`} />
-                    <span className="text-sm font-bold leading-tight">{card.label}</span>
-                    <span
-                      className={`text-[11px] font-mono ${
-                        active ? "text-primary-foreground/80" : "text-muted-foreground"
-                      }`}
+                        }`}
                     >
-                      {card.shortcut}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Campo de valor + botão Adicionar */}
-          <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Valor desta forma (R$)</Label>
-            <div className="flex gap-2">
-              <Input
-                inputMode="decimal"
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleAddPayment();
-                  }
-                }}
-                placeholder="0,00"
-                className="h-11 text-lg font-mono font-bold"
-              />
-              <Button type="button" variant="secondary" onClick={handleAddPayment} className="h-11 px-4">
-                <Plus className="h-4 w-4 mr-1" /> Adicionar
-              </Button>
-            </div>
-          </div>
-
-          {/* Lista de pagamentos já adicionados (pagamento misto) */}
-          {payments.length > 0 && (
-            <div className="space-y-1.5 rounded-xl border bg-muted/20 p-2.5">
-              <div className="text-[11px] font-semibold uppercase text-muted-foreground">
-                Pagamentos Lançados ({payments.length})
-              </div>
-              {payments.map((p, idx) => {
-                const meta = METHOD_CARDS.find((c) => c.id === p.method);
-                const Icon = meta?.icon || Banknote;
-                return (
-                  <div
-                    key={`${p.method}-${idx}`}
-                    className="flex items-center justify-between rounded-lg bg-background/80 px-3 py-2 text-sm"
-                  >
-                    <div className="flex items-center gap-2 font-medium">
-                      <Icon className="h-4 w-4 text-primary" />
-                      <span>{meta?.label || p.method}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-primary">{brl(p.amount)}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemovePayment(idx)}
-                        className="text-destructive hover:opacity-80"
-                        title="Remover forma de pagamento"
+                      <Icon className={`h-5 w-5 ${active ? "text-primary-foreground" : "text-muted-foreground"}`} />
+                      <span className="text-sm font-bold leading-tight">{card.label}</span>
+                      <span
+                        className={`text-[11px] font-mono ${active ? "text-primary-foreground/80" : "text-muted-foreground"
+                          }`}
                       >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Dados opcionais do cliente / entrega */}
-          <div className="grid gap-2 sm:grid-cols-3">
-            <Input
-              value={customerName}
-              onChange={(e) => onCustomerNameChange(e.target.value)}
-              placeholder="Nome do cliente (opcional)"
-              className="h-9 text-xs"
-            />
-            <Input
-              value={customerPhone}
-              onChange={(e) => onCustomerPhoneChange(e.target.value)}
-              placeholder="Telefone / WhatsApp"
-              className="h-9 text-xs"
-            />
-            <Input
-              value={customerAddress}
-              onChange={(e) => onCustomerAddressChange(e.target.value)}
-              placeholder="Endereço entrega"
-              className="h-9 text-xs"
-            />
-          </div>
-
-          {/* Opção de pagamento parcial */}
-          <label className="flex items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3 cursor-pointer">
-            <div>
-              <div className="text-xs font-semibold">Permitir pagamento parcial (saldo pendente)</div>
-              <div className="text-[11px] text-muted-foreground">
-                Permite concluir a venda registrando o saldo restante em aberto para o cliente.
+                        {card.shortcut}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-            <input
-              type="checkbox"
-              checked={allowPartial}
-              onChange={(e) => setAllowPartial(e.target.checked)}
-              className="h-4 w-4 accent-primary"
-            />
-          </label>
+
+            {/* Campo de valor + botão Adicionar */}
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Valor desta forma (R$)</Label>
+              <div className="flex gap-2">
+                <Input
+                  inputMode="decimal"
+                  value={amountInput}
+                  onChange={(e) => setAmountInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddPayment();
+                    }
+                  }}
+                  placeholder="0,00"
+                  className="h-11 text-lg font-mono font-bold"
+                />
+              {hasPlanPro && (
+                <Button type="button" variant="secondary" onClick={handleAddPayment} className="h-11 px-4">
+                  <Plus className="h-4 w-4 mr-1" /> Adicionar
+                </Button>
+              )}
+              </div>
+            </div>
+
+            {/* Lista de pagamentos já adicionados (pagamento misto) */}
+            {payments.length > 0 && (
+              <div className="space-y-1.5 rounded-xl border bg-muted/20 p-2.5">
+                <div className="text-[11px] font-semibold uppercase text-muted-foreground">
+                  Pagamentos Lançados ({payments.length})
+                </div>
+                {payments.map((p, idx) => {
+                  const meta = METHOD_CARDS.find((c) => c.id === p.method);
+                  const Icon = meta?.icon || Banknote;
+                  return (
+                    <div
+                      key={`${p.method}-${idx}`}
+                      className="flex items-center justify-between rounded-lg bg-background/80 px-3 py-2 text-sm"
+                    >
+                      <div className="flex items-center gap-2 font-medium">
+                        <Icon className="h-4 w-4 text-primary" />
+                        <span>{meta?.label || p.method}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-primary">{brl(p.amount)}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePayment(idx)}
+                          className="text-destructive hover:opacity-80"
+                          title="Remover forma de pagamento"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Dados opcionais do cliente / entrega */}
+            <div className="grid gap-2 sm:grid-cols-3">
+              <Input
+                value={customerName}
+                onChange={(e) => onCustomerNameChange(e.target.value)}
+                placeholder="Nome do cliente (opcional)"
+                className="h-9 text-xs"
+              />
+              <Input
+                value={customerPhone}
+                onChange={(e) => onCustomerPhoneChange(e.target.value)}
+                placeholder="Telefone / WhatsApp"
+                className="h-9 text-xs"
+              />
+              <Input
+                value={customerAddress}
+                onChange={(e) => onCustomerAddressChange(e.target.value)}
+                placeholder="Endereço entrega"
+                className="h-9 text-xs"
+              />
+            </div>
+
+          {/* Opção de pagamento parcial (Plano Business+) */}
+          {hasPlanBusiness && (
+            <label className="flex items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3 cursor-pointer">
+              <div>
+                <div className="text-xs font-semibold">Permitir pagamento parcial (saldo pendente)</div>
+                <div className="text-[11px] text-muted-foreground">
+                  Permite concluir a venda registrando o saldo restante em aberto para o cliente.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={allowPartial}
+                onChange={(e) => setAllowPartial(e.target.checked)}
+                className="h-4 w-4 accent-primary"
+              />
+            </label>
+          )}
         </div>
 
         <DialogFooter className="gap-2 pt-2">

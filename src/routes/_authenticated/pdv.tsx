@@ -76,6 +76,9 @@ function PDVPage() {
     canSell,
     discountMode,
     maxDiscountPercent,
+    hasPlanPro,
+    hasPlanBusiness,
+    fiscalIncluded,
     isLoading: loadingPerms,
   } = usePermissions();
   const { data: products = [] } = useQuery(productsQuery);
@@ -427,10 +430,12 @@ function PDVPage() {
         if (discountMode !== "none") discountRef.current?.focus();
       } else if (e.key === shortcuts.suspendSale) {
         e.preventDefault();
-        handleSuspendSale();
+        if (hasPlanPro) handleSuspendSale();
+        else toast.info("Vendas em espera estão disponíveis a partir do Plano Pro.");
       } else if (e.key === shortcuts.openSuspended) {
         e.preventDefault();
-        setSuspendedOpen(true);
+        if (hasPlanPro) setSuspendedOpen(true);
+        else toast.info("Vendas em espera estão disponíveis a partir do Plano Pro.");
       } else if (e.key === shortcuts.clearCart && cart.length && !e.ctrlKey) {
         if ((e.target as HTMLElement)?.tagName === "INPUT") return;
         e.preventDefault();
@@ -586,7 +591,7 @@ function PDVPage() {
         qc.invalidateQueries({ queryKey: ["receipt-settings"] });
       }
       let nfcePrinted = false;
-      if (!isOfflineSale && emitNfceOnSale && saleId) {
+      if (!isOfflineSale && emitNfceOnSale && hasPlanBusiness && fiscalIncluded && saleId) {
         try {
           const companyId = await getCurrentCompanyId();
           if (companyId) {
@@ -687,26 +692,30 @@ function PDVPage() {
       <div className="flex flex-col gap-3 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={handleSuspendSale}
-              className="h-8 text-xs"
-            >
-              <PauseCircle className="h-3.5 w-3.5 mr-1 text-amber-400" />
-              Pausar ({shortcuts.suspendSale})
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setSuspendedOpen(true)}
-              className="h-8 text-xs"
-            >
-              <PlayCircle className="h-3.5 w-3.5 mr-1 text-emerald-400" />
-              Em Espera ({suspendedSales.length})
-            </Button>
+            {hasPlanPro && (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleSuspendSale}
+                  className="h-8 text-xs"
+                >
+                  <PauseCircle className="h-3.5 w-3.5 mr-1 text-amber-400" />
+                  Pausar ({shortcuts.suspendSale})
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSuspendedOpen(true)}
+                  className="h-8 text-xs"
+                >
+                  <PlayCircle className="h-3.5 w-3.5 mr-1 text-emerald-400" />
+                  Em Espera ({suspendedSales.length})
+                </Button>
+              </>
+            )}
             {activeReceipt && (
               <Button
                 type="button"
@@ -731,27 +740,29 @@ function PDVPage() {
               <Printer className="h-3.5 w-3.5 mr-1" />
               Cupom / Impressora
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={emitNfceOnSale ? "default" : "ghost"}
-              onClick={() =>
-                setEmitNfceOnSale((prev) => {
-                  const next = !prev;
-                  try {
-                    localStorage.setItem("nexapdv:emit-nfce-on-sale", String(next));
-                  } catch {
-                    // ignore
-                  }
-                  return next;
-                })
-              }
-              className="h-8 text-xs"
-              title="Alternar emissão opcional de NFC-e ao finalizar a venda"
-            >
-              <FileCheck2 className="h-3.5 w-3.5 mr-1" />
-              NFC-e: {emitNfceOnSale ? "ON" : "OFF"}
-            </Button>
+            {hasPlanBusiness && fiscalIncluded && (
+              <Button
+                type="button"
+                size="sm"
+                variant={emitNfceOnSale ? "default" : "ghost"}
+                onClick={() =>
+                  setEmitNfceOnSale((prev) => {
+                    const next = !prev;
+                    try {
+                      localStorage.setItem("nexapdv:emit-nfce-on-sale", String(next));
+                    } catch {
+                      // ignore
+                    }
+                    return next;
+                  })
+                }
+                className="h-8 text-xs"
+                title="Alternar emissão opcional de NFC-e ao finalizar a venda"
+              >
+                <FileCheck2 className="h-3.5 w-3.5 mr-1" />
+                NFC-e: {emitNfceOnSale ? "ON" : "OFF"}
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"

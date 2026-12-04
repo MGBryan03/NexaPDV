@@ -67,7 +67,13 @@ const num = (v: string) => Math.max(0, Number(v.replace(",", ".")) || 0);
 
 function ProdutosPage20() {
   const qc = useQueryClient();
-  const { canManageProducts, canMoveStock, canViewProfits } = usePermissions();
+  const {
+    canManageProducts,
+    canMoveStock,
+    canViewCosts,
+    hasPlanPro,
+    hasPlanBusiness,
+  } = usePermissions();
 
   const { data: rawProducts = [] } = useQuery(productsQuery);
   const products = rawProducts as unknown as Product20[];
@@ -366,6 +372,9 @@ function ProdutosPage20() {
   }
 
   async function handleApplyInventory() {
+    if (!canMoveStock) {
+      return void toast.error("Seu cargo não tem permissão para movimentar estoque.");
+    }
     const entries = Object.entries(inventoryCounts).filter(([, v]) => v.trim() !== "");
     if (entries.length === 0) return void toast.error("Preencha ao menos uma contagem física.");
 
@@ -466,17 +475,35 @@ function ProdutosPage20() {
 
       <div className="flex flex-wrap gap-1.5">
         {[
-          { id: "catalogo", label: `Catálogo (${products.length})`, icon: Layers },
-          { id: "categorias", label: "Categorias & Marcas", icon: Tags },
-          { id: "lotes", label: `Lotes & Validade (${batches.length})`, icon: CalendarClock },
-          { id: "inventario", label: "Inventário Físico", icon: ClipboardCheck },
+          { id: "catalogo", label: `Catálogo (${products.length})`, icon: Layers, visible: true },
+          { id: "categorias", label: "Categorias & Marcas", icon: Tags, visible: true },
+          {
+            id: "lotes",
+            label: `Lotes & Validade (${batches.length})`,
+            icon: CalendarClock,
+            visible: hasPlanBusiness,
+          },
+          {
+            id: "inventario",
+            label: "Inventário Físico",
+            icon: ClipboardCheck,
+            visible: hasPlanPro && canMoveStock,
+          },
           {
             id: "reposicao",
             label: `Sugestão Reposição (${replenishmentList.length})`,
             icon: ShoppingBag,
+            visible: hasPlanPro,
           },
-          { id: "precos", label: "Histórico de Preços", icon: History },
-        ].map((item) => (
+          {
+            id: "precos",
+            label: "Histórico de Preços",
+            icon: History,
+            visible: hasPlanPro,
+          },
+        ]
+          .filter((item) => item.visible)
+          .map((item) => (
           <Button
             key={item.id}
             size="sm"
@@ -522,7 +549,7 @@ function ProdutosPage20() {
                   <th className="p-3">Produto / SKU</th>
                   <th>Categoria / Marca</th>
                   <th>Localização</th>
-                  {canViewProfits && <th className="text-right">Custo</th>}
+                  {canViewCosts && <th className="text-right">Custo</th>}
                   <th className="text-right">Preço</th>
                   <th className="text-right">Estoque</th>
                   <th className="text-right">Ações</th>
@@ -563,7 +590,7 @@ function ProdutosPage20() {
                         <div className="text-muted-foreground">{p.brand_name || "—"}</div>
                       </td>
                       <td className="text-xs text-muted-foreground">{p.location || "—"}</td>
-                      {canViewProfits && (
+                      {canViewCosts && (
                         <td className="text-right font-mono text-xs">{brl(p.cost)}</td>
                       )}
                       <td className="text-right font-mono font-bold text-primary">
@@ -821,7 +848,9 @@ function ProdutosPage20() {
                 Aplicar Inventário.
               </p>
             </div>
-            <Button onClick={handleApplyInventory}>Aplicar Inventário</Button>
+            {canMoveStock && (
+              <Button onClick={handleApplyInventory}>Aplicar Inventário</Button>
+            )}
           </div>
 
           <div className="overflow-x-auto rounded-xl border bg-card">
@@ -870,7 +899,7 @@ function ProdutosPage20() {
                 <th className="text-right">Mínimo</th>
                 <th className="text-right">Alvo Ideal</th>
                 <th className="text-right">Sugestão Compra</th>
-                {canViewProfits && <th className="text-right">Custo Estimado</th>}
+                {canViewCosts && <th className="text-right">Custo Estimado</th>}
               </tr>
             </thead>
             <tbody>
@@ -901,7 +930,7 @@ function ProdutosPage20() {
                   <td className="text-right font-mono font-bold text-emerald-400">
                     +{item.suggestedQty} {item.unit}
                   </td>
-                  {canViewProfits && (
+                  {canViewCosts && (
                     <td className="text-right font-mono">{brl(item.estimatedCost)}</td>
                   )}
                 </tr>
@@ -918,7 +947,7 @@ function ProdutosPage20() {
               <tr>
                 <th className="p-3">Data / Hora</th>
                 <th>Produto</th>
-                {canViewProfits && <th className="text-right">Custo Anterior → Novo</th>}
+                {canViewCosts && <th className="text-right">Custo Anterior → Novo</th>}
                 <th className="text-right">Preço Anterior → Novo</th>
               </tr>
             </thead>
@@ -934,7 +963,7 @@ function ProdutosPage20() {
                 <tr key={h.id} className="border-b last:border-0">
                   <td className="p-3 text-xs">{dateTime(h.created_at)}</td>
                   <td className="font-medium">{h.products?.name || "Produto"}</td>
-                  {canViewProfits && (
+                  {canViewCosts && (
                     <td className="text-right font-mono text-xs">
                       {brl(h.old_cost)} → <span className="font-semibold">{brl(h.new_cost)}</span>
                     </td>
@@ -1115,7 +1144,7 @@ function ProdutosPage20() {
                 />
               </div>
 
-              {canViewProfits && (
+              {canViewCosts && (
                 <div className="space-y-1">
                   <Label className="text-xs">Custo Unitário (R$)</Label>
                   <Input

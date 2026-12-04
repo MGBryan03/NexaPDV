@@ -1,28 +1,116 @@
 import { useQuery } from "@tanstack/react-query";
 import { fetchMyPermissions } from "@/repositories/team.repository";
+import { supabase } from "@/integrations/supabase/client";
+
+export type PlanTier = "essencial" | "pro" | "business" | "enterprise";
+
+const PLAN_WEIGHT: Record<PlanTier, number> = {
+  essencial: 1,
+  pro: 2,
+  business: 3,
+  enterprise: 4,
+};
 
 export function usePermissions() {
-  const { data: permissions, isLoading, refetch } = useQuery({
+  const { data: permissions, isLoading: loadingPerms, refetch } = useQuery({
     queryKey: ["my-permissions"],
     queryFn: fetchMyPermissions,
     staleTime: 1000 * 60 * 2,
   });
 
+  const { data: planContext, isLoading: loadingPlan } = useQuery({
+    queryKey: ["my-company-plan-context"],
+    queryFn: async () => {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.user) {
+        return {
+          isSuperadmin: false,
+          planCode: "essencial" as PlanTier,
+          fiscalIncluded: false,
+          enabledModules: [] as string[],
+        };
+      }
+
+      const { data: profile } = await supabase
+        .from("user_profiles")
+        .select("company_id, is_superadmin")
+        .eq("id", session.user.id)
+        .maybeSingle();
+
+      const isSuperadmin = Boolean((profile as any)?.is_superadmin);
+      if (!profile?.company_id) {
+        return {
+          isSuperadmin,
+          planCode: "essencial" as PlanTier,
+          fiscalIncluded: false,
+          enabledModules: [] as string[],
+        };
+      }
+
+      const { data: comp } = await supabase
+        .from("companies")
+        .select("plan_code, fiscal_enabled, enabled_modules")
+        .eq("id", profile.company_id)
+        .maybeSingle();
+
+      const rawPlan = String((comp as any)?.plan_code || "essencial").toLowerCase();
+      const planCode: PlanTier =
+        rawPlan in PLAN_WEIGHT ? (rawPlan as PlanTier) : "essencial";
+
+      const enabledModules = Array.isArray((comp as any)?.enabled_modules)
+        ? ((comp as any).enabled_modules as string[])
+        : [];
+
+      const fiscalIncluded = Boolean(
+        (comp as any)?.fiscal_enabled || enabledModules.includes("fiscal")
+      );
+
+      return {
+        isSuperadmin,
+        planCode,
+        fiscalIncluded,
+        enabledModules,
+      };
+    },
+    staleTime: 1000 * 60 * 2,
+  });
+
+  const isSuperadmin = Boolean(planContext?.isSuperadmin);
+  const planCode: PlanTier = planContext?.planCode ?? "essencial";
+  const currentWeight = PLAN_WEIGHT[planCode] ?? 1;
+
+  const hasMinPlan = (minPlan: PlanTier): boolean => {
+    if (isSuperadmin) return true;
+    return currentWeight >= (PLAN_WEIGHT[minPlan] ?? 1);
+  };
+
   return {
     permissions,
-    isLoading,
+    isLoading: loadingPerms || loadingPlan,
     refetch,
-    isOwner: permissions?.role_slug === "proprietario",
-    canSell: Boolean(permissions?.can_sell),
-    canManageProducts: Boolean(permissions?.can_manage_products),
-    canMoveStock: Boolean(permissions?.can_move_stock),
-    canViewCosts: Boolean(permissions?.can_view_costs),
-    cancelSaleMode: permissions?.cancel_sale_mode ?? "none",
-    discountMode: permissions?.discount_mode ?? "none",
-    maxDiscountPercent: Number(permissions?.max_discount_percent ?? 0),
-    closeCashMode: permissions?.close_cash_mode ?? "none",
-    canViewProfits: Boolean(permissions?.can_view_profits),
-    manageUsersMode: permissions?.manage_users_mode ?? "none",
-    canConfigureCompany: Boolean(permissions?.can_configure_company),
+    // Contexto de Plano & SuperAdmin
+    isSuperadmin,
+    planCode,
+    fiscalIncluded: isSuperadmin || Boolean(planContext?.fiscalIncluded),
+    hasMinPlan,
+    hasPlanPro: hasMinPlan("pro"),
+    hasPlanBusiness: hasMinPlan("business"),
+    hasPlanEnterprise: hasMinPlan("enterprise"),
+    // Permissões do Cargo (SuperAdmin herda acesso total)
+    isOwner: isSuperadmin || permissions?.role_slug === "proprietario",
+    canSell: isSuperadmin || Boolean(permissions?.can_sell),
+    canManageProducts: isSuperadmin || Boolean(permissions?.can_manage_products),
+    canMoveStock: isSuperadmin || Boolean(permissions?.can_move_stock),
+    canViewCosts: isSuperadmin || Boolean(permissions?.can_view_costs),
+    cancelSaleMode: isSuperadmin ? "direct" : (permissions?.cancel_sale_mode ?? "none"),
+    discountMode: isSuperadmin ? "unlimited" : (permissions?.discount_mode ?? "none"),
+    maxDiscountPercent: isSuperadmin ? 100 : Number(permissions?.max_discount_percent ?? 0),
+    closeCashMode: isSuperadmin ? "full" : (permissions?.close_cash_mode ?? "none"),
+    canViewProfits: isSuperadmin || Boolean(permissions?.can_view_profits),
+    manageUsersMode: isSuperadmin ? "all" : (permissions?.manage_users_mode ?? "none"),
+    canConfigureCompany: isSuperadmin || Boolean(permissions?.can_configure_company),
   };
 }
