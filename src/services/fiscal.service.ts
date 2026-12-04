@@ -588,6 +588,12 @@ function parseXmlDetails(xml?: string | null) {
   return { items, paymentLabel, amountPaid, changeAmount, discountAmount, approxTaxes };
 }
 
+function formatCnpjDisplay(raw?: string | null): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (digits.length !== 14) return raw || "00.000.000/0000-00";
+  return digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+}
+
 export async function printFiscalDanfe(
   doc: FiscalDocumentRecord,
   settings?: Partial<FiscalSettingsRecord>
@@ -596,35 +602,51 @@ export async function printFiscalDanfe(
   const formattedKey = doc.access_key.replace(/(.{4})/g, "$1 ").trim();
   const issuedDate = new Date(doc.issued_at).toLocaleString("pt-BR");
   const companyName = settings?.legal_name || "EMPRESA EMITENTE";
-  const companyCnpj = settings?.cnpj || "00.000.000/0000-00";
+  const companyCnpj = formatCnpjDisplay(settings?.cnpj);
   const companyIe = settings?.ie || "ISENTO";
   const uf = settings?.uf || "SP";
   const isHomologation = doc.environment === "homologation";
 
   const parsed = parseXmlDetails(doc.xml_authorized);
   const totalAmount = Number(doc.total_amount || 0);
+  const subtotalAmount = Number((totalAmount + parsed.discountAmount).toFixed(2));
   const paidValue = parsed.amountPaid > 0 ? parsed.amountPaid : totalAmount;
   const approxTax =
     parsed.approxTaxes > 0 ? parsed.approxTaxes : Number((totalAmount * 0.1845).toFixed(2));
+  const fedTax = Number((approxTax * 0.62).toFixed(2));
+  const estTax = Number((approxTax - fedTax).toFixed(2));
+
+  const addressParts = [
+    settings?.street,
+    settings?.street_number,
+    settings?.neighborhood,
+    settings?.city_ibge_code ? `IBGE ${settings.city_ibge_code}` : null,
+    uf,
+  ].filter(Boolean);
 
   const sefazQrUrl = `https://nfce.fazenda.${uf.toLowerCase()}.gov.br/consulta?p=${doc.access_key}|2|${isHomologation ? "2" : "1"}`;
   const qrSvgHtml = await QRCode.toString(sefazQrUrl, {
     type: "svg",
-    width: 130,
-    margin: 1,
+    width: isNfce ? 108 : 130,
+    margin: 0,
     errorCorrectionLevel: "M",
   });
-    const itemsRowsHtml =
+
+  const controlNumber = String(doc.doc_number).padStart(6, "0");
+  const paddedSeries = String(doc.series).padStart(3, "0");
+
+  const nfceItemsHtml =
     parsed.items.length > 0
       ? `
-      <table style="width:100%; border-collapse:collapse; font-size:${isNfce ? "10px" : "11px"};">
+      <table class="items-table">
         <thead>
-          <tr style="border-bottom:1px solid #333; text-align:left;">
-            <th>Cód</th>
-            <th>Descrição</th>
-            <th style="text-align:right;">Qtd</th>
-            <th style="text-align:right;">Vl Un</th>
-            <th style="text-align:right;">Total</th>
+          <tr>
+            <th style="width:24%;">Codigo</th>
+            <th style="width:34%;">Descricao</th>
+            <th class="right" style="width:10%;">Qtde</th>
+            <th class="center" style="width:8%;">UN</th>
+            <th class="right" style="width:12%;">Vl.Unit</th>
+            <th class="right" style="width:12%;">Vl.Total</th>
           </tr>
         </thead>
         <tbody>
@@ -632,17 +654,17 @@ export async function printFiscalDanfe(
             .map(
               (it) => `
             <tr>
-              <td>${it.code}</td>
-              <td>${it.name}${!isNfce && it.ncm ? ` <small>(NCM ${it.ncm} / CFOP ${it.cfop})</small>` : ""}</td>
-              <td style="text-align:right;">${it.qty} ${it.unit}</td>
-              <td style="text-align:right;">${it.unitPrice.toFixed(2).replace(".", ",")}</td>
-              <td style="text-align:right;">${it.total.toFixed(2).replace(".", ",")}</td>
+              <td class="mono">${it.code}</td>
+              <td>${it.name}</td>
+              <td class="right">${Number(it.qty) % 1 === 0 ? it.qty : Number(it.qty).toFixed(3).replace(".", ",")}</td>
+              <td class="center">${it.unit}</td>
+              <td class="right">${it.unitPrice.toFixed(2).replace(".", ",")}</td>
+              <td class="right">${it.total.toFixed(2).replace(".", ",")}</td>
             </tr>`
             )
             .join("")}
         </tbody>
-      </table>
-      <div class="divider"></div>`
+      </table>`
       : "";
 
   const html = `<!DOCTYPE html>
@@ -653,99 +675,182 @@ export async function printFiscalDanfe(
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: ${isNfce ? "'Courier New', monospace" : "Arial, sans-serif"};
+      font-family: ${isNfce ? "'Courier New', Courier, monospace" : "Arial, sans-serif"};
       color: #111;
       background: #fff;
-      padding: ${isNfce ? "8px" : "24px"};
-      max-width: ${isNfce ? "310px" : "800px"};
+      padding: ${isNfce ? "6px 8px" : "24px"};
+      max-width: ${isNfce ? "320px" : "800px"};
       margin: 0 auto;
-      font-size: ${isNfce ? "11px" : "12px"};
-      line-height: 1.4;
+      font-size: ${isNfce ? "10.5px" : "12px"};
+      line-height: 1.32;
     }
     .center { text-align: center; }
+    .right { text-align: right; }
     .bold { font-weight: bold; }
-    .divider { border-top: 1px dashed #444; margin: 7px 0; }
-    .box { border: 1px solid #222; padding: 8px; margin-bottom: 8px; }
+    .mono { font-family: 'Courier New', Courier, monospace; }
+    .divider { border-top: 1px dashed #333; margin: 5px 0; }
+    .row { display: flex; justify-content: space-between; align-items: baseline; margin: 1.5px 0; }
     .homolog {
-      border: 1px solid #000;
-      padding: 4px;
-      margin: 6px 0;
+      border: 1px dashed #111;
+      padding: 3px 4px;
+      margin: 4px 0;
       font-weight: bold;
       text-align: center;
-      font-size: 10px;
+      font-size: 9.5px;
     }
-    .key {
-      font-family: 'Courier New', monospace;
-      font-size: ${isNfce ? "10px" : "12px"};
-      letter-spacing: 0.5px;
+    .items-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 9.8px;
+      margin: 2px 0;
+    }
+    .items-table thead th {
+      border-top: 1px dashed #333;
+      border-bottom: 1px dashed #333;
+      padding: 3px 1px;
+      text-align: left;
+      font-weight: bold;
+    }
+    .items-table thead th.right { text-align: right; }
+    .items-table thead th.center { text-align: center; }
+    .items-table tbody td {
+      padding: 2.5px 1px;
+      vertical-align: top;
       word-break: break-word;
-      text-align: center;
-      margin: 5px 0;
     }
-    .row { display: flex; justify-content: space-between; margin: 2px 0; }
+    .access-key {
+      font-size: 9.4px;
+      letter-spacing: -0.2px;
+      text-align: center;
+      margin: 3px 0 5px 0;
+      word-break: break-all;
+    }
+    .qr-grid {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin: 4px 0;
+    }
+    .qr-box {
+      flex-shrink: 0;
+      width: 108px;
+      height: 108px;
+    }
+    .qr-meta {
+      flex: 1;
+      font-size: 9.8px;
+      line-height: 1.38;
+    }
+    .footer-tax {
+      font-size: 9.5px;
+      line-height: 1.35;
+    }
     @media print {
       @page { margin: ${isNfce ? "2mm" : "10mm"}; }
     }
   </style>
 </head>
 <body>
-  <div class="${isNfce ? "center" : "box"}">
-    <div class="bold" style="font-size: ${isNfce ? "12px" : "15px"}">${companyName}</div>
-    <div>CNPJ: ${companyCnpj} | IE: ${companyIe}</div>
-    ${settings?.street ? `<div>${settings.street}, ${settings.street_number || "S/N"} - ${uf}</div>` : ""}
-  </div>
+  ${
+    isNfce
+      ? `
+    <div class="center">
+      <div class="bold">CNPJ:${companyCnpj} ${companyName}</div>
+      ${addressParts.length > 0 ? `<div>${addressParts.join(", ")}</div>` : `<div>IE: ${companyIe} - ${uf}</div>`}
+      <div>Documento Auxiliar da Nota Fiscal de Consumidor Eletronica</div>
+    </div>
 
-  <div class="center bold">
-    ${isNfce ? "DANFE NFC-e - Documento Auxiliar da Nota Fiscal de Consumidor Eletrônica" : "DANFE NF-e - Documento Auxiliar da Nota Fiscal Eletrônica"}
-  </div>
-  <div class="center">Não permite aproveitamento de crédito de ICMS</div>
+    <div class="row" style="margin-top:4px;">
+      <span>${issuedDate}</span>
+      <span class="bold">CONTROLE:${controlNumber}</span>
+    </div>
 
-  ${isHomologation ? `<div class="homolog">EMITIDA EM AMBIENTE DE HOMOLOGAÇÃO - SEM VALOR FISCAL</div>` : ""}
-  ${doc.status === "cancelled" ? `<div class="homolog">DOCUMENTO CANCELADO - PROTOCOLO ${doc.cancellation_protocol || ""}</div>` : ""}
+    ${isHomologation ? `<div class="homolog">EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL</div>` : ""}
+    ${doc.status === "cancelled" ? `<div class="homolog">DOCUMENTO CANCELADO - PROTOCOLO ${doc.cancellation_protocol || ""}</div>` : ""}
 
-  ${itemsRowsHtml}
+    ${nfceItemsHtml}
 
-  <div class="row">
-    <span>Qtd. total de itens</span>
-    <span>${parsed.items.reduce((acc, i) => acc + i.qty, 0) || 1}</span>
-  </div>
-  ${parsed.discountAmount > 0 ? `<div class="row"><span>Desconto R$</span><span>-${parsed.discountAmount.toFixed(2).replace(".", ",")}</span></div>` : ""}
-  <div class="row bold" style="font-size: ${isNfce ? "13px" : "14px"}">
-    <span>VALOR TOTAL R$</span>
-    <span>${totalAmount.toFixed(2).replace(".", ",")}</span>
-  </div>
-  <div class="row">
-    <span>FORMA DE PAGAMENTO</span>
-    <span>VALOR PAGO R$</span>
-  </div>
-  <div class="row">
-    <span>${parsed.paymentLabel}</span>
-    <span>${paidValue.toFixed(2).replace(".", ",")}</span>
-  </div>
-  ${parsed.changeAmount > 0 ? `<div class="row"><span>Troco R$</span><span>${parsed.changeAmount.toFixed(2).replace(".", ",")}</span></div>` : ""}
+    <div class="divider"></div>
+    <div class="row">
+      <span>SUBTOTAL R$</span>
+      <span>${subtotalAmount.toFixed(2).replace(".", ",")}</span>
+    </div>
+    ${
+      parsed.discountAmount > 0
+        ? `<div class="row"><span>DESCONTO R$</span><span>-${parsed.discountAmount.toFixed(2).replace(".", ",")}</span></div>`
+        : ""
+    }
+    <div class="row">
+      <span>Qtde. total de itens</span>
+      <span>${parsed.items.reduce((acc, i) => acc + i.qty, 0) || 1}</span>
+    </div>
+    <div class="row bold" style="font-size:11.5px;">
+      <span>Valor Total R$</span>
+      <span>${totalAmount.toFixed(2).replace(".", ",")}</span>
+    </div>
+    <div class="row">
+      <span>FORMA DE PAGAMENTO</span>
+      <span>VALOR PAGO</span>
+    </div>
+    <div class="row">
+      <span>${parsed.paymentLabel}</span>
+      <span>${paidValue.toFixed(2).replace(".", ",")}</span>
+    </div>
+    ${
+      parsed.changeAmount > 0
+        ? `<div class="row"><span>Troco R$</span><span>${parsed.changeAmount.toFixed(2).replace(".", ",")}</span></div>`
+        : ""
+    }
 
-  <div class="center bold">Consulte pela Chave de Acesso em:</div>
-  <div class="center">www.nfce.fazenda.${uf.toLowerCase()}.gov.br/consulta</div>
-  <div class="key">${formattedKey}</div>
+    <div class="divider"></div>
+    <div class="center bold">Consulte pela Chave de Acesso em</div>
+    <div class="center">https://nfce.fazenda.${uf.toLowerCase()}.gov.br/consulta</div>
+    <div class="access-key bold">${formattedKey}</div>
 
-  <div class="row">
-    <span>NFC-e nº <strong>${doc.doc_number}</strong></span>
-    <span>Série <strong>${doc.series}</strong></span>
-    <span>${issuedDate}</span>
-  </div>
-  <div class="center" style="margin-top:4px;">
-    <div><strong>Protocolo de Autorização:</strong> ${doc.protocol_number}</div>
-    <div>Consumidor: ${doc.customer_document || "CONSUMIDOR NÃO IDENTIFICADO"}</div>
-  </div>
+    <div class="qr-grid">
+      <div class="qr-box">${qrSvgHtml}</div>
+      <div class="qr-meta">
+        <div class="bold">CONSUMIDOR - ${doc.customer_document ? doc.customer_document : "NAO IDENTIFICADO"}</div>
+        <div>NFC-e n <span class="bold">${String(doc.doc_number).padStart(9, "0")}</span> Serie <span class="bold">${paddedSeries}</span></div>
+        <div>Data Emis.: ${issuedDate}</div>
+        <div>Protocolo Auto.: <span class="bold">${doc.protocol_number}</span></div>
+        <div>Data Auto.: ${issuedDate}</div>
+      </div>
+    </div>
 
-  <div class="center" style="margin:8px 0;">
-        ${qrSvgHtml}
-  </div>
-
-  <div class="divider"></div>
-  <div class="center" style="font-size:9px;">
-    Tributos Totais Incidentes (Lei Federal 12.741/2012): R$ ${approxTax.toFixed(2).replace(".", ",")}
-  </div>
+    <div class="divider"></div>
+    <div class="footer-tax">
+      <div class="row">
+        <span>Informacao dos Tributos Totais Incidentes<br/>(Lei Federal 12.741 /2012)</span>
+        <span class="bold">${approxTax.toFixed(2).replace(".", ",")}</span>
+      </div>
+      <div style="margin-top:3px;">
+        Trib aprox R$: ${fedTax.toFixed(2).replace(".", ",")} Fed, ${estTax.toFixed(2).replace(".", ",")} Est, 0,00 Mun
+      </div>
+      <div>Fonte: IBPT/FECOMERCIO ${uf}</div>
+      <div>${companyCnpj}</div>
+      <div style="margin-top:2px;">NexaPDV / Sistema: v1.20.0</div>
+    </div>
+  `
+      : `
+    <div style="border:1px solid #222; padding:8px; margin-bottom:8px;">
+      <div class="bold" style="font-size:15px;">${companyName}</div>
+      <div>CNPJ: ${companyCnpj} | IE: ${companyIe}</div>
+      ${addressParts.length > 0 ? `<div>${addressParts.join(", ")}</div>` : ""}
+    </div>
+    <div class="center bold">DANFE NF-e - Documento Auxiliar da Nota Fiscal Eletrônica</div>
+    ${isHomologation ? `<div class="homolog">EMITIDA EM AMBIENTE DE HOMOLOGAÇÃO - SEM VALOR FISCAL</div>` : ""}
+    ${nfceItemsHtml}
+    <div class="divider"></div>
+    <div class="row bold" style="font-size:14px;">
+      <span>VALOR TOTAL R$</span>
+      <span>${totalAmount.toFixed(2).replace(".", ",")}</span>
+    </div>
+    <div class="center bold" style="margin-top:6px;">Chave de Acesso</div>
+    <div class="access-key bold">${formattedKey}</div>
+    <div class="center">${qrSvgHtml}</div>
+  `
+  }
 
   <script>
     window.onload = function () {
