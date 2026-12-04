@@ -235,7 +235,7 @@ function AuthenticatedLayout() {
       url: "/pdv",
       shortcut: "Alt+2",
       icon: ShoppingCart,
-      visible: effectiveSuperadmin || (canSell && hasModule("pdv")),
+      visible: hasModule("pdv") && (effectiveSuperadmin || canSell),
     },
     {
       title: segmentDef.operationNavTitle || "Operação Segmento",
@@ -243,18 +243,16 @@ function AuthenticatedLayout() {
       shortcut: "Alt+O",
       icon: Utensils,
       visible:
-        effectiveSuperadmin ||
-        (canSell &&
-          hasPlanBusiness &&
-          hasModule("segment_ops") &&
-          Boolean(segmentDef.operationNavTitle)),
+        hasModule("segment_ops") &&
+        Boolean(segmentDef.operationNavTitle) &&
+        (effectiveSuperadmin || (canSell && hasPlanBusiness)),
     },
     {
       title: "Produtos & Estoque",
       url: "/produtos",
       shortcut: "Alt+3",
       icon: Package,
-      visible: effectiveSuperadmin || ((canManageProducts || canMoveStock) && hasModule("products")),
+      visible: hasModule("products") && (effectiveSuperadmin || canManageProducts || canMoveStock),
     },
     {
       title: "Compras & Fornecedores",
@@ -262,17 +260,17 @@ function AuthenticatedLayout() {
       shortcut: "Alt+4",
       icon: Truck,
       visible:
-        effectiveSuperadmin ||
-        (hasPlanBusiness &&
-          (canManageProducts || canMoveStock || canViewCosts || canConfigureCompany) &&
-          hasModule("purchases")),
+        hasModule("purchases") &&
+        (effectiveSuperadmin ||
+          (hasPlanBusiness &&
+            (canManageProducts || canMoveStock || canViewCosts || canConfigureCompany))),
     },
     {
       title: "Histórico de Vendas",
       url: "/vendas",
       shortcut: "Alt+5",
       icon: Receipt,
-      visible: effectiveSuperadmin || ((canSell || cancelSaleMode !== "none") && hasModule("sales")),
+      visible: hasModule("sales") && (effectiveSuperadmin || canSell || cancelSaleMode !== "none"),
     },
     {
       title: "Clientes & CRM",
@@ -280,17 +278,17 @@ function AuthenticatedLayout() {
       shortcut: "Alt+6",
       icon: HeartHandshake,
       visible:
-        effectiveSuperadmin ||
-        (hasPlanPro &&
-          (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none") &&
-          hasModule("customers")),
+        hasModule("customers") &&
+        (effectiveSuperadmin ||
+          (hasPlanPro &&
+            (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none"))),
     },
     {
       title: "Controle de Caixa",
       url: "/caixa",
       shortcut: "Alt+7",
       icon: LayoutDashboard,
-      visible: effectiveSuperadmin || ((canSell || closeCashMode !== "none") && hasModule("cash")),
+      visible: hasModule("cash") && (effectiveSuperadmin || canSell || closeCashMode !== "none"),
     },
     {
       title: "Financeiro",
@@ -298,8 +296,8 @@ function AuthenticatedLayout() {
       shortcut: "Alt+8",
       icon: Wallet,
       visible:
-        effectiveSuperadmin ||
-        (hasPlanBusiness && (canSell || closeCashMode !== "none") && hasModule("finance")),
+        hasModule("finance") &&
+        (effectiveSuperadmin || (hasPlanBusiness && (canSell || closeCashMode !== "none"))),
     },
     {
       title: "Relatórios",
@@ -307,10 +305,10 @@ function AuthenticatedLayout() {
       shortcut: "Alt+9",
       icon: FileBarChart2,
       visible:
-        effectiveSuperadmin ||
-        (hasPlanPro &&
-          (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none") &&
-          hasModule("reports")),
+        hasModule("reports") &&
+        (effectiveSuperadmin ||
+          (hasPlanPro &&
+            (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none"))),
     },
     {
       title: "Equipe & Permissões",
@@ -365,8 +363,8 @@ function AuthenticatedLayout() {
 
   const currentPath = typeof window !== "undefined" ? window.location.pathname : "";
   const isRouteAllowed =
-    effectiveSuperadmin ||
     currentPath === "/" ||
+    currentPath === "/superadmin" && effectiveSuperadmin ||
     menuItems.some((item) => currentPath === item.url || currentPath.startsWith(`${item.url}/`));
 
   useEffect(() => {
