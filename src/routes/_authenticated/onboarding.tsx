@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { fetchReceiptSettings, saveReceiptSettings } from "@/repositories/receipt.repository";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   CheckCircle2,
@@ -46,31 +48,34 @@ function OnboardingWizardPage() {
   const [parsedProducts, setParsedProducts] = useState<CsvProductRow[]>([]);
   const [importingProducts, setImportingProducts] = useState(false);
 
+  const qc = useQueryClient();
+
   useEffect(() => {
     async function loadCompany() {
       const compId = await getCurrentCompanyId();
       if (compId) {
         setCompanyId(compId);
-        const { data: comp } = await supabase
-          .from("companies")
-          .select("*")
-          .eq("id", compId)
-          .single();
+        const [{ data: comp }, receiptCfg] = await Promise.all([
+          supabase.from("companies").select("*").eq("id", compId).single(),
+          fetchReceiptSettings(),
+        ]);
 
-        if (comp) {
-          setStoreName(comp.name || "");
-          setPhone((comp as any).phone || "");
-          setPixKey((comp as any).pix_key || "");
-          setAddress((comp as any).address || "");
+        setStoreName(
+          receiptCfg.store_name && receiptCfg.store_name !== "SUA EMPRESA"
+            ? receiptCfg.store_name
+            : comp?.name || ""
+        );
+        setPhone(receiptCfg.phone || (comp as any)?.phone || "");
+        setPixKey(receiptCfg.pix_key || (comp as any)?.pix_key || "");
+        setAddress(receiptCfg.address || (comp as any)?.address || "");
+        if (receiptCfg.paper_width === "58mm" || receiptCfg.paper_width === "80mm") {
+          setPrinterWidth(receiptCfg.paper_width);
         }
-      }
-      const savedWidth = localStorage.getItem("nexapdv_printer_width");
-      if (savedWidth === "58mm" || savedWidth === "80mm") {
-        setPrinterWidth(savedWidth);
       }
     }
     loadCompany();
   }, []);
+
   async function handleSaveStoreConfig(e: React.FormEvent) {
     e.preventDefault();
     if (!companyId || !storeName.trim()) {
@@ -90,8 +95,17 @@ function OnboardingWizardPage() {
         .eq("id", companyId);
 
       if (error) throw error;
-      localStorage.setItem("nexapdv_printer_width", printerWidth);
-      toast.success("Configurações do estabelecimento salvas!");
+
+      await saveReceiptSettings({
+        store_name: storeName.trim(),
+        phone: phone.trim() || null,
+        pix_key: pixKey.trim() || null,
+        address: address.trim() || null,
+        paper_width: printerWidth,
+      });
+
+      qc.invalidateQueries({ queryKey: ["receipt-settings"] });
+      toast.success("Configurações do estabelecimento e da impressora salvas!");
       setStep(2);
     } catch (err: any) {
       toast.error(err?.message || "Erro ao salvar dados da loja.");
