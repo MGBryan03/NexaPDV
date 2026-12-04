@@ -1,6 +1,9 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { errMsg } from "@/utils/format";
 import {
   BookOpen,
   Search,
@@ -19,23 +22,15 @@ import {
   NEXAPDV_MANUAL_ARTICLES,
   canUserReadArticle,
   type ManualArticle,
-} from "../../config/manual-articles";
+} from "@/config/manual-articles";
 
 export const Route = createFileRoute("/_authenticated/suporte")({
   component: SuportePage,
 });
 
-interface SupportTicket {
-  _id: string;
-  category: string;
-  subject: string;
-  message: string;
-  status: "open" | "resolved";
-  adminReply?: string;
-}
-
 function SuportePage() {
-  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const qc = useQueryClient();
+
   const [activeTab, setActiveTab] = useState<"manuais" | "chamados">("manuais");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("TODOS");
@@ -45,13 +40,130 @@ function SuportePage() {
   const [subject, setSubject] = useState("");
   const [category, setCategory] = useState("Dúvida Operacional");
   const [message, setMessage] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Ajuste temporário até conectarmos ao seu contexto/store real do NexaPDV
-  const isSuperadmin = true;
-  const planCode = "enterprise";
-  const hasSegmentOps = true;
-  const fiscalIncluded = true;
+  // Lê parâmetros vindos de links rápidos (ex: Solicitar Alteração de Segmento)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get("tab");
+    const catParam = params.get("categoria");
+    const assuntoParam = params.get("assunto");
+
+    if (tabParam === "chamados") setActiveTab("chamados");
+    if (catParam === "segmento") setCategory("segmento");
+    if (assuntoParam) setSubject(assuntoParam);
+  }, []);
+
+  // Busca dados de perfil, plano e módulos da empresa no Supabase
+  const { data: accessState } = useQuery({
+    queryKey: ["support-access-state"],
+    queryFn: async () => {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session?.user) {
+        return {
+          isSuperadmin: false,
+          planCode: "essencial",
+          hasSegmentOps: false,
+          fiscalIncluded: false,
+        };
+      }
+
+      const { data: profile } = await supabase
+        .from("user_profiles")
+        .select("company_id, is_superadmin")
+        .eq("id", session.user.id)
+        .maybeSingle();
+
+      const isSuperadmin = Boolean((profile as any)?.is_superadmin);
+      if (!profile?.company_id) {
+        return {
+          isSuperadmin,
+          planCode: "essencial",
+          hasSegmentOps: false,
+          fiscalIncluded: false,
+        };
+      }
+
+      const { data: comp } = await supabase
+        .from("companies")
+        .select("plan_code, enabled_modules, fiscal_enabled")
+        .eq("id", profile.company_id)
+        .maybeSingle();
+
+      const mods = Array.isArray((comp as any)?.enabled_modules)
+        ? (comp as any).enabled_modules
+        : [];
+
+      return {
+        isSuperadmin,
+        planCode: String((comp as any)?.plan_code || "essencial").toLowerCase(),
+        hasSegmentOps: mods.includes("segment_ops"),
+        fiscalIncluded: Boolean((comp as any)?.fiscal_enabled || mods.includes("fiscal")),
+      };
+    },
+  });
+
+  // Lista chamados da empresa na tabela oficial saas_support_tickets
+  const { data: tickets = [] } = useQuery({
+    queryKey: ["my-support-tickets"],
+    queryFn: async () => {
+      const companyId = await getCurrentCompanyId();
+      if (!companyId) return [];
+
+      const { data, error } = await supabase
+        .from("saas_support_tickets")
+        .select("*")
+        .eq("company_id", companyId)
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        console.warn("Erro ao carregar chamados:", error.message);
+        return [];
+      }
+      return data || [];
+    },
+  });
+
+  // Cria novo chamado na tabela oficial saas_support_tickets
+  const createTicketMutation = useMutation({
+    mutationFn: async () => {
+      const companyId = await getCurrentCompanyId();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!companyId || !session?.user) {
+        throw new Error("Sessão ou empresa não identificada.");
+      }
+
+      const { error } = await supabase.from("saas_support_tickets").insert({
+        company_id: companyId,
+        user_email: session.user.email || "",
+        category,
+        subject: subject.trim(),
+        description: message.trim(),
+        status: "aberto",
+      });
+
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Chamado enviado com sucesso! Nossa equipe responderá em breve.");
+      setSubject("");
+      setMessage("");
+      qc.invalidateQueries({ queryKey: ["my-support-tickets"] });
+      qc.invalidateQueries({ queryKey: ["superadmin-all-tickets"] });
+    },
+    onError: (err) => {
+      toast.error(errMsg(err));
+    },
+  });
+
+  const isSuperadmin = Boolean(accessState?.isSuperadmin);
+  const planCode = accessState?.planCode || "essencial";
+  const hasSegmentOps = Boolean(accessState?.hasSegmentOps);
+  const fiscalIncluded = Boolean(accessState?.fiscalIncluded);
 
   // Filtra apenas os manuais permitidos para o plano/perfil atual
   const allowedArticles = useMemo(() => {
@@ -86,40 +198,22 @@ function SuportePage() {
     });
   }, [allowedArticles, selectedCategory, searchTerm]);
 
-  const handleOpenTicket = async (e: React.FormEvent) => {
+  const handleOpenTicket = (e: React.FormEvent) => {
     e.preventDefault();
     if (!subject.trim() || !message.trim()) {
       toast.error("Preencha o assunto e a descrição do problema.");
       return;
     }
-
-    setIsSubmitting(true);
-    try {
-      const newTicket: SupportTicket = {
-        _id: crypto.randomUUID(),
-        subject: subject.trim(),
-        category,
-        message: message.trim(),
-        status: "open",
-      };
-      setTickets((prev) => [newTicket, ...prev]);
-      toast.success("Chamado registrado! Nossa equipe responderá em breve.");
-      setSubject("");
-      setMessage("");
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao enviar chamado.");
-    } finally {
-      setIsSubmitting(false);
-    }
+    createTicketMutation.mutate();
   };
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-12">
       {/* Cabeçalho */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-[#0d1e3d] border border-slate-800 rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Headphones className="w-6 h-6 text-emerald-400" />
+          <div className="flex flex-wrap items-center gap-2">
+            <Headphones className="w-6 h-6 text-[#10b981]" />
             <h1 className="text-2xl font-bold text-white">
               Central de Ajuda & Suporte
             </h1>
@@ -128,7 +222,7 @@ function SuportePage() {
                 <ShieldCheck className="w-3.5 h-3.5" /> Modo SuperAdmin (Acesso Total)
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 uppercase">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#10b981]/15 text-[#10b981] border border-[#10b981]/30 uppercase">
                 <Sparkles className="w-3.5 h-3.5" /> Plano {planCode}
               </span>
             )}
@@ -139,15 +233,14 @@ function SuportePage() {
         </div>
 
         {/* Navegação de Abas */}
-        <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800 self-start md:self-auto">
+        <div className="flex bg-[#071329] p-1 rounded-xl border border-slate-800 self-start md:self-auto">
           <button
             type="button"
             onClick={() => setActiveTab("manuais")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
-              activeTab === "manuais"
-                ? "bg-emerald-600 text-white shadow"
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition cursor-pointer ${activeTab === "manuais"
+                ? "bg-[#10b981] text-white shadow"
                 : "text-slate-400 hover:text-white"
-            }`}
+              }`}
           >
             <BookOpen className="w-4 h-4" />
             Manuais & Tutoriais ({allowedArticles.length})
@@ -155,11 +248,10 @@ function SuportePage() {
           <button
             type="button"
             onClick={() => setActiveTab("chamados")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
-              activeTab === "chamados"
-                ? "bg-emerald-600 text-white shadow"
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition cursor-pointer ${activeTab === "chamados"
+                ? "bg-[#10b981] text-white shadow"
                 : "text-slate-400 hover:text-white"
-            }`}
+              }`}
           >
             <MessageSquarePlus className="w-4 h-4" />
             Meus Chamados ({tickets.length})
@@ -177,7 +269,7 @@ function SuportePage() {
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Pesquisar dúvida, funcionalidade ou passo a passo (ex: caixa, PIX, NFC-e, fiado)..."
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-12 pr-4 py-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+              className="w-full bg-[#0d1e3d] border border-slate-800 rounded-xl pl-12 pr-4 py-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#10b981]"
             />
           </div>
 
@@ -188,11 +280,10 @@ function SuportePage() {
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
-                  selectedCategory === cat
-                    ? "bg-emerald-500/20 border-emerald-500 text-emerald-300"
-                    : "bg-slate-900 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${selectedCategory === cat
+                    ? "bg-[#10b981]/20 border-[#10b981] text-[#10b981]"
+                    : "bg-[#0d1e3d] border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
+                  }`}
               >
                 {cat === "TODOS" ? "Todos os Manuais" : cat}
               </button>
@@ -201,7 +292,7 @@ function SuportePage() {
 
           {/* Lista de Artigos */}
           {filteredArticles.length === 0 ? (
-            <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-10 text-center space-y-2">
+            <div className="bg-[#0d1e3d]/60 border border-slate-800 rounded-2xl p-10 text-center space-y-2">
               <AlertCircle className="w-8 h-8 text-slate-500 mx-auto" />
               <p className="text-slate-300 font-medium">
                 Nenhum manual encontrado para esse filtro.
@@ -217,18 +308,18 @@ function SuportePage() {
                 return (
                   <div
                     key={article.id}
-                    className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden transition hover:border-slate-700"
+                    className="bg-[#0d1e3d] border border-slate-800 rounded-xl overflow-hidden transition hover:border-slate-700"
                   >
                     <button
                       type="button"
                       onClick={() =>
                         setOpenArticleId(isOpen ? null : article.id)
                       }
-                      className="w-full p-5 text-left flex items-start justify-between gap-4"
+                      className="w-full p-5 text-left flex items-start justify-between gap-4 cursor-pointer"
                     >
                       <div className="space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-slate-800 text-emerald-400">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-slate-800 text-[#10b981]">
                             {article.category}
                           </span>
                           {article.superadminOnly && (
@@ -244,9 +335,9 @@ function SuportePage() {
                           {article.summary}
                         </p>
                       </div>
-                      <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 shrink-0">
+                      <div className="p-2 rounded-lg bg-[#071329] border border-slate-800 text-slate-400 shrink-0">
                         {isOpen ? (
-                          <ChevronUp className="w-4 h-4 text-emerald-400" />
+                          <ChevronUp className="w-4 h-4 text-[#10b981]" />
                         ) : (
                           <ChevronDown className="w-4 h-4" />
                         )}
@@ -254,7 +345,7 @@ function SuportePage() {
                     </button>
 
                     {isOpen && (
-                      <div className="px-5 pb-5 pt-2 border-t border-slate-800/80 bg-slate-950/40 space-y-3">
+                      <div className="px-5 pb-5 pt-2 border-t border-slate-800/80 bg-[#071329]/60 space-y-3">
                         <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                           Passo a Passo:
                         </p>
@@ -264,7 +355,7 @@ function SuportePage() {
                               key={idx}
                               className="flex items-start gap-3 text-sm text-slate-200"
                             >
-                              <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                              <span className="w-6 h-6 rounded-full bg-[#10b981]/20 text-[#10b981] border border-[#10b981]/30 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
                                 {idx + 1}
                               </span>
                               <span className="leading-relaxed">{step}</span>
@@ -286,11 +377,11 @@ function SuportePage() {
           {/* Formulário de Novo Chamado */}
           <form
             onSubmit={handleOpenTicket}
-            className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 self-start"
+            className="lg:col-span-5 bg-[#0d1e3d] border border-slate-800 rounded-2xl p-6 space-y-4 self-start"
           >
             <div className="space-y-1">
               <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <MessageSquarePlus className="w-5 h-5 text-emerald-400" />
+                <MessageSquarePlus className="w-5 h-5 text-[#10b981]" />
                 Abrir Novo Chamado
               </h2>
               <p className="text-xs text-slate-400">
@@ -305,13 +396,14 @@ function SuportePage() {
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#071329] border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#10b981]"
               >
-                <option value="Dúvida Operacional">Dúvida Operacional</option>
-                <option value="Suporte Técnico / Erro">Suporte Técnico / Erro</option>
-                <option value="Financeiro & Assinatura">Financeiro & Assinatura</option>
-                <option value="Módulo Fiscal (NFC-e)">Módulo Fiscal (NFC-e)</option>
-                <option value="Sugestão de Melhoria">Sugestão de Melhoria</option>
+                <option value="operacional">Dúvida Operacional</option>
+                <option value="segmento">Alteração de Segmento</option>
+                <option value="tecnico">Suporte Técnico / Erro</option>
+                <option value="financeiro">Financeiro & Assinatura</option>
+                <option value="fiscal">Módulo Fiscal (NFC-e)</option>
+                <option value="melhoria">Sugestão de Melhoria</option>
               </select>
             </div>
 
@@ -324,7 +416,7 @@ function SuportePage() {
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="Ex: Dúvida na configuração da impressora 80mm"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#071329] border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-[#10b981]"
               />
             </div>
 
@@ -337,17 +429,17 @@ function SuportePage() {
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="Explique o que aconteceu ou o que você precisa..."
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 resize-none"
+                className="w-full bg-[#071329] border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-[#10b981] resize-none"
               />
             </div>
 
             <button
               type="submit"
-              disabled={isSubmitting}
-              className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold py-2.5 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition"
+              disabled={createTicketMutation.isPending}
+              className="w-full bg-[#10b981] hover:bg-[#0d9488] disabled:opacity-50 text-white font-semibold py-2.5 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer"
             >
               <Send className="w-4 h-4" />
-              {isSubmitting ? "Enviando..." : "Enviar Chamado"}
+              {createTicketMutation.isPending ? "Enviando..." : "Enviar Chamado"}
             </button>
           </form>
 
@@ -358,7 +450,7 @@ function SuportePage() {
             </h2>
 
             {tickets.length === 0 ? (
-              <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-10 text-center space-y-2">
+              <div className="bg-[#0d1e3d]/60 border border-slate-800 rounded-2xl p-10 text-center space-y-2">
                 <CheckCircle2 className="w-8 h-8 text-slate-600 mx-auto" />
                 <p className="text-sm text-slate-300 font-medium">
                   Você ainda não abriu nenhum chamado.
@@ -372,8 +464,8 @@ function SuportePage() {
                 const isResolved = t.status === "resolved" || t.status === "resolvido";
                 return (
                   <div
-                    key={t._id}
-                    className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3"
+                    key={t.id || t._id}
+                    className="bg-[#0d1e3d] border border-slate-800 rounded-xl p-5 space-y-3"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-1">
@@ -386,11 +478,10 @@ function SuportePage() {
                       </div>
 
                       <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 ${
-                          isResolved
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 ${isResolved
                             ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
                             : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-                        }`}
+                          }`}
                       >
                         {isResolved ? (
                           <>
@@ -405,16 +496,16 @@ function SuportePage() {
                     </div>
 
                     <p className="text-sm text-slate-300 whitespace-pre-line">
-                      {t.message}
+                      {t.description || t.message}
                     </p>
 
-                    {t.adminReply && (
+                    {(t.admin_reply || t.adminReply) && (
                       <div className="bg-emerald-950/30 border border-emerald-500/30 rounded-xl p-4 space-y-1">
-                        <p className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
+                        <p className="text-xs font-semibold text-[#10b981] flex items-center gap-1.5">
                           <ShieldCheck className="w-4 h-4" /> Resposta do Suporte NexaPDV:
                         </p>
                         <p className="text-sm text-slate-200 whitespace-pre-line">
-                          {t.adminReply}
+                          {t.admin_reply || t.adminReply}
                         </p>
                       </div>
                     )}
