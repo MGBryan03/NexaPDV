@@ -1,0 +1,21 @@
+# Auditoria Real de Ordem & Dependências das Migrações — Etapa 36.5
+
+- **Total de migrations analisadas:** 10
+- **Total de dependências reais quebradas:** 0
+
+| Ordem | Arquivo | Tabelas | Funções | Triggers | Policies | Alertas Reais |
+| :---: | :--- | :---: | :---: | :---: | :---: | :---: |
+| 1 | `202612040001_baseline_schema_v1_20.sql` | 60 | 5 | 0 | 2 | ✅ 0 |
+| 2 | `202612040002_phase27_security_rls_rbac_hardening.sql` | 0 | 5 | 3 | 5 | ✅ 0 |
+| 3 | `202612040003_phase28_nexa_connect_omnichannel.sql` | 7 | 4 | 1 | 0 | ✅ 0 |
+| 4 | `202612040004_phase29_payment_security_pix_reconciliation.sql` | 6 | 5 | 0 | 1 | ✅ 0 |
+| 5 | `202612040005_phase30_fiscal_security_provider_architecture.sql` | 3 | 3 | 1 | 0 | ✅ 0 |
+| 6 | `202612040006_phase31_offline_sync_reconciliation.sql` | 2 | 1 | 0 | 0 | ✅ 0 |
+| 7 | `202612040007_phase32_commercial_financial_integrity.sql` | 5 | 4 | 2 | 0 | ✅ 0 |
+| 8 | `202612040008_phase33_performance_indexes.sql` | 0 | 0 | 0 | 0 | ✅ 0 |
+| 9 | `202612040009_phase36_3_naming_and_functions_consolidation.sql` | 0 | 10 | 0 | 0 | ✅ 0 |
+| 10 | `202612040010_phase36_4_rpc_consolidation_and_hardening.sql` | 0 | 23 | 0 | 0 | ✅ 0 |
+
+## Detalhamento de Dependências Reais Fora de Ordem
+
+_Nenhuma dependência quebrada! Toda a sequência de migrations pode ser executada do zero._

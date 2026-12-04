@@ -39,3 +39,7 @@ hostinger-upload/
 nul
 *.exe
 *.blockmap
+
+# Supabase local temp files
+supabase/.temp/
+supabase/.branches/

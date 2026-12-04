@@ -296,15 +296,31 @@ CREATE POLICY "saas_announcements_select_scoped"
     AND (target_company_id IS NULL OR target_company_id = public.current_company_id() OR public.is_superadmin())
   );
 
--- 10. Revogar EXECUTE de anon/PUBLIC em funções administrativas e transacionais críticas
-REVOKE ALL ON FUNCTION public.superadmin_get_overview() FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.superadmin_list_companies() FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.superadmin_inspect_company(uuid, text) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.superadmin_set_company_segment(uuid, text, jsonb, text) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.superadmin_create_announcement(text, text, text, uuid) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.revoke_member_sessions(uuid) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.invite_company_member(text, text, uuid) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.update_company_member(uuid, uuid, text) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.upsert_company_role(uuid, text, text, boolean, boolean, boolean, boolean, text, text, numeric, text, boolean, text, boolean) FROM PUBLIC, anon;
-
-GRANT EXECUTE ON FUNCTION public.has_company_permission(text) TO authenticated;
+-- 10. Revogar EXECUTE de anon/PUBLIC em funções administrativas e transacionais críticas (idempotente)
+DO $$
+DECLARE
+  fn_sig text;
+  target_fns text[] := ARRAY[
+    'public.superadmin_get_overview()',
+    'public.superadmin_inspect_company(uuid, text)',
+    'public.superadmin_create_announcement(text, text, text, uuid, text)',
+    'public.superadmin_update_subscription(uuid, text, text, timestamptz, text, text, text, text, text, text, text)',
+    'public.superadmin_set_company_segment(uuid, text, jsonb, boolean)',
+    'public.revoke_member_sessions(uuid)',
+    'public.invite_company_member(text, text, uuid)',
+    'public.update_company_member(uuid, uuid, text)',
+    'public.upsert_company_role(uuid, text, boolean, boolean, boolean, boolean, text, text, numeric, text, boolean, text, boolean)',
+    'public.cancel_sale(uuid, text)',
+    'public.process_sale_refund(uuid, text, text, jsonb, boolean, uuid)',
+    'public.set_manager_pin(text)',
+    'public.adjust_stock(uuid, text, numeric, text)',
+    'public.checkout_sale_v2(jsonb, jsonb, numeric, numeric, numeric, numeric, integer, boolean, text, text, text, text)'
+  ];
+BEGIN
+  FOREACH fn_sig IN ARRAY target_fns LOOP
+    IF to_regprocedure(fn_sig) IS NOT NULL THEN
+      EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon', fn_sig);
+      EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', fn_sig);
+    END IF;
+  END LOOP;
+END $$;

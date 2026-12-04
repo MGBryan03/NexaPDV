@@ -182,15 +182,21 @@ DECLARE
 BEGIN
   -- 1. Valida vínculo do usuário autenticado e permissão fiscal
   SELECT EXISTS (
-    SELECT 1 FROM public.user_profiles up WHERE up.id = auth.uid() AND up.company_id = ... AND up.status = 'ativo'
-    WHERE cu.company_id = p_company_id
-      AND cu.user_id = p_actor_user_id
-      AND cu.active = true
-      AND (cu.role IN ('owner', 'admin', 'manager') OR (cu.permissions->>'fiscal')::boolean IS TRUE)
+    SELECT 1
+    FROM public.user_profiles up
+    LEFT JOIN public.company_roles cr ON cr.id = up.role_id
+    WHERE up.id = auth.uid()
+      AND up.company_id = p_company_id
+      AND up.status = 'ativo'
+      AND (
+        COALESCE(up.is_superadmin, false) = true
+        OR up.role IN ('owner', 'proprietario', 'admin', 'gerente', 'manager')
+        OR COALESCE(cr.can_configure_company, false) = true
+      )
   ) INTO v_has_perm;
 
   IF NOT v_has_perm THEN
-    RAISE EXCEPTION 'Usuário sem permissão fiscal neste estabelecimento.';
+    RAISE EXCEPTION 'Acesso negado: operador sem permissão fiscal nesta empresa.';
   END IF;
 
   -- 2. Idempotência: se a mesma venda/chave já possui documento em andamento ou autorizado, retorna sem duplicar número
