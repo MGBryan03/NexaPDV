@@ -11,11 +11,19 @@ const PLAN_WEIGHT: Record<PlanTier, number> = {
   enterprise: 4,
 };
 
+function normalizePlanTier(raw: unknown): PlanTier {
+  const val = String(raw || "essencial").trim().toLowerCase();
+  if (val.includes("enterprise")) return "enterprise";
+  if (val.includes("business")) return "business";
+  if (val.includes("pro")) return "pro";
+  return val in PLAN_WEIGHT ? (val as PlanTier) : "essencial";
+}
+
 export function usePermissions() {
   const { data: permissions, isLoading: loadingPerms, refetch } = useQuery({
     queryKey: ["my-permissions"],
     queryFn: fetchMyPermissions,
-    staleTime: 1000 * 60 * 2,
+    staleTime: 1000 * 30,
   });
 
   const { data: planContext, isLoading: loadingPlan } = useQuery({
@@ -50,15 +58,23 @@ export function usePermissions() {
         };
       }
 
-      const { data: comp } = await supabase
-        .from("companies")
-        .select("plan_code, fiscal_enabled, enabled_modules")
-        .eq("id", profile.company_id)
-        .maybeSingle();
+      const [{ data: comp }, { data: sub }] = await Promise.all([
+        supabase
+          .from("companies")
+          .select("plan_code, fiscal_enabled, enabled_modules")
+          .eq("id", profile.company_id)
+          .maybeSingle(),
+        supabase
+          .from("company_subscriptions" as any)
+          .select("plan_code, status")
+          .eq("company_id", profile.company_id)
+          .order("updated_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
 
-      const rawPlan = String((comp as any)?.plan_code || "essencial").toLowerCase();
-      const planCode: PlanTier =
-        rawPlan in PLAN_WEIGHT ? (rawPlan as PlanTier) : "essencial";
+      const rawPlan = (sub as any)?.plan_code || (comp as any)?.plan_code || "essencial";
+      const planCode = normalizePlanTier(rawPlan);
 
       const enabledModules = Array.isArray((comp as any)?.enabled_modules)
         ? ((comp as any).enabled_modules as string[])
@@ -75,7 +91,8 @@ export function usePermissions() {
         enabledModules,
       };
     },
-    staleTime: 1000 * 60 * 2,
+    staleTime: 1000 * 15,
+    refetchOnWindowFocus: true,
   });
 
   const isSuperadmin = Boolean(planContext?.isSuperadmin);
