@@ -17,3 +17,17 @@ contextBridge.exposeInMainWorld("nexaDesktop", {
     return () => ipcRenderer.removeListener("desktop:updateStatus", listener);
   },
 });
+
+contextBridge.exposeInMainWorld("nexaOffline", {
+  isElectron: true,
+  getStatus: () => ipcRenderer.invoke("offline:getStatus"),
+  setMeta: (key, value) => ipcRenderer.invoke("offline:setMeta", { key, value }),
+  getMeta: (key) => ipcRenderer.invoke("offline:getMeta", key),
+  cacheCatalog: (companyId, products, customers) =>
+    ipcRenderer.invoke("offline:cacheCatalog", { companyId, products, customers }),
+  getCachedCatalog: (companyId) => ipcRenderer.invoke("offline:getCachedCatalog", companyId),
+  enqueueOperation: (operation) => ipcRenderer.invoke("offline:enqueueOperation", operation),
+  listQueue: (companyId) => ipcRenderer.invoke("offline:listQueue", companyId),
+  updateQueueStatus: (clientOperationId, status, lastError) =>
+    ipcRenderer.invoke("offline:updateQueueStatus", { clientOperationId, status, lastError }),
+});

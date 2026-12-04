@@ -13,7 +13,6 @@ const configFile = path.join(userDataDir, "station-config.json");
 
 fs.mkdirSync(logsDir, { recursive: true });
 
-// Carrega seus módulos locais existentes em electron/
 let offlineDb = null;
 let desktopRuntime = null;
 try {
@@ -52,89 +51,97 @@ function saveConfig(next) {
 }
 
 let mainWindow = null;
+let activeAppBaseUrl = null;
 
 async function startLocalServerIfNeeded() {
   const http = require("http");
   const serverEntry = path.join(__dirname, "..", ".output", "server", "index.mjs");
   const publicDir = path.join(__dirname, "..", ".output", "public");
+  const distIndex = path.join(__dirname, "..", "dist", "index.html");
 
-  if (!fs.existsSync(serverEntry)) {
-    writeLog("ERROR", `Bundle server não encontrado em ${serverEntry}`);
-    return null;
-  }
+  // 1. Tenta subir o servidor local compilado (.output/server + .output/public) — funciona 100% offline
+  if (fs.existsSync(serverEntry)) {
+    const mimeTypes = {
+      ".html": "text/html; charset=utf-8",
+      ".js": "application/javascript; charset=utf-8",
+      ".css": "text/css; charset=utf-8",
+      ".json": "application/json",
+      ".png": "image/png",
+      ".jpg": "image/jpeg",
+      ".svg": "image/svg+xml",
+      ".ico": "image/x-icon",
+      ".woff": "font/woff",
+      ".woff2": "font/woff2",
+      ".ttf": "font/ttf",
+    };
 
-  const mimeTypes = {
-    ".html": "text/html; charset=utf-8",
-    ".js": "application/javascript; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".json": "application/json",
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".svg": "image/svg+xml",
-    ".ico": "image/x-icon",
-    ".woff2": "font/woff2",
-  };
+    try {
+      const mod = await import(pathToFileURL(serverEntry).href);
+      const nitroApp = mod.default || mod;
 
-  let nitroApp = null;
-  try {
-    const mod = await import(pathToFileURL(serverEntry).href);
-    nitroApp = mod.default || mod;
-  } catch (err) {
-    writeLog("ERROR", `Erro ao importar TanStack Start server: ${err.message}`);
-    return null;
-  }
+      return await new Promise((resolve) => {
+        const server = http.createServer(async (req, res) => {
+          try {
+            const rawUrl = req.url || "/";
+            const cleanPath = rawUrl.split("?")[0];
 
-  return new Promise((resolve) => {
-    const server = http.createServer(async (req, res) => {
-      try {
-        const rawUrl = req.url || "/";
-        const cleanPath = rawUrl.split("?")[0];
+            if (cleanPath !== "/") {
+              const staticFile = path.join(publicDir, cleanPath);
+              if (fs.existsSync(staticFile) && fs.statSync(staticFile).isFile()) {
+                const ext = path.extname(staticFile).toLowerCase();
+                res.writeHead(200, { "Content-Type": mimeTypes[ext] || "application/octet-stream" });
+                fs.createReadStream(staticFile).pipe(res);
+                return;
+              }
+            }
 
-        // 1. Serve assets estáticos compilados em .output/public (JS, CSS, fontes, imagens)
-        if (cleanPath !== "/") {
-          const staticFile = path.join(publicDir, cleanPath);
-          if (fs.existsSync(staticFile) && fs.statSync(staticFile).isFile()) {
-            const ext = path.extname(staticFile).toLowerCase();
-            res.writeHead(200, { "Content-Type": mimeTypes[ext] || "application/octet-stream" });
-            fs.createReadStream(staticFile).pipe(res);
-            return;
+            const fullUrl = `http://127.0.0.1${rawUrl}`;
+            const webReq = new Request(fullUrl, {
+              method: req.method,
+              headers: req.headers,
+            });
+
+            const webRes = await nitroApp.fetch(webReq);
+            res.statusCode = webRes.status;
+            webRes.headers.forEach((value, key) => {
+              if (key.toLowerCase() !== "content-encoding") {
+                res.setHeader(key, value);
+              }
+            });
+
+            const buf = Buffer.from(await webRes.arrayBuffer());
+            res.end(buf);
+          } catch (err) {
+            writeLog("ERROR", `Erro na requisição local ${req.url}: ${err.message}`);
+            res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
+            res.end("Erro interno no runtime local NexaPDV.");
           }
-        }
-
-        // 2. Renderiza as rotas do TanStack Start via Web Request/Response
-        const fullUrl = `http://127.0.0.1${rawUrl}`;
-        const webReq = new Request(fullUrl, {
-          method: req.method,
-          headers: req.headers,
         });
 
-        const webRes = await nitroApp.fetch(webReq);
-        res.statusCode = webRes.status;
-        webRes.headers.forEach((value, key) => {
-          if (key.toLowerCase() !== "content-encoding") {
-            res.setHeader(key, value);
-          }
+        server.listen(0, "127.0.0.1", () => {
+          const addr = server.address();
+          const port = typeof addr === "object" && addr ? addr.port : 43175;
+          const localUrl = `http://127.0.0.1:${port}`;
+          writeLog("INFO", `NexaPDV Offline Runtime ativo em ${localUrl}`);
+          resolve(localUrl);
         });
+      });
+    } catch (err) {
+      writeLog("ERROR", `Falha ao iniciar servidor local empacotado: ${err.message}`);
+    }
+  }
 
-        const buf = Buffer.from(await webRes.arrayBuffer());
-        res.end(buf);
-      } catch (err) {
-        writeLog("ERROR", `Erro na requisição local ${req.url}: ${err.message}`);
-        res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
-        res.end("Erro interno no servidor local NexaPDV.");
-      }
-    });
+  // 2. Fallback para build estático local (dist/index.html)
+  if (fs.existsSync(distIndex)) {
+    const fileUrl = pathToFileURL(distIndex).href;
+    writeLog("INFO", `NexaPDV carregado via bundle estático local: ${fileUrl}`);
+    return fileUrl;
+  }
 
-    server.listen(0, "127.0.0.1", () => {
-      const addr = server.address();
-      const port = typeof addr === "object" && addr ? addr.port : 43175;
-      writeLog("INFO", `NexaPDV Desktop Server ativo em http://127.0.0.1:${port}`);
-      resolve(`http://127.0.0.1:${port}`);
-    });
-  });
+  return null;
 }
 
-const HOSTED_APP_URL = "https://nexapdv.tech"; // <-- Troque aqui se o seu domínio na Hostinger for outro
+const HOSTED_APP_URL = "https://nexapdv.tech";
 
 async function createWindow() {
   mainWindow = new BrowserWindow({
@@ -149,12 +156,19 @@ async function createWindow() {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: false,
     },
   });
 
-  // Garante que apenas o domínio oficial e o Supabase abram dentro da janela
+  // Prioriza o runtime local empacotado (inicia sem internet); em dev usa Vite local se disponível
+  const localAppUrl = await startLocalServerIfNeeded();
+  activeAppBaseUrl = localAppUrl || (isDev ? "http://localhost:8181" : HOSTED_APP_URL);
+
   mainWindow.webContents.on("will-navigate", (event, targetUrl) => {
     const allowed =
+      targetUrl.startsWith("http://127.0.0.1") ||
+      targetUrl.startsWith("http://localhost") ||
+      targetUrl.startsWith("file://") ||
       targetUrl.startsWith(HOSTED_APP_URL) ||
       targetUrl.includes("supabase.co") ||
       targetUrl.startsWith("data:");
@@ -164,24 +178,22 @@ async function createWindow() {
     }
   });
 
-  // Recupera automaticamente se o processo travar
   mainWindow.webContents.on("render-process-gone", () => {
     writeLog("WARN", "Render process reiniciado automaticamente após falha.");
-    setTimeout(() => mainWindow?.loadURL(HOSTED_APP_URL), 1000);
+    setTimeout(() => mainWindow?.loadURL(activeAppBaseUrl), 1000);
   });
 
-  // Caso abra o PC sem internet, exibe tela amigável com botão de reconectar
   mainWindow.webContents.on("did-fail-load", (_event, errorCode, errorDescription) => {
-    if (errorCode === -3) return; // Ignora cancelamento normal
-    writeLog("ERROR", `Falha ao carregar ${HOSTED_APP_URL}: ${errorDescription}`);
+    if (errorCode === -3) return;
+    writeLog("ERROR", `Falha ao carregar ${activeAppBaseUrl}: ${errorDescription}`);
     const offlineFallbackHtml = `
-      <!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>NexaPDV — Sem Conexão</title></head>
-      <body style="background:#071329;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
-        <div style="text-align:center;max-width:420px;padding:32px;background:#0d1e3d;border-radius:16px;border:1px solid #1e293b;">
-          <h2 style="margin-top:0;color:#10b981;">NexaPDV Desktop</h2>
-          <p style="color:#cbd5e1;font-size:14px;">Não foi possível conectar ao servidor (${HOSTED_APP_URL}). Verifique o cabo de rede ou Wi-Fi do caixa.</p>
-          <button onclick="location.href='${HOSTED_APP_URL}'" style="margin-top:16px;background:#10b981;color:#042f2e;border:none;padding:12px 24px;border-radius:10px;font-weight:bold;cursor:pointer;">
-            Tentar Conectar Novamente
+      <!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>NexaPDV — Inicialização Local</title></head>
+      <body style="background:#071329;color:#fff;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+        <div style="text-align:center;max-width:440px;padding:32px;background:#0d1e3d;border-radius:16px;border:1px solid #1e293b;">
+          <h2 style="margin-top:0;color:#10b981;">NexaPDV Desktop (Modo Offline)</h2>
+          <p style="color:#cbd5e1;font-size:14px;">O runtime local não pôde ser iniciado automaticamente. Execute o build local do pacote desktop ou verifique a conexão de rede.</p>
+          <button onclick="location.href='${activeAppBaseUrl}'" style="margin-top:16px;background:#10b981;color:#042f2e;border:none;padding:12px 24px;border-radius:10px;font-weight:bold;cursor:pointer;">
+            Tentar Novamente
           </button>
         </div>
       </body></html>
@@ -189,7 +201,7 @@ async function createWindow() {
     mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(offlineFallbackHtml)}`);
   });
 
-  await mainWindow.loadURL(HOSTED_APP_URL);
+  await mainWindow.loadURL(activeAppBaseUrl);
 }
 
 ipcMain.handle("desktop:getStationInfo", () => {
@@ -204,10 +216,118 @@ ipcMain.handle("desktop:getStationInfo", () => {
     hostname: os.hostname(),
     terminalId: cfg.terminalId,
     dbEngine: offlineDb ? "sqlite-local" : "local-storage",
+    offlineBootReady: Boolean(activeAppBaseUrl && !activeAppBaseUrl.startsWith("https://")),
     openAtLogin: Boolean(loginSettings.openAtLogin),
     printerPrefs: cfg.printerPrefs,
     userDataPath: userDataDir,
   };
+});
+
+// Canais IPC do motor offline local (SQLite / fallback seguro)
+ipcMain.handle("offline:getStatus", async () => {
+  const cfg = readConfig();
+  if (offlineDb?.getStatus) {
+    return await offlineDb.getStatus(cfg.terminalId);
+  }
+  return { engine: "sqlite-local", terminalId: cfg.terminalId, schemaVersion: 2 };
+});
+
+ipcMain.handle("offline:setMeta", async (_e, { key, value }) => {
+  if (offlineDb?.setMeta) {
+    return await offlineDb.setMeta(key, value);
+  }
+  const metaFile = path.join(userDataDir, "offline-meta.json");
+  const current = fs.existsSync(metaFile) ? JSON.parse(fs.readFileSync(metaFile, "utf8")) : {};
+  current[key] = value;
+  fs.writeFileSync(metaFile, JSON.stringify(current, null, 2), "utf8");
+});
+
+ipcMain.handle("offline:getMeta", async (_e, key) => {
+  if (offlineDb?.getMeta) {
+    return await offlineDb.getMeta(key);
+  }
+  const metaFile = path.join(userDataDir, "offline-meta.json");
+  if (!fs.existsSync(metaFile)) return null;
+  const current = JSON.parse(fs.readFileSync(metaFile, "utf8"));
+  return current[key] ?? null;
+});
+
+ipcMain.handle("offline:cacheCatalog", async (_e, { companyId, products, customers }) => {
+  if (offlineDb?.cacheCatalog) {
+    return await offlineDb.cacheCatalog(companyId, products, customers);
+  }
+  const catFile = path.join(userDataDir, `catalog_${companyId}.json`);
+  fs.writeFileSync(
+    catFile,
+    JSON.stringify({ products, customers, lastSyncAt: new Date().toISOString() }),
+    "utf8"
+  );
+  return { ok: true };
+});
+
+ipcMain.handle("offline:getCachedCatalog", async (_e, companyId) => {
+  if (offlineDb?.getCachedCatalog) {
+    return await offlineDb.getCachedCatalog(companyId);
+  }
+  const catFile = path.join(userDataDir, `catalog_${companyId}.json`);
+  if (!fs.existsSync(catFile)) return { products: [], customers: [], lastSyncAt: null };
+  return JSON.parse(fs.readFileSync(catFile, "utf8"));
+});
+
+ipcMain.handle("offline:enqueueOperation", async (_e, operation) => {
+  const cfg = readConfig();
+  if (offlineDb?.enqueueOperation) {
+    const res = await offlineDb.enqueueOperation({ ...operation, terminal_id: cfg.terminalId });
+    return { ok: true, terminalId: res?.terminalId || cfg.terminalId };
+  }
+  const queueFile = path.join(userDataDir, `queue_${operation.company_id}.json`);
+  const list = fs.existsSync(queueFile) ? JSON.parse(fs.readFileSync(queueFile, "utf8")) : [];
+  if (!list.some((item) => item.client_operation_id === operation.client_operation_id)) {
+    list.push({
+      ...operation,
+      terminal_id: cfg.terminalId,
+      status: "pending",
+      attempts: 0,
+      last_error: null,
+      created_at: new Date().toISOString(),
+      synced_at: null,
+    });
+    fs.writeFileSync(queueFile, JSON.stringify(list, null, 2), "utf8");
+  }
+  return { ok: true, terminalId: cfg.terminalId };
+});
+
+ipcMain.handle("offline:listQueue", async (_e, companyId) => {
+  if (offlineDb?.listQueue) {
+    return await offlineDb.listQueue(companyId);
+  }
+  const queueFile = path.join(userDataDir, `queue_${companyId}.json`);
+  if (!fs.existsSync(queueFile)) return [];
+  return JSON.parse(fs.readFileSync(queueFile, "utf8"));
+});
+
+ipcMain.handle("offline:updateQueueStatus", async (_e, { clientOperationId, status, lastError }) => {
+  if (offlineDb?.updateQueueStatus) {
+    return await offlineDb.updateQueueStatus(clientOperationId, status, lastError);
+  }
+  const files = fs.readdirSync(userDataDir).filter((f) => f.startsWith("queue_") && f.endsWith(".json"));
+  for (const f of files) {
+    const full = path.join(userDataDir, f);
+    const list = JSON.parse(fs.readFileSync(full, "utf8"));
+    let changed = false;
+    const next = list.map((item) => {
+      if (item.client_operation_id !== clientOperationId) return item;
+      changed = true;
+      return {
+        ...item,
+        status,
+        attempts: (item.attempts || 0) + 1,
+        last_error: lastError ?? null,
+        synced_at: status === "synced" || status === "duplicate_ignored" ? new Date().toISOString() : item.synced_at,
+      };
+    });
+    if (changed) fs.writeFileSync(full, JSON.stringify(next, null, 2), "utf8");
+  }
 });
 
 ipcMain.handle("desktop:setOpenAtLogin", (_e, enabled) => {
