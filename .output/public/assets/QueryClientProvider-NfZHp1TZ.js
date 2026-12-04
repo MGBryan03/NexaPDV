@@ -1,0 +1,1 @@
+import{i as e,n as t,t as n}from"./jsx-runtime-Dk72oS4N.js";var r=e(t(),1);n();var i=r.createContext(void 0),a=e=>{let t=r.useContext(i);if(e)return e;if(!t)throw Error(`No QueryClient set, use QueryClientProvider to set one`);return t};export{a as t};

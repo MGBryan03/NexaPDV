@@ -1,5 +1,11 @@
-# Histórico de Atualizações (Changelog)
+## — Infraestrutura, Governança, Segurança & Operação em Produção
+- **Separação de Ambientes:** Criação de `src/lib/env.ts` com isolamento explícito entre `development`, `staging` e `production`, aviso visual em ambientes não-produtivos e templates `.env.example`, `.env.staging.example` e `.env.production.example`.
+- **Fonte Oficial de Banco de Dados:** Consolidação do esquema completo (47 tabelas e 39 RPCs) em `supabase/migrations/202612040001_baseline_schema_v1_20.sql` e sincronização integral de `src/integrations/supabase/types.ts`.
+- **Blindagem de Segurança (RLS):** Ativação de Row Level Security em 100% das tabelas do schema `public`, restrição da política `features_admin_manage` em `saas_feature_requests` ao escopo da empresa/superadmin e proteção da tabela `rate_limits`.
+- **Documentação Operacional:** Inclusão dos manuais técnicos `docs/INFRASTRUCTURE.md`, `docs/DATABASE.md`, `docs/BACKUP-RESTORE.md` e `docs/DEPLOYMENT.md`.
 
+# Histórico de Atualizações (Changelog)
+ 
 ## — Site Comercial, Onboarding & Suporte
 - Landing page comercial pública (`/site`) com demonstração interativa de PDV, 4 planos oficiais e tabela comparativa.
 - Assistente de implantação (`/onboarding`) com configuração inicial da loja e importação de produtos via CSV.

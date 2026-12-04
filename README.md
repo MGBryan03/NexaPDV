@@ -308,6 +308,17 @@ Os ambientes devem possuir configurações independentes e credenciais devidamen
 
 ---
 
+## Documentação técnica
+
+- [Arquitetura de Infraestrutura e Ambientes](docs/INFRASTRUCTURE.md)
+- [Governança de Banco de Dados e Migrações](docs/DATABASE.md)
+- [Política de Backup e Restauração](docs/BACKUP-RESTORE.md)
+- [Checklist de Deploy, Smoke Tests e Rollback](docs/DEPLOYMENT.md)
+- [Histórico de Atualizações](CHANGELOG.md)
+- [Política de Segurança](SECURITY.md)
+
+---
+
 ## Versionamento
 
 O projeto adota versionamento semântico como referência para organização das versões:

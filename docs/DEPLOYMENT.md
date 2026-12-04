@@ -1,11 +1,35 @@
-# Guia de Deploy — NexaPDV
+# Procedimento Oficial de Build, Release e Rollback — NexaPDV v1.20.0
 
-## 1. Banco de Dados (Supabase Produção)
-1. Crie um projeto dedicado de produção no Supabase.
-2. Execute todas as migrations SQL em ordem cronológica, finalizando com os scripts de blindagem RLS e Triggers.
-3. Configure **Site URL** e **Redirect URLs** em *Authentication → URL Configuration*.
+## 1. Checklist Pré-Release
+- [ ] Todos os testes unitários e de integração aprovados (`npm run test`).
+- [ ] Lint e verificação estática sem erros (`npm run lint`).
+- [ ] Build de produção validado (`npm run build`).
+- [ ] Migrações SQL testadas em **Homologação** (`supabase/migrations/`).
+- [ ] Backup lógico pré-deploy realizado em **Produção**.
+- [ ] `CHANGELOG.md` e `VITE_APP_VERSION` atualizados.
 
-## 2. Aplicação Web (Vercel / Netlify / VPS)
-1. Configure as variáveis `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`.
-2. Build command: `npm run build`.
-3. Output directory: `.output/public` ou `dist` (conforme configuração do Vite/TanStack Start).
+## 2. Sequência de Implantação (Web + Banco + Edge Functions)
+1. **Aplicar migrações de banco:**
+   ```bash
+   npx supabase db push
+   ```
+2. **Publicar Edge Functions:**
+   ```bash
+   npx supabase functions deploy api-v1 dispatch-webhooks fiscal-emit pix-gateway subscription-webhook
+   ```
+3. **Publicar Frontend Web (Produção):**
+   Gerar build com variáveis exclusivas de produção (`VITE_APP_ENV=production`) e publicar no provedor de hospedagem.
+4. **Gerar Instalador Desktop (se aplicável):**
+   ```bash
+   npm run desktop:dist
+   ```
+
+## 3. Smoke Tests Pós-Deploy (Obrigatório)
+1. Verificar carregamento da landing page pública (`/site`) e tela de login.
+2. Autenticar com usuário de teste e confirmar ausência de banner de homologação em produção.
+3. Validar abertura de caixa, registro de venda no PDV e emissão de comprovante.
+4. Verificar painel Super Admin e ausência de erros críticos em `saas_system_logs`.
+
+## 4. Plano de Rollback
+- **Frontend Web:** Reverter imediatamente para o deployment anterior estável no provedor de hospedagem.
+- **Banco de Dados:** Caso uma migração cause regressão, restaurar o dump pré-release ou aplicar migração corretiva reversa validada em homologação.

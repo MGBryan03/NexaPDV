@@ -1,26 +1,14 @@
-import { createClient } from '@supabase/supabase-js';
-import type { Database } from './types';
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "./types";
+import { env } from "@/lib/env";
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
-
-if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-  const message = "Variáveis de ambiente do Supabase não encontradas no arquivo .env.";
-  console.error(`[Supabase] ${message}`);
-  throw new Error(message);
-}
-
-export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
+export const supabase = createClient<Database>(env.supabaseUrl, env.supabaseAnonKey, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
   },
 });
 
-/**
- * Função utilitária para capturar a empresa do usuário logado na sessão atual.
- * Ela será usada por todas as telas para filtrar os produtos e vendas dinamicamente.
- */
 export async function getCurrentCompanyId(): Promise<string | null> {
   try {
     const {

@@ -1,0 +1,1 @@
+function e(){return typeof window<`u`&&!!window.nexaDesktop?.isDesktop}export{e as t};

@@ -1,14 +1,19 @@
-# Banco de Dados & Multi-Tenancy — NexaPDV
+# Banco de Dados, Migrações e Governança — NexaPDV v1.20.0
 
-## Modelo de Isolamento
-Todas as entidades operacionais (`companies`, `products`, `sales`, `sale_items`, `customers`, `cash_registers`, `financial_entries`, etc.) são vinculadas a uma empresa via `company_id`.
+## 1. Fonte Oficial de Verdade do Esquema
+- **Migração oficial consolidada:** `supabase/migrations/202612040001_baseline_schema_v1_20.sql`
+- **Histórico legado preservado:** `drizzle/migrations/0000_migration.sql` (mantido apenas para rastreabilidade histórica; novas alterações devem ser criadas exclusivamente em `supabase/migrations/YYYYMMDDHHMM_descricao.sql`).
+- **Tipagem sincronizada:** `src/integrations/supabase/types.ts` (47 tabelas, 39 funções RPC e enum `payment_method`).
 
-## Tabelas Administrativas SaaS (`saas_*`)
-- `saas_plans`: Catálogo comercial (Essencial, Pro, Business, Enterprise).
-- `saas_subscriptions`: Status da licença, ciclo (mensal/anual), vencimento e cupom aplicado.
-- `saas_invoices`: Faturas geradas e histórico de pagamentos.
-- `saas_billing_settings`: Configuração da chave PIX recebedora do SuperAdmin.
-- `saas_support_tickets`: Chamados técnicos por empresa.
-- `saas_feature_requests`: Mural de sugestões com votação.
-- `saas_changelog`: Histórico de versões publicado aos clientes.
-- `superadmin_audit_logs`: Trilha imutável de ações administrativas.
+## 2. Regras de Alteração de Esquema
+1. **Proibição de alteração manual em produção:** Nenhuma tabela, coluna, função RPC ou política RLS deve ser alterada manualmente no painel de produção sem antes existir como arquivo versionado em `supabase/migrations/`.
+2. **Idempotência obrigatória:** Toda migração deve usar `IF NOT EXISTS`, `OR REPLACE` ou blocos `DO $$` seguros.
+3. **Flushing obrigatório:** Toda nova tabela criada no schema `public` deve receber imediatamente `ALTER TABLE public.<tabela> ENABLE ROW LEVEL SECURITY;` e políticas restritas por `company_id = public.current_company_id()` ou `public.is_superadmin()`.
+4. **Fluxo de promoção:** `Desenvolvimento -> Homologação -> Validação funcional -> Produção`.
+
+## 3. Edge Functions Ativas
+- `api-v1`: API REST versionada autenticada por `api_keys` e escopos.
+- `dispatch-webhooks`: Disparo assíncrono de eventos para `webhook_endpoints` com registro em `webhook_deliveries`.
+- `fiscal-emit`: Emissão e cancelamento de NFC-e (Modelo 65) e NF-e (Modelo 55).
+- `pix-gateway`: Geração de cobranças PIX e recepção de confirmação.
+- `subscription-webhook`: Recepção de eventos de pagamento de assinaturas SaaS.

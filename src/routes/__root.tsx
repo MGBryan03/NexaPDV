@@ -4,13 +4,17 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, type ReactNode, useState } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { appEnv } from "@/lib/env";
+
+import type { User } from "@supabase/supabase-js";
 
 import appCss from "../styles.css?url";
 
@@ -36,8 +40,7 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
-  useEffect(() => {
-  }, [error]);
+  useEffect(() => {}, [error]);
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
@@ -70,11 +73,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+      { rel: "preconnect", href: "https://googleapis.com" },
+      { rel: "preconnect", href: "https://gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@500;700&display=swap",
+        href: "https://googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@500;700&display=swap",
       },
     ],
   }),
@@ -100,19 +103,72 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
-  const router = useRouter();
+  const [, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const isPublicRoute =
+    pathname === "/" ||
+    pathname.startsWith("/site") ||
+    pathname.startsWith("/auth") ||
+    pathname.startsWith("/download");
+
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
-      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
-      router.invalidate();
-      if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
+    let cancelled = false;
+    const initAuth = async () => {
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!cancelled) {
+          setUser(session?.user ?? null);
+        }
+      } catch (err) {
+        console.warn("[NexaPDV] Erro ao verificar sessão:", err);
+      } finally {
+        if (!cancelled) {
+          setAuthReady(true);
+        }
+      }
+    };
+    initAuth();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!cancelled) {
+        setUser(session?.user ?? null);
+        setAuthReady(true);
+      }
     });
-    return () => data.subscription.unsubscribe();
-  }, [router, queryClient]);
+
+    return () => {
+      cancelled = true;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  if (!authReady && !isPublicRoute) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background text-foreground">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+          <p className="text-sm text-muted-foreground">Carregando NexaPDV...</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <QueryClientProvider client={queryClient}>
-      <Outlet />
-      <Toaster richColors position="top-right" />
+      <div className="min-h-screen bg-background text-foreground">
+        {!appEnv.isProduction && (
+          <div className="bg-amber-500/95 text-slate-950 text-xs font-semibold text-center py-1 px-3">
+            AMBIENTE DE {appEnv.label.toUpperCase()} — Dados isolados de produção (v{appEnv.version})
+          </div>
+        )}
+        <Outlet />
+        <Toaster position="top-right" richColors closeButton />
+      </div>
     </QueryClientProvider>
   );
 }
