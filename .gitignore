@@ -29,3 +29,13 @@ backups/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Instaladores desktop compilados (subir apenas na Hostinger)
+release/
+release-hostinger/
+release-desktop/
+hostinger-upload/
+.output/
+nul
+*.exe
+*.blockmap

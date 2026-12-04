@@ -10,6 +10,11 @@ import {
   DownloadCloud,
   CheckCircle2,
   RefreshCw,
+  Barcode,
+  DollarSign,
+  Download,
+  ShieldCheck,
+  ExternalLink,
 } from "lucide-react";
 import {
   isDesktopApp,
@@ -29,6 +34,9 @@ export function DesktopStationPanel() {
   const [showLogs, setShowLogs] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<DesktopUpdateStatus | null>(null);
   const [testingPrint, setTestingPrint] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [terminalNameInput, setTerminalNameInput] = useState("");
+  const [barcodeTestValue, setBarcodeTestValue] = useState("");
 
   const { data: station } = useQuery({
     queryKey: ["desktop-station-info"],
@@ -43,8 +51,19 @@ export function DesktopStationPanel() {
   });
 
   useEffect(() => {
+    if (station?.terminalLabel && !terminalNameInput) {
+      setTerminalNameInput(station.terminalLabel);
+    }
+  }, [station?.terminalLabel, terminalNameInput]);
+
+  useEffect(() => {
     if (!desktop || !window.nexaDesktop) return;
-    return window.nexaDesktop.onUpdateStatus((data) => setUpdateInfo(data));
+    return window.nexaDesktop.onUpdateStatus((data) => {
+      setUpdateInfo(data);
+      if (data.status === "recovered_crash" && data.message) {
+        toast.warning(data.message);
+      }
+    });
   }, [desktop]);
 
   if (!desktop || !station) {
@@ -55,13 +74,22 @@ export function DesktopStationPanel() {
           Estação Desktop Windows (NexaPDV.exe)
         </div>
         <p className="text-xs text-muted-foreground">
-          Você está acessando pelo navegador web. No aplicativo desktop instalado no caixa Windows, este painel libera seleção direta de impressoras térmicas, impressão silenciosa sem diálogo, inicialização automática com o Windows e diagnóstico offline.
+          Você está acessando pelo navegador web. No aplicativo desktop instalado no caixa Windows, este painel libera seleção direta de impressoras térmicas (58mm/80mm), abertura de gaveta RJ11, inicialização automática com o Windows, canais de atualização (Estável/Beta) e diagnóstico offline sanitizado.
         </p>
       </div>
     );
   }
 
   const activeStation = station;
+
+  async function handleSaveTerminalSetup() {
+    await window.nexaDesktop!.saveTerminalConfig({
+      terminalLabel: terminalNameInput || "Caixa Principal",
+      setupCompleted: true,
+    });
+    toast.success("Identificação e configuração inicial do terminal salvas!");
+    qc.invalidateQueries({ queryKey: ["desktop-station-info"] });
+  }
 
   async function handleToggleStartup(next: boolean) {
     const res = await window.nexaDesktop!.setOpenAtLogin(next);
@@ -75,6 +103,11 @@ export function DesktopStationPanel() {
 
   async function handleSavePrinter(patch: Partial<typeof activeStation.printerPrefs>) {
     await window.nexaDesktop!.savePrinterPrefs(patch);
+    if (patch.paperWidth) {
+      try {
+        localStorage.setItem("nexapdv:paper-width", patch.paperWidth);
+      } catch {}
+    }
     toast.success("Preferências de impressão salvas nesta estação!");
     qc.invalidateQueries({ queryKey: ["desktop-station-info"] });
   }
@@ -82,25 +115,66 @@ export function DesktopStationPanel() {
   async function handleTestPrint() {
     setTestingPrint(true);
     try {
+      const is58 = activeStation.printerPrefs.paperWidth === "58mm";
       const html = `
-        <html><body style="font-family:monospace;font-size:12px;width:270px;margin:0;padding:8px;">
+        <html><body style="font-family:'Courier New',monospace;font-size:${is58 ? "10px" : "11.5px"};width:${is58 ? "210px" : "290px"};margin:0;padding:6px;">
           <div style="text-align:center;font-weight:bold;">NEXAPDV — TESTE DE ESTAÇÃO</div>
-          <div style="text-align:center;">Terminal: ${activeStation.terminalId}</div>
-          <hr/>
+          <div style="text-align:center;">${activeStation.terminalLabel || "Caixa"} (${activeStation.terminalId})</div>
+          <hr style="border-top:1px dashed #000;"/>
           <div>Impressora Cupom: ${activeStation.printerPrefs.receiptPrinter || "Padrão do Windows"}</div>
           <div>Impressora Cozinha: ${activeStation.printerPrefs.kitchenPrinter || "Mesma do Cupom"}</div>
-          <div>Largura Papel: ${activeStation.printerPrefs.paperWidth}</div>
+          <div>Bobina Térmica: ${activeStation.printerPrefs.paperWidth}</div>
+          <div>Canal Release: ${(activeStation.releaseChannel || "stable").toUpperCase()}</div>
           <div>Data/Hora: ${new Date().toLocaleString("pt-BR")}</div>
-          <hr/>
-          <div style="text-align:center;">Impressão silenciosa OK!</div>
+          <hr style="border-top:1px dashed #000;"/>
+          <div style="text-align:center;font-weight:bold;">Impressão silenciosa OK!</div>
         </body></html>
       `;
-      await window.nexaDesktop!.printSilent({ html, target: "receipt" });
-      toast.success("Cupom de teste enviado para a impressora!");
+      const res = await window.nexaDesktop!.printSilent({ html, target: "receipt" });
+      if (res?.ok) {
+        toast.success("Cupom de teste enviado para a impressora!");
+      } else {
+        toast.error(res?.error || "A impressora não respondeu ao teste.");
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Falha ao imprimir teste.");
     } finally {
       setTestingPrint(false);
+    }
+  }
+
+  async function handleTestCashDrawer() {
+    const res = await window.nexaDesktop!.openCashDrawer();
+    if (res?.ok) {
+      toast.success(`Pulso de abertura de gaveta enviado para ${res.printer}!`);
+    } else {
+      toast.error(res?.error || "Não foi possível acionar a gaveta.");
+    }
+  }
+
+  async function handleChangeChannel(channel: "stable" | "beta") {
+    await window.nexaDesktop!.setReleaseChannel(channel);
+    toast.success(
+      channel === "beta"
+        ? "Terminal inscrito no canal BETA (piloto)."
+        : "Terminal configurado no canal ESTÁVEL (produção)."
+    );
+    qc.invalidateQueries({ queryKey: ["desktop-station-info"] });
+  }
+
+  async function handleCheckUpdate() {
+    setCheckingUpdate(true);
+    try {
+      const res = await window.nexaDesktop!.checkForUpdates();
+      if (res?.updateInfo?.version && res.updateInfo.version !== activeStation.appVersion) {
+        toast.info(`Nova versão v${res.updateInfo.version} disponível no canal ${res.channel.toUpperCase()}!`);
+      } else {
+        toast.success(res?.message || `Estação já está na versão mais recente (v${activeStation.appVersion}).`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao verificar atualizações.");
+    } finally {
+      setCheckingUpdate(false);
     }
   }
 
@@ -110,6 +184,18 @@ export function DesktopStationPanel() {
     toast.success("Diagnóstico da estação concluído!");
   }
 
+  async function handleExportSanitizedReport() {
+    const report = await window.nexaDesktop!.exportSanitizedDiagnostics();
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `nexapdv-diagnostico-${activeStation.terminalId}-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success("Relatório técnico sanitizado exportado (sem senhas, tokens ou dados pessoais)!");
+  }
+
   async function handleLoadLogs() {
     const lines = await window.nexaDesktop!.getLogs();
     setLogs(lines);
@@ -117,50 +203,113 @@ export function DesktopStationPanel() {
   }
   return (
     <div className="rounded-2xl border bg-card p-5 space-y-5">
-      {/* Cabeçalho e Status da Estação */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <Monitor className="h-5 w-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-bold">Estação Desktop Windows</h3>
               <Badge variant="secondary" className="text-[11px]">
                 v{station.appVersion}
               </Badge>
+              <Badge variant="outline" className="text-[11px] uppercase">
+                Canal: {station.releaseChannel || "stable"}
+              </Badge>
+              {station.setupCompleted && (
+                <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/30 text-[11px]">
+                  Terminal Homologado
+                </Badge>
+              )}
             </div>
             <p className="text-xs text-muted-foreground">
-              Terminal: <span className="font-mono font-medium">{station.terminalId}</span> • Banco:{" "}
-              <span className="font-medium uppercase">{station.dbEngine}</span>
+              ID: <span className="font-mono font-medium">{station.terminalId}</span> • Motor:{" "}
+              <span className="font-medium uppercase">{station.dbEngine}</span> (Schema v{station.schemaVersion || 2})
             </p>
           </div>
         </div>
 
-        {/* Alerta de Atualização Automática */}
-        {updateInfo?.status === "downloaded" && (
-          <Button
-            size="sm"
-            onClick={() => window.nexaDesktop!.installUpdateNow()}
-            className="gap-1.5"
+        <div className="flex flex-wrap items-center gap-2">
+          {updateInfo?.status === "downloaded" ? (
+            <Button
+              size="sm"
+              onClick={async () => {
+                const r = await window.nexaDesktop!.installUpdateNow();
+                if (!r.ok && r.error) toast.error(r.error);
+              }}
+              className="gap-1.5"
+            >
+              <DownloadCloud className="h-4 w-4" />
+              Instalar v{updateInfo.version} agora
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={checkingUpdate}
+              onClick={handleCheckUpdate}
+              className="text-xs gap-1.5"
+            >
+              <DownloadCloud className="h-3.5 w-3.5" />
+              {checkingUpdate ? "Verificando..." : "Verificar Atualização"}
+            </Button>
+          )}
+          <a
+            href="https://nexapdv.tech"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground px-2 py-1"
           >
-            <DownloadCloud className="h-4 w-4" />
-            Instalar v{updateInfo.version} agora
-          </Button>
-        )}
-        {updateInfo?.status === "downloading" && (
-          <Badge variant="outline" className="text-xs">
-            Baixando atualização: {Math.round(updateInfo.percent || 0)}%
-          </Badge>
-        )}
+            Changelog <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
       </div>
 
-      {/* Configuração de Impressoras Térmicas */}
+      <div className="rounded-xl border bg-muted/20 p-4 space-y-3">
+        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+          <ShieldCheck className="h-4 w-4 text-primary" />
+          Identificação do Terminal & Canal de Distribuição
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="space-y-1">
+            <label className="text-xs font-medium">Nome do Caixa / Ponto de Venda</label>
+            <input
+              type="text"
+              className="w-full rounded-lg border bg-background px-3 py-2 text-xs"
+              placeholder="Ex: Caixa 01 - Frente"
+              value={terminalNameInput}
+              onChange={(e) => setTerminalNameInput(e.target.value)}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-medium">Canal de Atualização (Hostinger)</label>
+            <select
+              className="w-full rounded-lg border bg-background px-3 py-2 text-xs"
+              value={station.releaseChannel || "stable"}
+              onChange={(e) => handleChangeChannel(e.target.value as "stable" | "beta")}
+            >
+              <option value="stable">Estável (Produção — Recomendado)</option>
+              <option value="beta">Beta (Terminais Piloto / Testes)</option>
+            </select>
+          </div>
+
+          <div className="flex items-end">
+            <Button type="button" size="sm" onClick={handleSaveTerminalSetup} className="w-full text-xs">
+              Salvar Configuração do Terminal
+            </Button>
+          </div>
+        </div>
+      </div>
+
       <div className="rounded-xl border bg-muted/30 p-4 space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
             <Printer className="h-4 w-4 text-primary" />
-            Impressoras Térmicas & Cupom
+            Impressoras Térmicas (58mm / 80mm) & Gaveta RJ11
           </div>
           <Button
             type="button"
@@ -207,7 +356,6 @@ export function DesktopStationPanel() {
             </select>
           </div>
         </div>
-
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="flex flex-wrap items-center gap-4">
             <label className="flex items-center gap-2 text-xs cursor-pointer">
@@ -229,26 +377,59 @@ export function DesktopStationPanel() {
                   handleSavePrinter({ paperWidth: e.target.value as "80mm" | "58mm" })
                 }
               >
-                <option value="80mm">80mm</option>
-                <option value="58mm">58mm</option>
+                <option value="80mm">80mm (Padrão)</option>
+                <option value="58mm">58mm (Compacta)</option>
               </select>
             </div>
           </div>
 
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            disabled={testingPrint}
-            onClick={handleTestPrint}
-            className="text-xs"
-          >
-            {testingPrint ? "Imprimindo..." : "Imprimir Cupom Teste"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleTestCashDrawer}
+              className="text-xs gap-1.5"
+            >
+              <DollarSign className="h-3.5 w-3.5" />
+              Testar Gaveta
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={testingPrint}
+              onClick={handleTestPrint}
+              className="text-xs"
+            >
+              {testingPrint ? "Imprimindo..." : "Imprimir Cupom Teste"}
+            </Button>
+          </div>
         </div>
       </div>
 
-      {/* Inicialização Automática + Ações de Suporte */}
+      <div className="rounded-xl border bg-muted/20 p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-xs">
+          <Barcode className="h-4 w-4 text-primary shrink-0" />
+          <span>
+            <strong>Teste de Leitor USB / Sem Fio (HID):</strong> clique no campo ao lado e bipe qualquer código EAN-13.
+          </span>
+        </div>
+        <input
+          type="text"
+          className="w-56 rounded-lg border bg-background px-3 py-1.5 text-xs font-mono"
+          placeholder="Aguardando bipagem..."
+          value={barcodeTestValue}
+          onChange={(e) => setBarcodeTestValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && barcodeTestValue.trim()) {
+              toast.success(`Leitor OK! Código lido: ${barcodeTestValue.trim()}`);
+              setBarcodeTestValue("");
+            }
+          }}
+        />
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t">
         <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
           <Power className="h-4 w-4 text-primary" />
@@ -265,6 +446,16 @@ export function DesktopStationPanel() {
           <Button type="button" size="sm" variant="outline" className="text-xs gap-1.5" onClick={handleDiagnostics}>
             <Activity className="h-3.5 w-3.5" />
             Diagnóstico
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="text-xs gap-1.5"
+            onClick={handleExportSanitizedReport}
+          >
+            <Download className="h-3.5 w-3.5" />
+            Exportar Relatório
           </Button>
           <Button type="button" size="sm" variant="outline" className="text-xs gap-1.5" onClick={handleLoadLogs}>
             <FileText className="h-3.5 w-3.5" />
@@ -283,12 +474,11 @@ export function DesktopStationPanel() {
         </div>
       </div>
 
-      {/* Resultado do Diagnóstico */}
       {diagnostics && (
         <div className="rounded-xl border bg-muted/40 p-3 text-xs grid gap-2 sm:grid-cols-3">
           <div className="flex items-center gap-1.5">
             <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-            Banco Local: <strong>{diagnostics.dbOk ? "OK (SQLite)" : "Erro"}</strong>
+            Banco Local: <strong>{diagnostics.dbOk ? `OK (${diagnostics.dbEngine})` : "Erro"}</strong>
           </div>
           <div>
             Internet / Nuvem: <strong>{diagnostics.internetOnline ? "Online" : "Modo Offline"}</strong>
@@ -308,11 +498,10 @@ export function DesktopStationPanel() {
         </div>
       )}
 
-      {/* Visualizador Rápido de Logs */}
       {showLogs && (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold">Últimos eventos da estação ({logs.length} linhas)</span>
+            <span className="font-semibold">Últimos eventos da estação ({logs.length} linhas — sanitizados)</span>
             <button
               type="button"
               onClick={() => setShowLogs(false)}

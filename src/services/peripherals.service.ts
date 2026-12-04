@@ -125,8 +125,11 @@ export async function readScaleWeightSerial(baudRate = 9600): Promise<number> {
  * Envia comando de abertura da gaveta de dinheiro conectada à impressora térmica (RJ11)
  */
 export async function triggerCashDrawerPulse(): Promise<{ ok: boolean; method: string }> {
+  if (isDesktopApp() && window.nexaDesktop?.openCashDrawer) {
+    const res = await window.nexaDesktop.openCashDrawer();
+    return { ok: Boolean(res?.ok), method: "desktop-printer-rj11" };
+  }
   if (isDesktopApp() && window.nexaDesktop?.printSilent) {
-    // Dispara impressão mínima silenciosa na impressora térmica configurada para acionar o kick da gaveta
     const kickHtml = `<!DOCTYPE html><html><body style="margin:0;padding:0;font-size:1px;color:#fff;">.</body></html>`;
     await window.nexaDesktop.printSilent({ html: kickHtml, target: "receipt" });
     return { ok: true, method: "desktop-printer-kick" };

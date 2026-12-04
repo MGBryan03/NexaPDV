@@ -6,6 +6,7 @@ directories:
   buildResources: public
 files:
   - dist/**/*
+  - .output/**/*
   - electron/**/*
   - main.cjs
   - preload.cjs
@@ -18,16 +19,22 @@ win:
         - x64
   icon: public/favicon.ico
   artifactName: NexaPDV-Setup-${version}.${ext}
+  publisherName: NexaPDV
   # A assinatura digital é aplicada automaticamente no build quando CSC_LINK e CSC_KEY_PASSWORD estão definidos no ambiente
   verifyUpdateCodeSignature: false
 nsis:
   oneClick: false
+  perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: NexaPDV
+  uninstallDisplayName: NexaPDV — Frente de Caixa Profissional
   runAfterFinish: true
   deleteAppDataOnUninstall: false
+  installerLanguages:
+    - pt_BR
 publish:
   provider: generic
   url: https://nexapdv.tech
+  channel: latest

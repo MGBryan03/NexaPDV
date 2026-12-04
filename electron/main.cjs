@@ -5,13 +5,27 @@ const os = require("os");
 const { pathToFileURL } = require("url");
 const { autoUpdater } = require("electron-updater");
 
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+  process.exit(0);
+}
+
 const isDev = !app.isPackaged;
+const LOCAL_SCHEMA_VERSION = 2;
+const HOSTINGER_DOWNLOADS_BASE =
+  process.env.NEXAPDV_UPDATE_BASE_URL || "https://nexapdv.tech";
+const HOSTINGER_CHANGELOG_URL = "https://nexapdv.tech";
+
 const userDataDir = app.getPath("userData");
 const logsDir = path.join(userDataDir, "logs");
+const backupsDir = path.join(userDataDir, "backups");
 const logFile = path.join(logsDir, "desktop.log");
 const configFile = path.join(userDataDir, "station-config.json");
+const crashMarkerFile = path.join(userDataDir, "active-session.lock");
 
 fs.mkdirSync(logsDir, { recursive: true });
+fs.mkdirSync(backupsDir, { recursive: true });
 
 let offlineDb = null;
 let desktopRuntime = null;
@@ -22,34 +36,95 @@ try {
   desktopRuntime = require("./desktop-runtime.cjs");
 } catch {}
 
+let isCriticalOperationActive = false;
+
+function sanitizeLogText(raw) {
+  return String(raw || "")
+    .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, "[CPF_REDACTED]")
+    .replace(/\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b/g, "[CNPJ_REDACTED]")
+    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[EMAIL_REDACTED]")
+    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [TOKEN_REDACTED]");
+}
+
 function writeLog(level, msg) {
-  const line = `[${new Date().toISOString()}] [${level}] ${msg}\n`;
+  const line = `[${new Date().toISOString()}] [${level}] ${sanitizeLogText(msg)}\n`;
   try {
     fs.appendFileSync(logFile, line, "utf8");
   } catch {}
 }
 
 function readConfig() {
-  try {
-    if (fs.existsSync(configFile)) {
-      return JSON.parse(fs.readFileSync(configFile, "utf8"));
-    }
-  } catch {}
-  return {
+  const defaults = {
     terminalId: `CX-${os.hostname().toUpperCase()}`,
+    terminalLabel: "Caixa Principal",
+    companyId: "",
+    releaseChannel: "stable",
+    schemaVersion: LOCAL_SCHEMA_VERSION,
+    setupCompleted: false,
     printerPrefs: {
       receiptPrinter: "",
       kitchenPrinter: "",
       silentPrint: true,
       paperWidth: "80mm",
+      autoOpenDrawer: false,
+      marginMm: 2,
+      fontScale: 100,
+    },
+    peripherals: {
+      barcodeScannerMode: "hid_keyboard",
+      barcodeSuffix: "Enter",
+      scaleProtocol: "none",
+      scalePort: "",
+      cashDrawerMode: "printer_rj11",
     },
   };
+  try {
+    if (fs.existsSync(configFile)) {
+      const parsed = JSON.parse(fs.readFileSync(configFile, "utf8"));
+      return {
+        ...defaults,
+        ...parsed,
+        printerPrefs: { ...defaults.printerPrefs, ...(parsed.printerPrefs || {}) },
+        peripherals: { ...defaults.peripherals, ...(parsed.peripherals || {}) },
+      };
+    }
+  } catch {}
+  return defaults;
 }
 
 function saveConfig(next) {
   fs.writeFileSync(configFile, JSON.stringify(next, null, 2), "utf8");
 }
 
+function backupLocalDataBeforeUpdate() {
+  try {
+    const stamp = `${app.getVersion()}-${Date.now()}`;
+    const filesToBackup = fs
+      .readdirSync(userDataDir)
+      .filter((f) => f.endsWith(".db") || f.endsWith(".sqlite") || f.endsWith(".json"));
+    for (const file of filesToBackup) {
+      const src = path.join(userDataDir, file);
+      if (fs.statSync(src).isFile()) {
+        fs.copyFileSync(src, path.join(backupsDir, `${stamp}_${file}`));
+      }
+    }
+    writeLog("INFO", `Backup preventivo de dados locais concluído (${filesToBackup.length} arquivos).`);
+    return true;
+  } catch (err) {
+    writeLog("ERROR", `Falha ao criar backup preventivo: ${err.message}`);
+    return false;
+  }
+}
+
+function validateIpcSender(event) {
+  const url = event?.senderFrame?.url || event?.sender?.getURL?.() || "";
+  if (!url) return false;
+  return (
+    url.startsWith("http://127.0.0.1") ||
+    url.startsWith("http://localhost") ||
+    url.startsWith("file://")
+  );
+}
 let mainWindow = null;
 let activeAppBaseUrl = null;
 
@@ -59,7 +134,6 @@ async function startLocalServerIfNeeded() {
   const publicDir = path.join(__dirname, "..", ".output", "public");
   const distIndex = path.join(__dirname, "..", "dist", "index.html");
 
-  // 1. Tenta subir o servidor local compilado (.output/server + .output/public) — funciona 100% offline
   if (fs.existsSync(serverEntry)) {
     const mimeTypes = {
       ".html": "text/html; charset=utf-8",
@@ -131,7 +205,6 @@ async function startLocalServerIfNeeded() {
     }
   }
 
-  // 2. Fallback para build estático local (dist/index.html)
   if (fs.existsSync(distIndex)) {
     const fileUrl = pathToFileURL(distIndex).href;
     writeLog("INFO", `NexaPDV carregado via bundle estático local: ${fileUrl}`);
@@ -144,25 +217,44 @@ async function startLocalServerIfNeeded() {
 const HOSTED_APP_URL = "https://nexapdv.tech";
 
 async function createWindow() {
+  const hadUncleanExit = fs.existsSync(crashMarkerFile);
+  if (hadUncleanExit) {
+    writeLog("WARN", "Detecção de encerramento anterior inesperado. Dados locais preservados.");
+  }
+  try {
+    fs.writeFileSync(
+      crashMarkerFile,
+      JSON.stringify({ startedAt: new Date().toISOString(), pid: process.pid })
+    );
+  } catch {}
+
   mainWindow = new BrowserWindow({
     width: 1366,
     height: 820,
     minWidth: 1024,
     minHeight: 680,
-    title: "NexaPDV",
+    title: `NexaPDV v${app.getVersion()}`,
     autoHideMenuBar: true,
     icon: path.join(__dirname, "..", "public", "favicon.ico"),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
       sandbox: false,
     },
   });
 
-  // Prioriza o runtime local empacotado (inicia sem internet); em dev usa Vite local se disponível
   const localAppUrl = await startLocalServerIfNeeded();
   activeAppBaseUrl = localAppUrl || (isDev ? "http://localhost:8181" : HOSTED_APP_URL);
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://")) {
+      shell.openExternal(url);
+    }
+    return { action: "deny" };
+  });
 
   mainWindow.webContents.on("will-navigate", (event, targetUrl) => {
     const allowed =
@@ -174,7 +266,9 @@ async function createWindow() {
       targetUrl.startsWith("data:");
     if (!allowed) {
       event.preventDefault();
-      shell.openExternal(targetUrl);
+      if (targetUrl.startsWith("https://")) {
+        shell.openExternal(targetUrl);
+      }
     }
   });
 
@@ -202,9 +296,23 @@ async function createWindow() {
   });
 
   await mainWindow.loadURL(activeAppBaseUrl);
+
+  if (hadUncleanExit) {
+    mainWindow.webContents.send("desktop:updateStatus", {
+      status: "recovered_crash",
+      message: "O sistema detectou um encerramento anterior inesperado e recuperou a estação com segurança.",
+    });
+  }
 }
 
-ipcMain.handle("desktop:getStationInfo", () => {
+app.on("second-instance", () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+});
+ipcMain.handle("desktop:getStationInfo", (event) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   const cfg = readConfig();
   const loginSettings = app.getLoginItemSettings();
   return {
@@ -215,24 +323,55 @@ ipcMain.handle("desktop:getStationInfo", () => {
     arch: process.arch,
     hostname: os.hostname(),
     terminalId: cfg.terminalId,
+    terminalLabel: cfg.terminalLabel,
+    companyId: cfg.companyId,
+    releaseChannel: cfg.releaseChannel || "stable",
+    schemaVersion: LOCAL_SCHEMA_VERSION,
+    setupCompleted: Boolean(cfg.setupCompleted),
     dbEngine: offlineDb ? "sqlite-local" : "local-storage",
     offlineBootReady: Boolean(activeAppBaseUrl && !activeAppBaseUrl.startsWith("https://")),
     openAtLogin: Boolean(loginSettings.openAtLogin),
     printerPrefs: cfg.printerPrefs,
+    peripherals: cfg.peripherals,
     userDataPath: userDataDir,
   };
 });
 
-// Canais IPC do motor offline local (SQLite / fallback seguro)
-ipcMain.handle("offline:getStatus", async () => {
+ipcMain.handle("desktop:saveTerminalConfig", (event, patch) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
+  const cfg = readConfig();
+  const next = {
+    ...cfg,
+    ...(typeof patch?.terminalId === "string" && patch.terminalId.trim()
+      ? { terminalId: patch.terminalId.trim() }
+      : {}),
+    ...(typeof patch?.terminalLabel === "string" ? { terminalLabel: patch.terminalLabel.trim() } : {}),
+    ...(typeof patch?.companyId === "string" ? { companyId: patch.companyId.trim() } : {}),
+    ...(typeof patch?.setupCompleted === "boolean" ? { setupCompleted: patch.setupCompleted } : {}),
+    ...(patch?.peripherals ? { peripherals: { ...cfg.peripherals, ...patch.peripherals } } : {}),
+  };
+  saveConfig(next);
+  writeLog("INFO", `Configuração do terminal atualizada: ${next.terminalId}`);
+  return next;
+});
+
+ipcMain.handle("desktop:setCriticalOperation", (event, active) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
+  isCriticalOperationActive = Boolean(active);
+  return { ok: true, isCriticalOperationActive };
+});
+
+ipcMain.handle("offline:getStatus", async (event) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   const cfg = readConfig();
   if (offlineDb?.getStatus) {
     return await offlineDb.getStatus(cfg.terminalId);
   }
-  return { engine: "sqlite-local", terminalId: cfg.terminalId, schemaVersion: 2 };
+  return { engine: "sqlite-local", terminalId: cfg.terminalId, schemaVersion: LOCAL_SCHEMA_VERSION };
 });
 
-ipcMain.handle("offline:setMeta", async (_e, { key, value }) => {
+ipcMain.handle("offline:setMeta", async (event, { key, value }) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   if (offlineDb?.setMeta) {
     return await offlineDb.setMeta(key, value);
   }
@@ -242,7 +381,8 @@ ipcMain.handle("offline:setMeta", async (_e, { key, value }) => {
   fs.writeFileSync(metaFile, JSON.stringify(current, null, 2), "utf8");
 });
 
-ipcMain.handle("offline:getMeta", async (_e, key) => {
+ipcMain.handle("offline:getMeta", async (event, key) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   if (offlineDb?.getMeta) {
     return await offlineDb.getMeta(key);
   }
@@ -252,7 +392,8 @@ ipcMain.handle("offline:getMeta", async (_e, key) => {
   return current[key] ?? null;
 });
 
-ipcMain.handle("offline:cacheCatalog", async (_e, { companyId, products, customers }) => {
+ipcMain.handle("offline:cacheCatalog", async (event, { companyId, products, customers }) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   if (offlineDb?.cacheCatalog) {
     return await offlineDb.cacheCatalog(companyId, products, customers);
   }
@@ -265,7 +406,8 @@ ipcMain.handle("offline:cacheCatalog", async (_e, { companyId, products, custome
   return { ok: true };
 });
 
-ipcMain.handle("offline:getCachedCatalog", async (_e, companyId) => {
+ipcMain.handle("offline:getCachedCatalog", async (event, companyId) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   if (offlineDb?.getCachedCatalog) {
     return await offlineDb.getCachedCatalog(companyId);
   }
@@ -274,7 +416,8 @@ ipcMain.handle("offline:getCachedCatalog", async (_e, companyId) => {
   return JSON.parse(fs.readFileSync(catFile, "utf8"));
 });
 
-ipcMain.handle("offline:enqueueOperation", async (_e, operation) => {
+ipcMain.handle("offline:enqueueOperation", async (event, operation) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   const cfg = readConfig();
   if (offlineDb?.enqueueOperation) {
     const res = await offlineDb.enqueueOperation({ ...operation, terminal_id: cfg.terminalId });
@@ -297,7 +440,8 @@ ipcMain.handle("offline:enqueueOperation", async (_e, operation) => {
   return { ok: true, terminalId: cfg.terminalId };
 });
 
-ipcMain.handle("offline:listQueue", async (_e, companyId) => {
+ipcMain.handle("offline:listQueue", async (event, companyId) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   if (offlineDb?.listQueue) {
     return await offlineDb.listQueue(companyId);
   }
@@ -306,7 +450,8 @@ ipcMain.handle("offline:listQueue", async (_e, companyId) => {
   return JSON.parse(fs.readFileSync(queueFile, "utf8"));
 });
 
-ipcMain.handle("offline:updateQueueStatus", async (_e, { clientOperationId, status, lastError }) => {
+ipcMain.handle("offline:updateQueueStatus", async (event, { clientOperationId, status, lastError }) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   if (offlineDb?.updateQueueStatus) {
     return await offlineDb.updateQueueStatus(clientOperationId, status, lastError);
   }
@@ -329,34 +474,40 @@ ipcMain.handle("offline:updateQueueStatus", async (_e, { clientOperationId, stat
     if (changed) fs.writeFileSync(full, JSON.stringify(next, null, 2), "utf8");
   }
 });
-
-ipcMain.handle("desktop:setOpenAtLogin", (_e, enabled) => {
+ipcMain.handle("desktop:setOpenAtLogin", (event, enabled) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   app.setLoginItemSettings({ openAtLogin: Boolean(enabled) });
   writeLog("INFO", `openAtLogin alterado para ${Boolean(enabled)}`);
   return { ok: true, openAtLogin: Boolean(enabled) };
 });
 
-ipcMain.handle("desktop:listPrinters", async () => {
+ipcMain.handle("desktop:listPrinters", async (event) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   if (!mainWindow) return [];
   return await mainWindow.webContents.getPrintersAsync();
 });
 
-ipcMain.handle("desktop:savePrinterPrefs", (_e, patch) => {
+ipcMain.handle("desktop:savePrinterPrefs", (event, patch) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   const cfg = readConfig();
   cfg.printerPrefs = { ...cfg.printerPrefs, ...patch };
   saveConfig(cfg);
-  writeLog("INFO", `Preferências de impressora salvas: ${JSON.stringify(cfg.printerPrefs)}`);
+  writeLog("INFO", `Preferências de impressora salvas.`);
   return cfg.printerPrefs;
 });
 
-ipcMain.handle("desktop:printSilent", async (_e, { html, target, printerName }) => {
+ipcMain.handle("desktop:printSilent", async (event, { html, target, printerName }) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   const cfg = readConfig();
   const chosenPrinter =
     printerName ||
     (target === "kitchen" ? cfg.printerPrefs.kitchenPrinter : cfg.printerPrefs.receiptPrinter) ||
     "";
 
-  const printWin = new BrowserWindow({ show: false });
+  const printWin = new BrowserWindow({
+    show: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false },
+  });
   await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 
   return new Promise((resolve) => {
@@ -380,34 +531,140 @@ ipcMain.handle("desktop:printSilent", async (_e, { html, target, printerName }) 
   });
 });
 
-ipcMain.handle("desktop:runDiagnostics", async () => {
+ipcMain.handle("desktop:openCashDrawer", async (event, opts) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
+  const cfg = readConfig();
+  const chosenPrinter = opts?.printerName || cfg.printerPrefs.receiptPrinter || "";
+  if (!chosenPrinter) {
+    return { ok: false, error: "Selecione uma impressora térmica com gaveta RJ11 conectada." };
+  }
+  const kickWin = new BrowserWindow({ show: false });
+  await kickWin.loadURL(
+    `data:text/html;charset=utf-8,${encodeURIComponent("<html><body>&nbsp;</body></html>")}`
+  );
+  return new Promise((resolve) => {
+    kickWin.webContents.print(
+      { silent: true, printBackground: false, deviceName: chosenPrinter },
+      (success, failureReason) => {
+        kickWin.close();
+        if (!success) {
+          resolve({ ok: false, error: failureReason || "Falha ao acionar gaveta via impressora." });
+        } else {
+          writeLog("INFO", `Pulso de abertura de gaveta enviado para ${chosenPrinter}`);
+          resolve({ ok: true, printer: chosenPrinter });
+        }
+      }
+    );
+  });
+});
+
+ipcMain.handle("desktop:runDiagnostics", async (event) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   const cfg = readConfig();
   const printers = mainWindow ? await mainWindow.webContents.getPrintersAsync() : [];
   const def = printers.find((p) => p.isDefault);
   return {
     checkedAt: new Date().toISOString(),
+    appVersion: app.getVersion(),
+    osVersion: `${os.type()} ${os.release()} (${os.arch()})`,
     internetOnline: true,
     dbOk: true,
     dbEngine: offlineDb ? "sqlite-local" : "local-storage",
+    schemaVersion: LOCAL_SCHEMA_VERSION,
     terminalId: cfg.terminalId,
+    releaseChannel: cfg.releaseChannel || "stable",
     printersCount: printers.length,
     defaultPrinter: def ? def.name : null,
+    configuredPrinter: cfg.printerPrefs.receiptPrinter || null,
     memoryMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
     uptimeSec: Math.round(process.uptime()),
   };
 });
 
-ipcMain.handle("desktop:getLogs", () => {
-  if (!fs.existsSync(logFile)) return [];
-  return fs.readFileSync(logFile, "utf8").split("\n").filter(Boolean).slice(-100);
+ipcMain.handle("desktop:exportSanitizedDiagnostics", async (event) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
+  const cfg = readConfig();
+  const printers = mainWindow ? await mainWindow.webContents.getPrintersAsync() : [];
+  const recentLogs = fs.existsSync(logFile)
+    ? fs.readFileSync(logFile, "utf8").split("\n").filter(Boolean).slice(-50).map(sanitizeLogText)
+    : [];
+
+  return {
+    exportedAt: new Date().toISOString(),
+    appVersion: app.getVersion(),
+    electronVersion: process.versions.electron,
+    osVersion: `${os.type()} ${os.release()} (${os.arch()})`,
+    terminalId: cfg.terminalId,
+    terminalLabel: cfg.terminalLabel,
+    releaseChannel: cfg.releaseChannel || "stable",
+    dbEngine: offlineDb ? "sqlite-local" : "local-storage",
+    localSchemaVersion: LOCAL_SCHEMA_VERSION,
+    offlineBootReady: Boolean(activeAppBaseUrl && !activeAppBaseUrl.startsWith("https://")),
+    printersAvailable: printers.map((p) => ({ name: p.name, isDefault: Boolean(p.isDefault) })),
+    printerPrefs: cfg.printerPrefs,
+    peripherals: cfg.peripherals,
+    recentLogs,
+  };
 });
 
-ipcMain.handle("desktop:openLogsFolder", async () => {
-  await shell.openPath(logsDir);
-  return { ok: true };
+function configureAutoUpdaterFeed(channel) {
+  const safeChannel = channel === "beta" ? "beta" : "stable";
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.allowDowngrade = false;
+  autoUpdater.setFeedURL({
+    provider: "generic",
+    url: `${HOSTINGER_DOWNLOADS_BASE}/${safeChannel}`,
+    channel: "latest",
+  });
+}
+
+ipcMain.handle("desktop:setReleaseChannel", (event, channel) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
+  const safeChannel = channel === "beta" ? "beta" : "stable";
+  const cfg = readConfig();
+  cfg.releaseChannel = safeChannel;
+  saveConfig(cfg);
+  if (!isDev) {
+    configureAutoUpdaterFeed(safeChannel);
+  }
+  writeLog("INFO", `Canal de distribuição alterado para ${safeChannel}`);
+  return { releaseChannel: safeChannel };
 });
 
-ipcMain.handle("desktop:installUpdateNow", () => {
+ipcMain.handle("desktop:checkForUpdates", async (event) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
+  const cfg = readConfig();
+  const channel = cfg.releaseChannel === "beta" ? "beta" : "stable";
+  if (isDev) {
+    return {
+      ok: true,
+      channel,
+      currentVersion: app.getVersion(),
+      changelogUrl: HOSTINGER_CHANGELOG_URL,
+      message: "Verificação de atualização simulada em modo de desenvolvimento.",
+    };
+  }
+  configureAutoUpdaterFeed(channel);
+  const res = await autoUpdater.checkForUpdates();
+  return {
+    ok: true,
+    channel,
+    currentVersion: app.getVersion(),
+    updateInfo: res?.updateInfo || null,
+    changelogUrl: HOSTINGER_CHANGELOG_URL,
+  };
+});
+
+ipcMain.handle("desktop:installUpdateNow", (event) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
+  if (isCriticalOperationActive) {
+    return {
+      ok: false,
+      error: "Finalize a venda ou operação crítica atual antes de reiniciar para atualizar.",
+    };
+  }
+  backupLocalDataBeforeUpdate();
   autoUpdater.quitAndInstall();
   return { ok: true };
 });
@@ -417,6 +674,9 @@ app.whenReady().then(async () => {
   await createWindow();
 
   if (!isDev) {
+    const cfg = readConfig();
+    configureAutoUpdaterFeed(cfg.releaseChannel || "stable");
+
     autoUpdater.on("checking-for-update", () =>
       mainWindow?.webContents.send("desktop:updateStatus", { status: "checking" })
     );
@@ -424,6 +684,8 @@ app.whenReady().then(async () => {
       mainWindow?.webContents.send("desktop:updateStatus", {
         status: "available",
         version: info.version,
+        releaseNotes: info.releaseNotes || null,
+        changelogUrl: HOSTINGER_CHANGELOG_URL,
       })
     );
     autoUpdater.on("download-progress", (p) =>
@@ -432,14 +694,32 @@ app.whenReady().then(async () => {
         percent: p.percent,
       })
     );
-    autoUpdater.on("update-downloaded", (info) =>
+    autoUpdater.on("update-downloaded", (info) => {
+      backupLocalDataBeforeUpdate();
       mainWindow?.webContents.send("desktop:updateStatus", {
         status: "downloaded",
         version: info.version,
-      })
-    );
-    autoUpdater.checkForUpdatesAndNotify().catch(() => {});
+        changelogUrl: HOSTINGER_CHANGELOG_URL,
+      });
+    });
+    autoUpdater.on("error", (err) => {
+      writeLog("ERROR", `Erro no autoUpdater: ${err.message}`);
+      mainWindow?.webContents.send("desktop:updateStatus", {
+        status: "error",
+        error: err.message,
+      });
+    });
+
+    autoUpdater.checkForUpdates().catch(() => {});
   }
+});
+
+app.on("before-quit", () => {
+  try {
+    if (fs.existsSync(crashMarkerFile)) {
+      fs.unlinkSync(crashMarkerFile);
+    }
+  } catch {}
 });
 
 app.on("window-all-closed", () => {
