@@ -109,7 +109,10 @@ export function usePermissions() {
     // Contexto de Plano & SuperAdmin
     isSuperadmin,
     planCode,
-    fiscalIncluded: isSuperadmin || Boolean(planContext?.fiscalIncluded),
+    fiscalIncluded:
+      isSuperadmin ||
+      hasMinPlan("business") ||
+      Boolean(planContext?.fiscalIncluded),
     hasMinPlan,
     hasPlanPro: hasMinPlan("pro"),
     hasPlanBusiness: hasMinPlan("business"),
