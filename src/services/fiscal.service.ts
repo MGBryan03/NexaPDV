@@ -275,19 +275,19 @@ export async function issueFiscalDocument(params: {
     params.items.length > 0
       ? params.items
       : [
-          {
-            code: "001",
-            name: "VENDA AVULSA HOMOLOGACAO",
-            ncm: "21069090",
-            cfop: "5102",
-            origin_code: 0,
-            csosn: "102",
-            unit: "UN",
-            qty: 1,
-            unit_price: Number(params.totalAmount || 0),
-            total: Number(params.totalAmount || 0),
-          },
-        ];
+        {
+          code: "001",
+          name: "VENDA AVULSA HOMOLOGACAO",
+          ncm: "21069090",
+          cfop: "5102",
+          origin_code: 0,
+          csosn: "102",
+          unit: "UN",
+          qty: 1,
+          unit_price: Number(params.totalAmount || 0),
+          total: Number(params.totalAmount || 0),
+        },
+      ];
 
   const detXml = itemsList
     .map((it, idx) => {
@@ -596,9 +596,28 @@ function formatCnpjDisplay(raw?: string | null): string {
 
 export async function printFiscalDanfe(
   doc: FiscalDocumentRecord,
-  settings?: Partial<FiscalSettingsRecord>
+  settings?: Partial<FiscalSettingsRecord>,
+  paperWidthOverride?: "58mm" | "80mm"
 ): Promise<void> {
   const isNfce = doc.doc_model === "65";
+
+  // Detecta automaticamente 58mm ou 80mm da estação Desktop ou configuração salva no navegador
+  let paperWidth: "58mm" | "80mm" = paperWidthOverride || "80mm";
+  if (!paperWidthOverride && typeof window !== "undefined") {
+    try {
+      const desktopInfo = await (window as any).nexaDesktop?.getStationInfo?.();
+      if (desktopInfo?.printerPrefs?.paperWidth === "58mm") {
+        paperWidth = "58mm";
+      } else {
+        const savedWidth = localStorage.getItem("nexapdv:paper-width");
+        if (savedWidth === "58mm") paperWidth = "58mm";
+      }
+    } catch {
+      // mantém 80mm padrão
+    }
+  }
+  const is58mm = isNfce && paperWidth === "58mm";
+
   const formattedKey = doc.access_key.replace(/(.{4})/g, "$1 ").trim();
   const issuedDate = new Date(doc.issued_at).toLocaleString("pt-BR");
   const companyName = settings?.legal_name || "EMPRESA EMITENTE";
@@ -625,9 +644,10 @@ export async function printFiscalDanfe(
   ].filter(Boolean);
 
   const sefazQrUrl = `https://nfce.fazenda.${uf.toLowerCase()}.gov.br/consulta?p=${doc.access_key}|2|${isHomologation ? "2" : "1"}`;
+  const qrSize = !isNfce ? 130 : is58mm ? 82 : 108;
   const qrSvgHtml = await QRCode.toString(sefazQrUrl, {
     type: "svg",
-    width: isNfce ? 108 : 130,
+    width: qrSize,
     margin: 0,
     errorCorrectionLevel: "M",
   });
@@ -651,8 +671,8 @@ export async function printFiscalDanfe(
         </thead>
         <tbody>
           ${parsed.items
-            .map(
-              (it) => `
+        .map(
+          (it) => `
             <tr>
               <td class="mono">${it.code}</td>
               <td>${it.name}</td>
@@ -661,8 +681,8 @@ export async function printFiscalDanfe(
               <td class="right">${it.unitPrice.toFixed(2).replace(".", ",")}</td>
               <td class="right">${it.total.toFixed(2).replace(".", ",")}</td>
             </tr>`
-            )
-            .join("")}
+        )
+        .join("")}
         </tbody>
       </table>`
       : "";
@@ -678,11 +698,11 @@ export async function printFiscalDanfe(
       font-family: ${isNfce ? "'Courier New', Courier, monospace" : "Arial, sans-serif"};
       color: #111;
       background: #fff;
-      padding: ${isNfce ? "6px 8px" : "24px"};
-      max-width: ${isNfce ? "320px" : "800px"};
+      padding: ${!isNfce ? "24px" : is58mm ? "3px 4px" : "6px 8px"};
+      max-width: ${!isNfce ? "800px" : is58mm ? "216px" : "310px"};
       margin: 0 auto;
-      font-size: ${isNfce ? "10.5px" : "12px"};
-      line-height: 1.32;
+      font-size: ${!isNfce ? "12px" : is58mm ? "8.8px" : "10.5px"};
+      line-height: ${is58mm ? "1.25" : "1.32"};
     }
     .center { text-align: center; }
     .right { text-align: right; }
@@ -696,12 +716,12 @@ export async function printFiscalDanfe(
       margin: 4px 0;
       font-weight: bold;
       text-align: center;
-      font-size: 9.5px;
+      font-size: ${is58mm ? "8px" : "9.5px"};
     }
     .items-table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 9.8px;
+      font-size: ${is58mm ? "8.2px" : "9.8px"};
       margin: 2px 0;
     }
     .items-table thead th {
@@ -719,7 +739,7 @@ export async function printFiscalDanfe(
       word-break: break-word;
     }
     .access-key {
-      font-size: 9.4px;
+      font-size: ${is58mm ? "8px" : "9.4px"};
       letter-spacing: -0.2px;
       text-align: center;
       margin: 3px 0 5px 0;
@@ -728,22 +748,22 @@ export async function printFiscalDanfe(
     .qr-grid {
       display: flex;
       align-items: flex-start;
-      gap: 8px;
+      gap: ${is58mm ? "5px" : "8px"};
       margin: 4px 0;
     }
     .qr-box {
       flex-shrink: 0;
-      width: 108px;
-      height: 108px;
+      width: ${qrSize}px;
+      height: ${qrSize}px;
     }
     .qr-meta {
       flex: 1;
-      font-size: 9.8px;
-      line-height: 1.38;
+      font-size: ${is58mm ? "8.2px" : "9.8px"};
+      line-height: ${is58mm ? "1.26" : "1.38"};
     }
     .footer-tax {
-      font-size: 9.5px;
-      line-height: 1.35;
+      font-size: ${is58mm ? "8.2px" : "9.5px"};
+      line-height: 1.32;
     }
     @media print {
       @page { margin: ${isNfce ? "2mm" : "10mm"}; }
@@ -751,8 +771,7 @@ export async function printFiscalDanfe(
   </style>
 </head>
 <body>
-  ${
-    isNfce
+  ${isNfce
       ? `
     <div class="center">
       <div class="bold">CNPJ:${companyCnpj} ${companyName}</div>
@@ -775,11 +794,10 @@ export async function printFiscalDanfe(
       <span>SUBTOTAL R$</span>
       <span>${subtotalAmount.toFixed(2).replace(".", ",")}</span>
     </div>
-    ${
-      parsed.discountAmount > 0
+    ${parsed.discountAmount > 0
         ? `<div class="row"><span>DESCONTO R$</span><span>-${parsed.discountAmount.toFixed(2).replace(".", ",")}</span></div>`
         : ""
-    }
+      }
     <div class="row">
       <span>Qtde. total de itens</span>
       <span>${parsed.items.reduce((acc, i) => acc + i.qty, 0) || 1}</span>
@@ -796,11 +814,10 @@ export async function printFiscalDanfe(
       <span>${parsed.paymentLabel}</span>
       <span>${paidValue.toFixed(2).replace(".", ",")}</span>
     </div>
-    ${
-      parsed.changeAmount > 0
+    ${parsed.changeAmount > 0
         ? `<div class="row"><span>Troco R$</span><span>${parsed.changeAmount.toFixed(2).replace(".", ",")}</span></div>`
         : ""
-    }
+      }
 
     <div class="divider"></div>
     <div class="center bold">Consulte pela Chave de Acesso em</div>
@@ -850,7 +867,7 @@ export async function printFiscalDanfe(
     <div class="access-key bold">${formattedKey}</div>
     <div class="center">${qrSvgHtml}</div>
   `
-  }
+    }
 
   <script>
     window.onload = function () {

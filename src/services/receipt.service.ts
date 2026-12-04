@@ -62,6 +62,13 @@ export function buildThermalReceiptHtml(
   payload: PrintableReceiptPayload,
   settings: ReceiptSettings
 ): string {
+  if (typeof window !== "undefined" && settings.paper_width) {
+    try {
+      localStorage.setItem("nexapdv:paper-width", settings.paper_width);
+    } catch {
+      // ignora restrição de storage
+    }
+  }
   const is58 = settings.paper_width === "58mm";
   const pageMm = is58 ? "58mm" : "80mm";
   const contentMm = is58 ? "48mm" : "72mm";
