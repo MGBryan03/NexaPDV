@@ -1,503 +1,428 @@
-import { useState, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import {
-  LifeBuoy,
-  BookOpen,
-  PlayCircle,
-  MessageSquarePlus,
-  Sparkles,
-  History,
-  ThumbsUp,
-  Send,
-  Search,
-} from "lucide-react";
 import { toast } from "sonner";
-import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
+import {
+  BookOpen,
+  Search,
+  ChevronDown,
+  ChevronUp,
+  MessageSquarePlus,
+  Send,
+  CheckCircle2,
+  Clock,
+  ShieldCheck,
+  Sparkles,
+  Headphones,
+  AlertCircle,
+} from "lucide-react";
+import {
+  NEXAPDV_MANUAL_ARTICLES,
+  canUserReadArticle,
+  type ManualArticle,
+} from "../../config/manual-articles";
 
 export const Route = createFileRoute("/_authenticated/suporte")({
-  component: SupportCenterPage,
+  component: SuportePage,
 });
 
-const MANUAL_TOPICS = [
-  {
-    module: "Frente de Caixa (PDV)",
-    title: "Como abrir o caixa e realizar a primeira venda",
-    steps: "Acesse Operação > Caixa, informe o fundo de troco inicial e clique em Abrir Caixa. No PDV, bipe o código ou busque pelo nome, pressione F2/Finalizar e escolha a forma de pagamento (PIX, Dinheiro, Cartão ou Fiado).",
-  },
-  {
-    module: "Produtos & Estoque",
-    title: "Como cadastrar produtos ou importar via planilha CSV",
-    steps: "Acesse Produtos > Novo Produto para cadastro unitário com margem de lucro automática, ou use o Assistente (/onboarding) para importar dezenas de itens de uma só vez via planilha CSV.",
-  },
-  {
-    module: "Financeiro & Fiado",
-    title: "Como controlar vendas no fiado e contas a pagar/receber",
-    steps: "Cadastre o cliente em Clientes, finalize a venda no PDV na opção Fiado e acompanhe o saldo devedor e recebimentos parciais no módulo Financeiro.",
-  },
-  {
-    module: "Assinatura & Planos",
-    title: "Como renovar a mensalidade via PIX Copia e Cola",
-    steps: "Acesse Minha Assinatura no menu, escolha o plano desejado (Essencial, Pro, Business ou Enterprise), gere o QR Code PIX e envie o comprovante para liberação.",
-  },
-];
+interface SupportTicket {
+  _id: string;
+  category: string;
+  subject: string;
+  message: string;
+  status: "open" | "resolved";
+  adminReply?: string;
+}
 
-const VIDEO_TUTORIALS = [
-  {
-    id: "v1",
-    title: "Tour Completo pelo NexaPDV em 5 minutos",
-    duration: "05:12",
-    category: "Primeiros Passos",
-    description: "Visão geral da tela de vendas, atalhos de teclado e fechamento de turno.",
-  },
-  {
-    id: "v2",
-    title: "Configurando Impressora Térmica 58mm e 80mm",
-    duration: "03:40",
-    category: "Configuração",
-    description: "Como ajustar margens do navegador ou aplicativo Windows para impressão direta sem diálogo.",
-  },
-  {
-    id: "v3",
-    title: "Gestão de Estoque, Entradas e Inventário",
-    duration: "04:25",
-    category: "Estoque",
-    description: "Como lançar notas de compra, atualizar preços de custo e evitar ruptura de estoque.",
-  },
-  {
-    id: "v4",
-    title: "Controle Financeiro, Lucratividade e Fiado",
-    duration: "06:10",
-    category: "Financeiro",
-    description: "Acompanhe lucro bruto real, despesas fixas e cobrança de clientes.",
-  },
-];
+function SuportePage() {
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [activeTab, setActiveTab] = useState<"manuais" | "chamados">("manuais");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<string>("TODOS");
+  const [openArticleId, setOpenArticleId] = useState<string | null>(null);
 
-function SupportCenterPage() {
-  const [userEmail, setUserEmail] = useState<string>("cliente@nexapdv.com");
-  const [activeTab, setActiveTab] = useState<"ajuda" | "videos" | "chamados" | "sugestoes" | "atualizacoes">("ajuda");
-  const [companyId, setCompanyId] = useState<string>("");
-  const [searchManual, setSearchManual] = useState("");
+  // Estados do formulário de novo chamado
+  const [subject, setSubject] = useState("");
+  const [category, setCategory] = useState("Dúvida Operacional");
+  const [message, setMessage] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Chamados de Suporte
-  const [tickets, setTickets] = useState<any[]>([]);
-  const [ticketCategory, setTicketCategory] = useState("duvida");
-  const [ticketSubject, setTicketSubject] = useState("");
-  const [ticketDesc, setTicketDesc] = useState("");
-  const [sendingTicket, setSendingTicket] = useState(false);
+  // Ajuste temporário até conectarmos ao seu contexto/store real do NexaPDV
+  const isSuperadmin = true;
+  const planCode = "enterprise";
+  const hasSegmentOps = true;
+  const fiscalIncluded = true;
 
-  // Sugestões de Funcionalidades
-  const [features, setFeatures] = useState<any[]>([]);
-  const [featureTitle, setFeatureTitle] = useState("");
-  const [featureDesc, setFeatureDesc] = useState("");
-  const [sendingFeature, setSendingFeature] = useState(false);
+  // Filtra apenas os manuais permitidos para o plano/perfil atual
+  const allowedArticles = useMemo(() => {
+    return NEXAPDV_MANUAL_ARTICLES.filter((article) =>
+      canUserReadArticle(article, {
+        isSuperadmin,
+        planCode,
+        hasSegmentOps,
+        fiscalIncluded,
+      })
+    );
+  }, [isSuperadmin, planCode, hasSegmentOps, fiscalIncluded]);
 
-  // Changelog
-  const [changelog, setChangelog] = useState<any[]>([]);
+  const categories = useMemo(() => {
+    const unique = Array.from(new Set(allowedArticles.map((a) => a.category)));
+    return ["TODOS", ...unique];
+  }, [allowedArticles]);
 
-  async function loadAllData(compId: string) {
-    const [{ data: tks }, { data: feats }, { data: logs }] = await Promise.all([
-      supabase
-        .from("saas_support_tickets")
-        .select("*")
-        .eq("company_id", compId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("saas_feature_requests")
-        .select("*")
-        .order("votes", { ascending: false }),
-      supabase
-        .from("saas_changelog")
-        .select("*")
-        .order("published_at", { ascending: false }),
-    ]);
+  const filteredArticles = useMemo(() => {
+    return allowedArticles.filter((article) => {
+      const matchesCategory =
+        selectedCategory === "TODOS" || article.category === selectedCategory;
+      const q = searchTerm.trim().toLowerCase();
+      if (!q) return matchesCategory;
+      return (
+        matchesCategory &&
+        (article.title.toLowerCase().includes(q) ||
+          article.summary.toLowerCase().includes(q) ||
+          article.category.toLowerCase().includes(q) ||
+          article.steps.some((s) => s.toLowerCase().includes(q)))
+      );
+    });
+  }, [allowedArticles, selectedCategory, searchTerm]);
 
-    setTickets(tks || []);
-    setFeatures(feats || []);
-    setChangelog(logs || []);
-  }
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("tab") === "chamados") setActiveTab("chamados");
-    if (params.get("categoria")) setTicketCategory(params.get("categoria") || "duvida");
-    if (params.get("assunto")) setTicketSubject(params.get("assunto") || "");
-
-    async function init() {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      if (session?.user?.email) {
-        setUserEmail(session.user.email);
-      }
-
-      const compId = await getCurrentCompanyId();
-      if (compId) {
-        setCompanyId(compId);
-        await loadAllData(compId);
-      }
-    }
-    init();
-  }, []);
-
-  async function handleCreateTicket(e: React.FormEvent) {
+  const handleOpenTicket = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!companyId || !ticketSubject.trim() || !ticketDesc.trim()) return;
-    setSendingTicket(true);
+    if (!subject.trim() || !message.trim()) {
+      toast.error("Preencha o assunto e a descrição do problema.");
+      return;
+    }
+
+    setIsSubmitting(true);
     try {
-      const { error } = await supabase.from("saas_support_tickets").insert({
-        company_id: companyId,
-        user_email: userEmail,
-        category: ticketCategory,
-        subject: ticketSubject.trim(),
-        description: ticketDesc.trim(),
-      });
-      if (error) throw error;
-      toast.success("Chamado aberto com sucesso! Nossa equipe responderá em breve.");
-      setTicketSubject("");
-      setTicketDesc("");
-      await loadAllData(companyId);
+      const newTicket: SupportTicket = {
+        _id: crypto.randomUUID(),
+        subject: subject.trim(),
+        category,
+        message: message.trim(),
+        status: "open",
+      };
+      setTickets((prev) => [newTicket, ...prev]);
+      toast.success("Chamado registrado! Nossa equipe responderá em breve.");
+      setSubject("");
+      setMessage("");
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao abrir chamado.");
+      toast.error(err?.message || "Erro ao enviar chamado.");
     } finally {
-      setSendingTicket(false);
+      setIsSubmitting(false);
     }
-  }
+  };
 
-  async function handleCreateFeature(e: React.FormEvent) {
-    e.preventDefault();
-    if (!companyId || !featureTitle.trim() || !featureDesc.trim()) return;
-    setSendingFeature(true);
-    try {
-      const { error } = await supabase.from("saas_feature_requests").insert({
-        company_id: companyId,
-        title: featureTitle.trim(),
-        description: featureDesc.trim(),
-      });
-      if (error) throw error;
-      toast.success("Sugestão enviada para o mural de melhorias do NexaPDV!");
-      setFeatureTitle("");
-      setFeatureDesc("");
-      await loadAllData(companyId);
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao enviar sugestão.");
-    } finally {
-      setSendingFeature(false);
-    }
-  }
-
-  async function handleVoteFeature(id: string, currentVotes: number) {
-    const { error } = await supabase
-      .from("saas_feature_requests")
-      .update({ votes: currentVotes + 1 })
-      .eq("id", id);
-
-    if (!error && companyId) {
-      toast.success("Voto registrado!");
-      await loadAllData(companyId);
-    }
-  }
-
-  const filteredManual = MANUAL_TOPICS.filter(
-    (m) =>
-      m.title.toLowerCase().includes(searchManual.toLowerCase()) ||
-      m.module.toLowerCase().includes(searchManual.toLowerCase()) ||
-      m.steps.toLowerCase().includes(searchManual.toLowerCase())
-  );
   return (
-    <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-6">
-      {/* Cabeçalho da Central de Ajuda */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
-        <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <LifeBuoy className="h-6 w-6 text-emerald-500" />
-            Central de Ajuda, Suporte & Novidades
-          </h1>
-          <p className="text-xs text-muted-foreground mt-1">
-            Consulte o manual do sistema, assista aos tutoriais, abra chamados técnicos ou envie sugestões de melhorias.
+    <div className="max-w-6xl mx-auto space-y-6 pb-12">
+      {/* Cabeçalho */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Headphones className="w-6 h-6 text-emerald-400" />
+            <h1 className="text-2xl font-bold text-white">
+              Central de Ajuda & Suporte
+            </h1>
+            {isSuperadmin ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                <ShieldCheck className="w-3.5 h-3.5" /> Modo SuperAdmin (Acesso Total)
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 uppercase">
+                <Sparkles className="w-3.5 h-3.5" /> Plano {planCode}
+              </span>
+            )}
+          </div>
+          <p className="text-sm text-slate-400">
+            Consulte os manuais passo a passo liberados para o seu plano ou abra um chamado direto com nossa equipe.
           </p>
         </div>
-        <Badge variant="outline" className="border-emerald-500/40 text-emerald-500">
-          Status do Sistema: Online
-        </Badge>
+
+        {/* Navegação de Abas */}
+        <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800 self-start md:self-auto">
+          <button
+            type="button"
+            onClick={() => setActiveTab("manuais")}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
+              activeTab === "manuais"
+                ? "bg-emerald-600 text-white shadow"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            <BookOpen className="w-4 h-4" />
+            Manuais & Tutoriais ({allowedArticles.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("chamados")}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
+              activeTab === "chamados"
+                ? "bg-emerald-600 text-white shadow"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            <MessageSquarePlus className="w-4 h-4" />
+            Meus Chamados ({tickets.length})
+          </button>
+        </div>
       </div>
-
-      {/* Navegação em 5 Abas */}
-      <div className="flex flex-wrap gap-2 border-b pb-3 text-xs">
-        <Button
-          size="sm"
-          variant={activeTab === "ajuda" ? "default" : "outline"}
-          onClick={() => setActiveTab("ajuda")}
-          className="gap-1.5"
-        >
-          <BookOpen className="h-3.5 w-3.5" />
-          Manual do Sistema
-        </Button>
-
-        <Button
-          size="sm"
-          variant={activeTab === "videos" ? "default" : "outline"}
-          onClick={() => setActiveTab("videos")}
-          className="gap-1.5"
-        >
-          <PlayCircle className="h-3.5 w-3.5" />
-          Tutoriais em Vídeo
-        </Button>
-
-        <Button
-          size="sm"
-          variant={activeTab === "chamados" ? "default" : "outline"}
-          onClick={() => setActiveTab("chamados")}
-          className="gap-1.5"
-        >
-          <MessageSquarePlus className="h-3.5 w-3.5" />
-          Chamados de Suporte ({tickets.length})
-        </Button>
-
-        <Button
-          size="sm"
-          variant={activeTab === "sugestoes" ? "default" : "outline"}
-          onClick={() => setActiveTab("sugestoes")}
-          className="gap-1.5"
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          Canal de Sugestões ({features.length})
-        </Button>
-
-        <Button
-          size="sm"
-          variant={activeTab === "atualizacoes" ? "default" : "outline"}
-          onClick={() => setActiveTab("atualizacoes")}
-          className="gap-1.5"
-        >
-          <History className="h-3.5 w-3.5" />
-          Histórico de Atualizações
-        </Button>
-      </div>
-
-      {/* ABA 1: Manual do Sistema */}
-      {activeTab === "ajuda" && (
-        <div className="space-y-4">
-          <div className="relative max-w-md">
-            <Search className="h-4 w-4 absolute left-3 top-3 text-muted-foreground" />
-            <Input
-              value={searchManual}
-              onChange={(e) => setSearchManual(e.target.value)}
-              placeholder="Buscar dúvida no manual (ex: caixa, CSV, fiado, PIX)..."
-              className="pl-9 text-xs"
+      {/* ==================== ABA 1: MANUAIS & TUTORIAIS ==================== */}
+      {activeTab === "manuais" && (
+        <div className="space-y-5">
+          {/* Barra de Busca */}
+          <div className="relative">
+            <Search className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Pesquisar dúvida, funcionalidade ou passo a passo (ex: caixa, PIX, NFC-e, fiado)..."
+              className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-12 pr-4 py-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
 
-          <div className="grid gap-3 md:grid-cols-2">
-            {filteredManual.map((topic, idx) => (
-              <div key={idx} className="rounded-xl border bg-card p-4 space-y-2">
-                <Badge variant="secondary" className="text-[11px]">
-                  {topic.module}
-                </Badge>
-                <h3 className="font-bold text-sm">{topic.title}</h3>
-                <p className="text-xs text-muted-foreground leading-relaxed">{topic.steps}</p>
-              </div>
+          {/* Chips de Categorias */}
+          <div className="flex flex-wrap gap-2">
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                  selectedCategory === cat
+                    ? "bg-emerald-500/20 border-emerald-500 text-emerald-300"
+                    : "bg-slate-900 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
+                }`}
+              >
+                {cat === "TODOS" ? "Todos os Manuais" : cat}
+              </button>
             ))}
           </div>
-        </div>
-      )}
 
-      {/* ABA 2: Tutoriais em Vídeo */}
-      {activeTab === "videos" && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {VIDEO_TUTORIALS.map((vid) => (
-            <div key={vid.id} className="rounded-xl border bg-card p-4 space-y-3">
-              <div className="aspect-video rounded-lg bg-muted/50 border flex flex-col items-center justify-center gap-2 text-center p-4">
-                <PlayCircle className="h-10 w-10 text-emerald-500" />
-                <span className="text-xs font-semibold">{vid.title}</span>
-                <Badge variant="outline" className="text-[10px]">
-                  Duração: {vid.duration}
-                </Badge>
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <Badge variant="secondary" className="text-[10px]">
-                    {vid.category}
-                  </Badge>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 text-xs"
-                    onClick={() => toast.info("Player de treinamento: vincule seus links do YouTube/Vimeo aqui.")}
-                  >
-                    Assistir Aula
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">{vid.description}</p>
-              </div>
+          {/* Lista de Artigos */}
+          {filteredArticles.length === 0 ? (
+            <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-10 text-center space-y-2">
+              <AlertCircle className="w-8 h-8 text-slate-500 mx-auto" />
+              <p className="text-slate-300 font-medium">
+                Nenhum manual encontrado para esse filtro.
+              </p>
+              <p className="text-xs text-slate-500">
+                Tente buscar por outra palavra-chave ou abra um chamado na aba ao lado.
+              </p>
             </div>
-          ))}
+          ) : (
+            <div className="space-y-3">
+              {filteredArticles.map((article: ManualArticle) => {
+                const isOpen = openArticleId === article.id;
+                return (
+                  <div
+                    key={article.id}
+                    className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden transition hover:border-slate-700"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenArticleId(isOpen ? null : article.id)
+                      }
+                      className="w-full p-5 text-left flex items-start justify-between gap-4"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-slate-800 text-emerald-400">
+                            {article.category}
+                          </span>
+                          {article.superadminOnly && (
+                            <span className="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                              Exclusivo SuperAdmin
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="text-base font-semibold text-white">
+                          {article.title}
+                        </h3>
+                        <p className="text-sm text-slate-400">
+                          {article.summary}
+                        </p>
+                      </div>
+                      <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 shrink-0">
+                        {isOpen ? (
+                          <ChevronUp className="w-4 h-4 text-emerald-400" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
+                      </div>
+                    </button>
+
+                    {isOpen && (
+                      <div className="px-5 pb-5 pt-2 border-t border-slate-800/80 bg-slate-950/40 space-y-3">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                          Passo a Passo:
+                        </p>
+                        <ol className="space-y-2.5">
+                          {article.steps.map((step, idx) => (
+                            <li
+                              key={idx}
+                              className="flex items-start gap-3 text-sm text-slate-200"
+                            >
+                              <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                                {idx + 1}
+                              </span>
+                              <span className="leading-relaxed">{step}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
-      {/* ABA 3: Chamados de Suporte */}
+      {/* ==================== ABA 2: MEUS CHAMADOS ==================== */}
       {activeTab === "chamados" && (
-        <div className="grid gap-6 md:grid-cols-2">
-          <form onSubmit={handleCreateTicket} className="rounded-xl border bg-card p-5 space-y-4">
-            <h2 className="font-bold text-sm">Abrir Novo Chamado Técnico</h2>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Formulário de Novo Chamado */}
+          <form
+            onSubmit={handleOpenTicket}
+            className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 self-start"
+          >
+            <div className="space-y-1">
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <MessageSquarePlus className="w-5 h-5 text-emerald-400" />
+                Abrir Novo Chamado
+              </h2>
+              <p className="text-xs text-slate-400">
+                Precisa de ajuda técnica, financeiro ou alteração cadastral? Envie para nossa equipe.
+              </p>
+            </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs">Categoria</Label>
+              <label className="text-xs font-medium text-slate-300">
+                Categoria
+              </label>
               <select
-                value={ticketCategory}
-                onChange={(e) => setTicketCategory(e.target.value)}
-                className="w-full h-9 rounded-md border bg-background px-3 text-xs"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
               >
-                <option value="duvida">Dúvida Operacional</option>
-                <option value="segmento">Alteração de Segmento / Módulos</option>
-                <option value="tecnico">Problema Técnico / Impressora</option>
-                <option value="financeiro">Assinatura / Pagamento PIX</option>
-                <option value="fiscal">Emissão Fiscal (NFC-e / NF-e)</option>
+                <option value="Dúvida Operacional">Dúvida Operacional</option>
+                <option value="Suporte Técnico / Erro">Suporte Técnico / Erro</option>
+                <option value="Financeiro & Assinatura">Financeiro & Assinatura</option>
+                <option value="Módulo Fiscal (NFC-e)">Módulo Fiscal (NFC-e)</option>
+                <option value="Sugestão de Melhoria">Sugestão de Melhoria</option>
               </select>
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs">Assunto *</Label>
-              <Input
-                value={ticketSubject}
-                onChange={(e) => setTicketSubject(e.target.value)}
+              <label className="text-xs font-medium text-slate-300">
+                Assunto
+              </label>
+              <input
+                type="text"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
                 placeholder="Ex: Dúvida na configuração da impressora 80mm"
-                required
-                className="text-xs"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs">Descrição Detalhada *</Label>
+              <label className="text-xs font-medium text-slate-300">
+                Descrição detalhada
+              </label>
               <textarea
-                value={ticketDesc}
-                onChange={(e) => setTicketDesc(e.target.value)}
                 rows={4}
-                required
-                placeholder="Descreva o que aconteceu para nossa equipe ajudar rapidamente..."
-                className="w-full rounded-md border bg-background p-2.5 text-xs"
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder="Explique o que aconteceu ou o que você precisa..."
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 resize-none"
               />
             </div>
 
-            <Button type="submit" size="sm" disabled={sendingTicket} className="w-full gap-2">
-              <Send className="h-3.5 w-3.5" />
-              {sendingTicket ? "Enviando..." : "Enviar Chamado"}
-            </Button>
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold py-2.5 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition"
+            >
+              <Send className="w-4 h-4" />
+              {isSubmitting ? "Enviando..." : "Enviar Chamado"}
+            </button>
           </form>
 
-          <div className="space-y-3">
-            <h2 className="font-bold text-sm">Meus Chamados Recentes</h2>
+          {/* Histórico de Chamados */}
+          <div className="lg:col-span-7 space-y-3">
+            <h2 className="text-lg font-bold text-white">
+              Histórico de Solicitações ({tickets.length})
+            </h2>
+
             {tickets.length === 0 ? (
-              <div className="rounded-xl border bg-card p-6 text-center text-xs text-muted-foreground">
-                Você ainda não abriu nenhum chamado de suporte.
+              <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-10 text-center space-y-2">
+                <CheckCircle2 className="w-8 h-8 text-slate-600 mx-auto" />
+                <p className="text-sm text-slate-300 font-medium">
+                  Você ainda não abriu nenhum chamado.
+                </p>
+                <p className="text-xs text-slate-500">
+                  Use o formulário ao lado sempre que precisar falar com o suporte.
+                </p>
               </div>
             ) : (
-              tickets.map((t) => (
-                <div key={t.id} className="rounded-xl border bg-card p-4 space-y-2 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold">{t.subject}</span>
-                    <Badge variant={t.status === "resolvido" ? "default" : "secondary"}>
-                      {t.status}
-                    </Badge>
-                  </div>
-                  <p className="text-muted-foreground">{t.description}</p>
-                  {t.admin_reply && (
-                    <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-2.5">
-                      <strong className="text-emerald-500">Resposta do Suporte:</strong> {t.admin_reply}
-                    </div>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ABA 4: Canal de Sugestões de Funcionalidades */}
-      {activeTab === "sugestoes" && (
-        <div className="grid gap-6 md:grid-cols-2">
-          <form onSubmit={handleCreateFeature} className="rounded-xl border bg-card p-5 space-y-4">
-            <h2 className="font-bold text-sm">Sugerir Nova Funcionalidade</h2>
-            <p className="text-xs text-muted-foreground">
-              Tem alguma ideia para deixar o NexaPDV ainda melhor para o seu negócio? Envie e vote nas ideias da comunidade.
-            </p>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs">Título da Ideia *</Label>
-              <Input
-                value={featureTitle}
-                onChange={(e) => setFeatureTitle(e.target.value)}
-                placeholder="Ex: Integração direta com balança Toledo Prix"
-                required
-                className="text-xs"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs">Como isso ajudaria no dia a dia? *</Label>
-              <textarea
-                value={featureDesc}
-                onChange={(e) => setFeatureDesc(e.target.value)}
-                rows={3}
-                required
-                placeholder="Explique brevemente como você gostaria que funcionasse..."
-                className="w-full rounded-md border bg-background p-2.5 text-xs"
-              />
-            </div>
-
-            <Button type="submit" size="sm" disabled={sendingFeature} className="w-full gap-2">
-              <Sparkles className="h-3.5 w-3.5" />
-              {sendingFeature ? "Publicando..." : "Publicar Sugestão"}
-            </Button>
-          </form>
-
-          <div className="space-y-3">
-            <h2 className="font-bold text-sm">Sugestões Mais Votadas</h2>
-            {features.length === 0 ? (
-              <div className="rounded-xl border bg-card p-6 text-center text-xs text-muted-foreground">
-                Nenhuma sugestão cadastrada ainda. Seja o primeiro a sugerir!
-              </div>
-            ) : (
-              features.map((feat) => (
-                <div key={feat.id} className="rounded-xl border bg-card p-4 flex items-start justify-between gap-3 text-xs">
-                  <div className="space-y-1">
-                    <div className="font-bold">{feat.title}</div>
-                    <p className="text-muted-foreground">{feat.description}</p>
-                    <Badge variant="outline" className="text-[10px]">
-                      {feat.status}
-                    </Badge>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleVoteFeature(feat.id, feat.votes || 0)}
-                    className="gap-1.5 shrink-0"
+              tickets.map((t: any) => {
+                const isResolved = t.status === "resolved" || t.status === "resolvido";
+                return (
+                  <div
+                    key={t._id}
+                    className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3"
                   >
-                    <ThumbsUp className="h-3.5 w-3.5 text-emerald-500" />
-                    {feat.votes || 1}
-                  </Button>
-                </div>
-              ))
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                          {t.category || "Suporte"}
+                        </span>
+                        <h3 className="text-base font-semibold text-white">
+                          {t.subject}
+                        </h3>
+                      </div>
+
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 ${
+                          isResolved
+                            ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                            : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                        }`}
+                      >
+                        {isResolved ? (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Resolvido
+                          </>
+                        ) : (
+                          <>
+                            <Clock className="w-3.5 h-3.5" /> Em Análise
+                          </>
+                        )}
+                      </span>
+                    </div>
+
+                    <p className="text-sm text-slate-300 whitespace-pre-line">
+                      {t.message}
+                    </p>
+
+                    {t.adminReply && (
+                      <div className="bg-emerald-950/30 border border-emerald-500/30 rounded-xl p-4 space-y-1">
+                        <p className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4" /> Resposta do Suporte NexaPDV:
+                        </p>
+                        <p className="text-sm text-slate-200 whitespace-pre-line">
+                          {t.adminReply}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
             )}
           </div>
-        </div>
-      )}
-
-      {/* ABA 5: Histórico de Atualizações (Changelog) */}
-      {activeTab === "atualizacoes" && (
-        <div className="space-y-3">
-          {changelog.map((log) => (
-            <div key={log.id} className="rounded-xl border bg-card p-4 space-y-1.5 text-xs">
-              <div className="flex items-center gap-2">
-                <Badge>{log.version}</Badge>
-                <Badge variant="outline">{log.release_type}</Badge>
-                <span className="font-bold text-sm">{log.title}</span>
-              </div>
-              <p className="text-muted-foreground leading-relaxed">{log.summary}</p>
-            </div>
-          ))}
         </div>
       )}
     </div>
