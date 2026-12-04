@@ -13,9 +13,9 @@ const PLAN_WEIGHT: Record<PlanTier, number> = {
 
 function normalizePlanTier(raw: unknown): PlanTier {
   const val = String(raw || "essencial").trim().toLowerCase();
-  if (val.includes("enterprise")) return "enterprise";
+  if (val.includes("enterprise") || val.includes("empresarial")) return "enterprise";
   if (val.includes("business")) return "business";
-  if (val.includes("pro")) return "pro";
+  if (val.includes("pro") || val.includes("profissional")) return "pro";
   return val in PLAN_WEIGHT ? (val as PlanTier) : "essencial";
 }
 
@@ -65,11 +65,9 @@ export function usePermissions() {
           .eq("id", profile.company_id)
           .maybeSingle(),
         supabase
-          .from("company_subscriptions" as any)
+          .from("saas_subscriptions")
           .select("plan_code, status")
           .eq("company_id", profile.company_id)
-          .order("updated_at", { ascending: false })
-          .limit(1)
           .maybeSingle(),
       ]);
 
@@ -91,7 +89,7 @@ export function usePermissions() {
         enabledModules,
       };
     },
-    staleTime: 1000 * 15,
+    staleTime: 1000 * 10,
     refetchOnWindowFocus: true,
   });
 

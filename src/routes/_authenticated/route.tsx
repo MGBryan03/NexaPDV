@@ -272,16 +272,15 @@ function AuthenticatedLayout() {
       icon: Receipt,
       visible: hasModule("sales") && (effectiveSuperadmin || canSell || cancelSaleMode !== "none"),
     },
-    {
+     {
       title: "Clientes & CRM",
       url: "/clientes",
       shortcut: "Alt+6",
       icon: HeartHandshake,
       visible:
-        hasModule("customers") &&
-        (effectiveSuperadmin ||
-          (hasPlanPro &&
-            (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none"))),
+        effectiveSuperadmin ||
+        (hasPlanPro &&
+          (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none")),
     },
     {
       title: "Controle de Caixa",
@@ -305,10 +304,9 @@ function AuthenticatedLayout() {
       shortcut: "Alt+9",
       icon: FileBarChart2,
       visible:
-        hasModule("reports") &&
-        (effectiveSuperadmin ||
-          (hasPlanPro &&
-            (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none"))),
+        effectiveSuperadmin ||
+        (hasPlanPro &&
+          (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none")),
     },
     {
       title: "Equipe & Permissões",
