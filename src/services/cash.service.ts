@@ -11,24 +11,24 @@ export function buildMovementReceipt(params: {
 }): ReceiptData {
   const label = params.kind === "sangria" ? "COMPROVANTE DE SANGRIA" : "COMPROVANTE DE SUPRIMENTO";
   return {
-    title: label,
     number: Date.now() % 100000,
-    date: new Date().toLocaleString("pt-BR"),
+    created_at: new Date().toISOString(),
     items: [
       {
-        name: `${params.kind === "sangria" ? "Retirada de Caixa" : "Reforço de Gaveta"} (${params.terminalName} · ${params.shiftLabel})`,
+        name: `${label} (${params.terminalName} - ${params.shiftLabel})`,
         qty: 1,
-        price: params.amount,
+        unit: params.amount,
+        total: params.amount,
       },
     ],
     subtotal: params.amount,
     discount: 0,
     total: params.amount,
     payment: "Dinheiro",
-    amountPaid: params.amount,
+    paid: params.amount,
     change: 0,
-    customerName: `Operador: ${params.operatorName}`,
-    customerAddress: params.reason ? `Motivo: ${params.reason}` : "Sem observação",
+    customer_name: `Operador: ${params.operatorName}`,
+    customer_address: params.reason ? `Motivo: ${params.reason}` : "Sem observação",
   };
 }
 

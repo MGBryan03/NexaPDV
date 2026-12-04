@@ -1,9 +1,3 @@
-/**
- * Biblioteca de Precisão Monetária do NexaERP / NexaPDV (Fase 32)
- * Todas as somas, subtrações, rateios de desconto e cálculos de margem
- * operam em centavos inteiros (ou milésimos no peso) para eliminar erros de ponto flutuante.
- */
-
 export function toCents(amount: number | string | null | undefined): number {
   const num = typeof amount === "string" ? Number(amount.replace(",", ".")) : Number(amount ?? 0);
   if (!Number.isFinite(num)) return 0;
@@ -28,19 +22,12 @@ export function subMoney(a: number | string | null | undefined, b: number | stri
   return fromCents(toCents(a) - toCents(b));
 }
 
-/**
- * Calcula o valor exato de um item vendido por unidade ou por peso (ex: 0.350 kg * R$ 49,90)
- */
 export function calcLineTotal(unitPrice: number, quantity: number): number {
   const priceCents = toCents(unitPrice);
   const qtyMilli = Math.round((Number(quantity || 0) + Number.EPSILON) * 1000);
   return fromCents(Math.round((priceCents * qtyMilli) / 1000));
 }
 
-/**
- * Rateia um desconto global proporcionalmente entre itens garantindo que a soma das parcelas
- * seja 100% idêntica ao desconto total (sem sobra de 1 centavo)
- */
 export function allocateDiscountCents(lineTotalsCents: number[], totalDiscountCents: number): number[] {
   const subtotal = lineTotalsCents.reduce((a, b) => a + b, 0);
   if (subtotal <= 0 || totalDiscountCents <= 0 || lineTotalsCents.length === 0) {
@@ -51,8 +38,10 @@ export function allocateDiscountCents(lineTotalsCents: number[], totalDiscountCe
   let remainder = cappedDiscount - allocated.reduce((a, b) => a + b, 0);
 
   for (let i = 0; i < allocated.length && remainder > 0; i++) {
-    if (lineTotalsCents[i] > allocated[i]) {
-      allocated[i] += 1;
+    const lineVal = lineTotalsCents[i] ?? 0;
+    const allocVal = allocated[i] ?? 0;
+    if (lineVal > allocVal) {
+      allocated[i] = allocVal + 1;
       remainder -= 1;
     }
   }

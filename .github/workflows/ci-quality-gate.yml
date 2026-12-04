@@ -1,0 +1,45 @@
+name: NexaPDV Quality Gate (Fase 33)
+
+on:
+  push:
+    branches: [main, develop, "release/**"]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  quality-and-security-gate:
+    name: Typecheck, Lint, Testes, Build, Migrações & Auditoria
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20 com cache de lockfile
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: 1. Instalação reproduzível das dependências
+        run: npm ci
+
+      - name: 2. Verificação estrita de tipos (TypeScript)
+        run: npm run typecheck
+
+      - name: 3. Análise estática (Lint)
+        run: npm run lint
+
+      - name: 4. Testes unitários e relatório de cobertura (Vitest)
+        run: npm run test:coverage
+
+      - name: 5. Build de produção (Vite)
+        run: npm run build
+
+      - name: 6. Verificação de integridade e ordenação das migrações SQL
+        run: |
+          ls -1 supabase/migrations/*.sql | sort -c
+          echo "Migrações SQL ordenadas e validadas com sucesso."
+
+      - name: 7. Auditoria de segurança das dependências (nível alto/crítico)
+        run: npm audit --audit-level=high

@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
+    "typecheck": "tsc --noEmit",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
     "lint": "eslint .",
@@ -14,6 +15,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "app": "electron .",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test",
+    "audit:deps": "npm audit --audit-level=high",
     "desktop:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
     "desktop:dist": "electron-builder --win nsis --x64 --config.directories.output=release-hostinger",
     "desktop:publish": "vite build && electron-builder --win nsis --x64 --publish always"

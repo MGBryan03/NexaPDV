@@ -35,7 +35,14 @@ export type Database = {
         last_used_at: string | null;
         created_at: string;
       }>;
-      audit_logs: TableDef;
+      audit_logs: TableDef<{
+        id: string;
+        company_id: string | null;
+        user_id: string | null;
+        action: string;
+        details: Json;
+        created_at: string;
+      }>;
       bank_accounts: TableDef<{
         id: string;
         company_id: string;
@@ -64,8 +71,10 @@ export type Database = {
       }>;
       cash_movements: TableDef<{
         id: string;
+        company_id: string | null;
         session_id: string;
         kind: string;
+        type: string | null;
         amount: number;
         reason: string | null;
         created_at: string;
@@ -438,6 +447,7 @@ export type Database = {
         category: string;
         price: number;
         cost: number;
+        cost_price: number;
         stock: number;
         min_stock: number;
         active: boolean;
@@ -636,17 +646,56 @@ export type Database = {
         resolved: boolean;
         created_at: string;
       }>;
-      sale_items: TableDef<{
-        id: string;
-        sale_id: string;
-        product_id: string;
-        product_name: string;
-        quantity: number;
-        unit_price: number;
-        price: number;
-        total: number;
-        refunded_qty: number;
-      }>;
+      sale_items: {
+        Row: {
+          id: string;
+          company_id: string | null;
+          sale_id: string;
+          product_id: string;
+          product_name: string;
+          quantity: number;
+          unit_price: number;
+          unit_cost_at_sale: number;
+          price: number;
+          total: number;
+          refunded_qty: number;
+        };
+        Insert: Partial<{
+          id: string;
+          company_id: string | null;
+          sale_id: string;
+          product_id: string;
+          product_name: string;
+          quantity: number;
+          unit_price: number;
+          unit_cost_at_sale: number;
+          price: number;
+          total: number;
+          refunded_qty: number;
+        }>;
+        Update: Partial<{
+          id: string;
+          company_id: string | null;
+          sale_id: string;
+          product_id: string;
+          product_name: string;
+          quantity: number;
+          unit_price: number;
+          unit_cost_at_sale: number;
+          price: number;
+          total: number;
+          refunded_qty: number;
+        }>;
+        Relationships: [
+          {
+            foreignKeyName: "sale_items_sale_id_fkey";
+            columns: ["sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       sale_payments: TableDef<{
         id: string;
         company_id: string;
@@ -702,6 +751,8 @@ export type Database = {
         customer_address: string | null;
         customer_phone: string | null;
         status: string;
+        payment_status: string | null;
+        cancel_reason: string | null;
         created_at: string;
         cash_session_id: string | null;
         idempotency_key: string | null;
@@ -747,6 +798,7 @@ export type Database = {
       }>;
       stock_movements: TableDef<{
         id: string;
+        company_id: string | null;
         product_id: string;
         kind: string;
         quantity: number;

@@ -89,9 +89,10 @@ export function PurchaseOrderModal({
 
     setItems((prev) => {
       const idx = prev.findIndex((i) => i.product_id === prod.id);
-      if (idx >= 0) {
+      const current = idx >= 0 ? prev[idx] : undefined;
+      if (current) {
         const copy = [...prev];
-        copy[idx] = { ...copy[idx], quantity: copy[idx].quantity + q, unit_cost: c };
+        copy[idx] = { ...current, quantity: current.quantity + q, unit_cost: c };
         return copy;
       }
       return [...prev, { product_id: prod.id, product_name: prod.name, quantity: q, unit_cost: c }];

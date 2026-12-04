@@ -1,0 +1,87 @@
+import { n as getCurrentCompanyId, r as supabase } from "./client-DFD_BGiH.mjs";
+//#region node_modules/.nitro/vite/services/ssr/assets/data-pyQ4P1RT.mjs
+/**
+* Trava de Ativação / Segurança Anti-Pirataria
+* Verifica na tabela 'user_profiles' se o status do cliente é estritamente 'ativo'.
+*/
+async function checkUserStatus() {
+	const { data: { session } } = await supabase.auth.getSession();
+	if (!session?.user) return "unauthenticated";
+	const { data: profile } = await supabase.from("user_profiles").select("status").eq("id", session.user.id).maybeSingle();
+	return profile?.status || "pendente";
+}
+var productsQuery = {
+	queryKey: ["products"],
+	queryFn: async () => {
+		if (await checkUserStatus() !== "ativo") throw new Error("Sua conta está aguardando ativação ou pendente de pagamento. Entre em contato com o suporte.");
+		const companyId = await getCurrentCompanyId();
+		if (!companyId) return [];
+		const { data, error } = await supabase.from("products").select("*").eq("company_id", companyId).order("name", { ascending: true });
+		if (error) throw error;
+		return data || [];
+	}
+};
+var openSessionQuery = {
+	queryKey: ["open-session"],
+	queryFn: async () => {
+		const companyId = await getCurrentCompanyId();
+		if (!companyId) return null;
+		const { data: { session: authSession } } = await supabase.auth.getSession();
+		const uid = authSession?.user?.id;
+		if (uid) {
+			const { data: ownSession } = await supabase.from("cash_sessions").select("*").eq("company_id", companyId).eq("status", "open").eq("user_id", uid).order("opened_at", { ascending: false }).limit(1).maybeSingle();
+			if (ownSession) return ownSession;
+		}
+		const { data, error } = await supabase.from("cash_sessions").select("*").eq("company_id", companyId).eq("status", "open").order("opened_at", { ascending: false }).limit(1).maybeSingle();
+		if (error) throw error;
+		return data;
+	}
+};
+async function sessionSummary(sessionId, openingAmount) {
+	if (await checkUserStatus() !== "ativo") throw new Error("Acesso bloqueado por falta de ativação da licença.");
+	const companyId = await getCurrentCompanyId();
+	if (!companyId) throw new Error("Empresa não identificada.");
+	const { data: sales, error: salesError } = await supabase.from("sales").select("*").eq("cash_session_id", sessionId).eq("company_id", companyId);
+	if (salesError) throw salesError;
+	let movs = [];
+	try {
+		const { data } = await supabase.from("cash_movements").select("*").eq("session_id", sessionId).order("created_at", { ascending: false });
+		movs = data || [];
+	} catch (e) {
+		console.log("Tabela cash_movements sem registros.");
+	}
+	const byMethod = {
+		dinheiro: 0,
+		pix: 0,
+		debito: 0,
+		credito: 0
+	};
+	let totalSales = 0, supAmount = 0, sanAmount = 0;
+	for (const s of sales || []) {
+		if (s.status === "cancelled") continue;
+		const amt = Number(s.total_amount ?? s.total ?? 0);
+		totalSales += amt;
+		if (s.payment_method && s.payment_method in byMethod) byMethod[s.payment_method] = (byMethod[s.payment_method] ?? 0) + amt;
+	}
+	for (const m of movs) {
+		const val = Number(m.amount || 0);
+		if (m.kind === "suprimento") supAmount += val;
+		if (m.kind === "sangria") sanAmount += val;
+	}
+	const expectedCash = openingAmount + (byMethod["dinheiro"] ?? 0) + supAmount - sanAmount;
+	const validCount = (sales || []).filter((s) => s.status !== "cancelled").length;
+	return {
+		totalSales,
+		byMethod,
+		supAmount,
+		sanAmount,
+		sup: supAmount,
+		san: sanAmount,
+		expectedCash,
+		movs,
+		salesCount: validCount,
+		count: validCount
+	};
+}
+//#endregion
+export { sessionSummary as i, openSessionQuery as n, productsQuery as r, checkUserStatus as t };

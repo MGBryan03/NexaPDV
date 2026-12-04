@@ -49,7 +49,7 @@ export async function requestSaleRefund(input: {
     managerPin: validated.managerPin,
     items: validated.mode === "parcial" ? validated.items : null,
     returnToStock: validated.returnToStock,
-    idempotencyKey: validated.idempotencyKey || crypto.randomUUID(),
+    idempotencyKey: (validated as { idempotencyKey?: string }).idempotencyKey || input.idempotencyKey || crypto.randomUUID(),
   });
 }
 
@@ -98,11 +98,11 @@ export function buildSaleReprintReceipt(s: SaleWithSummary): ReceiptData {
     payment: s.payment_method,
     paid,
     change,
-    customer_name: s.customer_name,
-    customer_address: reasonsText
+    customer_name: s.customer_name ?? undefined,
+    customer_address: (reasonsText
       ? `Estorno (${brl(refunded)}): ${reasonsText}`
-      : s.customer_address,
-    customer_phone: s.customer_phone,
+      : s.customer_address) ?? undefined,
+    customer_phone: s.customer_phone ?? undefined,
   };
 }
 
@@ -126,7 +126,7 @@ export function buildRefundVoucherReceipt(s: SaleWithSummary, r: SaleRefund): Re
     change: 0,
     customer_name: s.customer_name || "Comprovante de Estorno",
     customer_address: `Motivo: ${r.refund_reason}`,
-    customer_phone: s.customer_phone,
+    customer_phone: s.customer_phone ?? undefined,
   };
 }
 

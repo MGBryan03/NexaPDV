@@ -61,6 +61,8 @@ export function DesktopStationPanel() {
     );
   }
 
+  const activeStation = station;
+
   async function handleToggleStartup(next: boolean) {
     const res = await window.nexaDesktop!.setOpenAtLogin(next);
     toast.success(
@@ -71,7 +73,7 @@ export function DesktopStationPanel() {
     qc.invalidateQueries({ queryKey: ["desktop-station-info"] });
   }
 
-  async function handleSavePrinter(patch: Partial<typeof station.printerPrefs>) {
+  async function handleSavePrinter(patch: Partial<typeof activeStation.printerPrefs>) {
     await window.nexaDesktop!.savePrinterPrefs(patch);
     toast.success("Preferências de impressão salvas nesta estação!");
     qc.invalidateQueries({ queryKey: ["desktop-station-info"] });
@@ -83,11 +85,11 @@ export function DesktopStationPanel() {
       const html = `
         <html><body style="font-family:monospace;font-size:12px;width:270px;margin:0;padding:8px;">
           <div style="text-align:center;font-weight:bold;">NEXAPDV — TESTE DE ESTAÇÃO</div>
-          <div style="text-align:center;">Terminal: ${station.terminalId}</div>
+          <div style="text-align:center;">Terminal: ${activeStation.terminalId}</div>
           <hr/>
-          <div>Impressora Cupom: ${station.printerPrefs.receiptPrinter || "Padrão do Windows"}</div>
-          <div>Impressora Cozinha: ${station.printerPrefs.kitchenPrinter || "Mesma do Cupom"}</div>
-          <div>Largura Papel: ${station.printerPrefs.paperWidth}</div>
+          <div>Impressora Cupom: ${activeStation.printerPrefs.receiptPrinter || "Padrão do Windows"}</div>
+          <div>Impressora Cozinha: ${activeStation.printerPrefs.kitchenPrinter || "Mesma do Cupom"}</div>
+          <div>Largura Papel: ${activeStation.printerPrefs.paperWidth}</div>
           <div>Data/Hora: ${new Date().toLocaleString("pt-BR")}</div>
           <hr/>
           <div style="text-align:center;">Impressão silenciosa OK!</div>

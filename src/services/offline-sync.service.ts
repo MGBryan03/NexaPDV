@@ -238,9 +238,8 @@ export async function refreshOfflineLicenseAndCatalog(): Promise<void> {
     });
   }
 
-  await supabase
-    .from("offline_terminals" as any)
-    .upsert(
+  try {
+    await supabase.from("offline_terminals" as any).upsert(
       {
         company_id: companyId,
         terminal_id: info.terminalId,
@@ -249,9 +248,12 @@ export async function refreshOfflineLicenseAndCatalog(): Promise<void> {
         status: "active",
       },
       { onConflict: "company_id,terminal_id" },
-    )
-    .catch(() => {});
+    );
+  } catch {
+    // Ignora falha não bloqueante ao registrar heartbeat do terminal
+  }
 }
+
 export async function getCachedOfflineCatalog() {
   const companyId = await resolveOfflineCompanyId();
   if (!companyId) return { products: [], customers: [], lastSyncAt: null };

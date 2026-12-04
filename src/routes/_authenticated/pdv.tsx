@@ -369,7 +369,7 @@ function PDVPage() {
 
   function handleSuspendSale() {
     if (!cart.length) return toast.error("O carrinho está vazio.");
-    suspendCurrentSale(cart, discount, customerName, customerPhone, customerAddress);
+    suspendCurrentSale({ discount, customerName, customerPhone, customerAddress });
     setCart([]);
     setDiscount("");
     setCustomerName("");
@@ -419,24 +419,30 @@ function PDVPage() {
         variantProduct
       )
         return;
-      if (e.key === shortcuts.focusSearch) {
+      if (e.key === shortcuts.focus_search) {
         e.preventDefault();
         scanRef.current?.focus();
-      } else if (e.key === shortcuts.openPayment) {
+      } else if (
+        e.key === (shortcuts as any).finish_sale ||
+        e.key === (shortcuts as any).open_payment
+      ) {
         e.preventDefault();
         openPaymentModal();
-      } else if (e.key === shortcuts.focusDiscount) {
+      } else if (e.key === shortcuts.focus_discount) {
         e.preventDefault();
         if (discountMode !== "none") discountRef.current?.focus();
-      } else if (e.key === shortcuts.suspendSale) {
+      } else if (e.key === shortcuts.suspend_sale) {
         e.preventDefault();
         if (hasPlanPro) handleSuspendSale();
         else toast.info("Vendas em espera estão disponíveis a partir do Plano Pro.");
-      } else if (e.key === shortcuts.openSuspended) {
+      } else if (
+        e.key === (shortcuts as any).view_suspended ||
+        e.key === (shortcuts as any).open_suspended
+      ) {
         e.preventDefault();
         if (hasPlanPro) setSuspendedOpen(true);
         else toast.info("Vendas em espera estão disponíveis a partir do Plano Pro.");
-      } else if (e.key === shortcuts.clearCart && cart.length && !e.ctrlKey) {
+      } else if (e.key === (shortcuts as any).clear_sale && cart.length && !e.ctrlKey) {
         if ((e.target as HTMLElement)?.tagName === "INPUT") return;
         e.preventDefault();
         setCart([]);
@@ -702,7 +708,7 @@ function PDVPage() {
                   className="h-8 text-xs"
                 >
                   <PauseCircle className="h-3.5 w-3.5 mr-1 text-amber-400" />
-                  Pausar ({shortcuts.suspendSale})
+                  Pausar ({shortcuts.suspend_sale})
                 </Button>
                 <Button
                   type="button"
@@ -797,7 +803,7 @@ function PDVPage() {
             autoFocus
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            placeholder={`Código de barras, SKU ou nome (${shortcuts.focusSearch})`}
+            placeholder={`Código de barras, SKU ou nome (${shortcuts.focus_search})`}
             className="h-14 pl-11 text-lg"
           />
           {matches.length > 0 && (
@@ -923,7 +929,7 @@ function PDVPage() {
           <h2 className="text-xl font-bold uppercase">Cupom Atual</h2>
           {cart.length > 0 && (
             <Button variant="ghost" size="sm" onClick={() => setCart([])}>
-              Limpar ({shortcuts.clearCart})
+              Limpar ({(shortcuts as any).clear_sale || "ESC"})
             </Button>
           )}
         </div>
@@ -1005,7 +1011,7 @@ function PDVPage() {
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2 text-sm">
                 <span className="text-muted-foreground">
-                  Desconto R$ ({shortcuts.focusDiscount})
+                  Desconto R$ ({shortcuts.focus_discount})
                   {discountMode === "limited" && ` · Máx ${maxDiscountPercent}%`}
                 </span>
                 <Input
@@ -1034,7 +1040,7 @@ function PDVPage() {
             disabled={!cart.length || exceedsDiscountLimit}
             onClick={openPaymentModal}
           >
-            Finalizar ({shortcuts.openPayment})
+            Finalizar ({(shortcuts as any).finish_sale || "F12"})
           </Button>
         </div>
       </div>

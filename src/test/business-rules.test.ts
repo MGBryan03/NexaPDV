@@ -26,7 +26,7 @@ describe("Regras Comerciais do PDV", () => {
   it("adiciona produtos ao carrinho e bloqueia quando ultrapassa o estoque", () => {
     let cart = addProductToCart([], mockBeer);
     cart = addProductToCart(cart, mockBeer);
-    expect(cart[0].qty).toBe(2);
+    expect(cart[0]?.qty).toBe(2);
 
     expect(() => addProductToCart(cart, mockBeer)).toThrow(/Estoque insuficiente/i);
   });

@@ -751,7 +751,7 @@ function FiscalModulePage() {
                     <Button
                       size="sm"
                       variant="secondary"
-                      onClick={() => printFiscalDanfe(doc, current)}
+                      onClick={() => printFiscalDanfe(doc, current ?? undefined)}
                     >
                       Imprimir DANFE
                     </Button>

@@ -2,7 +2,7 @@ import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 
 /**
  * Trava de Ativação / Segurança Anti-Pirataria
- * Verifica na tabela 'user_profiles' se o status do cliente é stritamente 'ativo'.
+ * Verifica na tabela 'user_profiles' se o status do cliente é estritamente 'ativo'.
  */
 export async function checkUserStatus() {
   const { data: { session } } = await supabase.auth.getSession();
@@ -108,19 +108,34 @@ export async function sessionSummary(sessionId: string, openingAmount: number) {
   const byMethod: Record<string, number> = { dinheiro: 0, pix: 0, debito: 0, credito: 0 };
   let totalSales = 0, supAmount = 0, sanAmount = 0;
 
-  sales?.forEach((s) => {
-    const amt = Number(s.total_amount) || 0;
+  for (const s of sales || []) {
+    if (s.status === "cancelled") continue;
+    const amt = Number(s.total_amount ?? s.total ?? 0);
     totalSales += amt;
-    if (s.payment_method && s.payment_method in byMethod) byMethod[s.payment_method] += amt;
-  });
+    if (s.payment_method && s.payment_method in byMethod) {
+      byMethod[s.payment_method] = (byMethod[s.payment_method] ?? 0) + amt;
+    }
+  }
 
-  movs.forEach((m) => {
-    const amt = Number(m.amount) || 0;
-    if (m.kind === "suprimento") supAmount += amt;
-    if (m.kind === "sangria") sanAmount += amt;
-  });
+  for (const m of movs) {
+    const val = Number(m.amount || 0);
+    if (m.kind === "suprimento") supAmount += val;
+    if (m.kind === "sangria") sanAmount += val;
+  }
 
-  const expectedCash = openingAmount + byMethod.dinheiro + supAmount - sanAmount;
+  const expectedCash = openingAmount + (byMethod["dinheiro"] ?? 0) + supAmount - sanAmount;
+  const validCount = (sales || []).filter((s) => s.status !== "cancelled").length;
 
-  return { count: sales?.length || 0, total: totalSales, sup: supAmount, san: sanAmount, expectedCash, byMethod, movs };
+  return {
+    totalSales,
+    byMethod,
+    supAmount,
+    sanAmount,
+    sup: supAmount,
+    san: sanAmount,
+    expectedCash,
+    movs,
+    salesCount: validCount,
+    count: validCount,
+  };
 }

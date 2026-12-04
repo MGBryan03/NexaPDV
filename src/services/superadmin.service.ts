@@ -257,7 +257,7 @@ export async function approveSaasInvoicePayment(invoiceId: string): Promise<void
   if (invErr || !inv) throw new Error(invErr?.message || "Fatura não encontrada.");
 
   const now = new Date();
-  const daysToAdd = inv.billing_cycle === "yearly" ? 365 : 30;
+const daysToAdd = (inv as { billing_cycle?: string }).billing_cycle === "yearly" ? 365 : 30;
   const newExpiresAt = new Date(now.getTime() + daysToAdd * 24 * 60 * 60 * 1000).toISOString();
 
   // 1. Marca a fatura como paga

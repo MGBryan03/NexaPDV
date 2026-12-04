@@ -8,6 +8,10 @@ export type AdvancedPaymentMethod =
   | "vale_presente"
   | "credito_cliente";
 
+export interface PaymentSplitItem {
+  method: AdvancedPaymentMethod;
+  amount: number;
+}
 export interface PaymentFeeConfig {
   id: string;
   company_id: string;

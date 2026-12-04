@@ -146,7 +146,7 @@ export async function getFiscalSettings(companyId: string): Promise<FiscalSettin
 export async function saveFiscalSettings(record: FiscalSettingsRecord): Promise<void> {
   const { error } = await supabase
     .from("fiscal_settings")
-    .upsert({ ...record, updated_at: new Date().toISOString() }, { onConflict: "company_id" });
+    .upsert({ ...record, updated_at: new Date().toISOString() } as any, { onConflict: "company_id" });
   if (error) throw new Error(error.message);
 }
 export async function listProductFiscalProfiles(
@@ -397,7 +397,7 @@ export async function issueFiscalDocument(params: {
   const nextField = params.docModel === "65" ? "nfce_next_number" : "nfe_next_number";
   await supabase
     .from("fiscal_settings")
-    .update({ [nextField]: docNumber + 1, updated_at: issuedAt })
+    .update({ [nextField]: docNumber + 1, updated_at: issuedAt } as any)
     .eq("company_id", params.companyId);
 
   return inserted as FiscalDocumentRecord;

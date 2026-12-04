@@ -177,11 +177,11 @@ function MinhaAssinaturaPage() {
   }, [dbPlans]);
 
   const pendingInvoice = useMemo(
-    () => invoices.find((inv) => inv.status === "pending" || inv.status === "awaiting_approval") || null,
+    () => invoices.find((inv) => inv.status === "pending" || inv.status === ("awaiting_approval" as string)) || null,
     [invoices]
   );
 
-  const hasPendingPayment = sub?.status === "pending_payment" || Boolean(pendingInvoice);
+  const hasPendingPayment = sub?.status === ("pending_payment" as string) || Boolean(pendingInvoice);
 
   const daysRemaining = useMemo(() => {
     if (!sub?.expires_at) return null;

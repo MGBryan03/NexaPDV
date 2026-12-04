@@ -83,7 +83,7 @@ export async function listSegmentOrders(): Promise<SegmentOrderRecord[]> {
     .order("created_at", { ascending: false });
 
   if (error) throw error;
-  return ((data || []) as SegmentOrderRecord[]).map((item) => ({
+return ((data || []) as unknown as SegmentOrderRecord[]).map((item) => ({
     ...item,
     total_amount: Number(item.total_amount || 0),
   }));
