@@ -11,8 +11,7 @@ import {
   Store,
 } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/lib/supabase";
-import { useAuth } from "@/contexts/AuthContext";
+import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,52 +30,47 @@ interface CsvProductRow {
 }
 
 function OnboardingWizardPage() {
-  const { user } = useAuth();
   const navigate = useNavigate();
-
-  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [companyId, setCompanyId] = useState<string>("");
+  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [savingStore, setSavingStore] = useState(false);
 
-  // Dados do Assistente de Configuração
+  // Etapa 1: Dados da Loja
   const [storeName, setStoreName] = useState("");
   const [phone, setPhone] = useState("");
   const [pixKey, setPixKey] = useState("");
   const [address, setAddress] = useState("");
   const [printerWidth, setPrinterWidth] = useState<"58mm" | "80mm">("80mm");
 
-  // Dados da Importação Inicial de Produtos
+  // Etapa 2: Importação CSV
   const [parsedProducts, setParsedProducts] = useState<CsvProductRow[]>([]);
   const [importingProducts, setImportingProducts] = useState(false);
 
   useEffect(() => {
     async function loadCompany() {
-      if (!user?.id) return;
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("company_id")
-        .eq("id", user.id)
-        .single();
-
-      if (profile?.company_id) {
-        setCompanyId(profile.company_id);
+      const compId = await getCurrentCompanyId();
+      if (compId) {
+        setCompanyId(compId);
         const { data: comp } = await supabase
           .from("companies")
-          .select("name, phone, pix_key, address")
-          .eq("id", profile.company_id)
+          .select("*")
+          .eq("id", compId)
           .single();
 
         if (comp) {
           setStoreName(comp.name || "");
-          setPhone(comp.phone || "");
-          setPixKey(comp.pix_key || "");
-          setAddress(comp.address || "");
+          setPhone((comp as any).phone || "");
+          setPixKey((comp as any).pix_key || "");
+          setAddress((comp as any).address || "");
         }
+      }
+      const savedWidth = localStorage.getItem("nexapdv_printer_width");
+      if (savedWidth === "58mm" || savedWidth === "80mm") {
+        setPrinterWidth(savedWidth);
       }
     }
     loadCompany();
-  }, [user?.id]);
-
+  }, []);
   async function handleSaveStoreConfig(e: React.FormEvent) {
     e.preventDefault();
     if (!companyId || !storeName.trim()) {
@@ -188,7 +182,7 @@ function OnboardingWizardPage() {
       setImportingProducts(false);
     }
   }
-    return (
+  return (
     <div className="max-w-4xl mx-auto p-4 md:p-6 space-y-6">
       {/* Cabeçalho do Onboarding */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
