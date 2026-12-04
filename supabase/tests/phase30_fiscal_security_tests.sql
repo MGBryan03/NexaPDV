@@ -25,7 +25,7 @@ BEGIN
     (v_user_cashier, 'caixa.semperm@nexapdv.test')
   ON CONFLICT (id) DO NOTHING;
 
-  INSERT INTO public.company_users (company_id, user_id, role, active, permissions) VALUES
+  INSERT INTO public.user_profiles (id, company_id, role, status) (company_id, user_id, role, active, permissions) VALUES
     (v_comp_a, v_user_admin, 'admin', true, '{"fiscal": true}'::jsonb),
     (v_comp_a, v_user_cashier, 'cashier', true, '{"fiscal": false}'::jsonb)
   ON CONFLICT (company_id, user_id) DO UPDATE SET role = EXCLUDED.role, permissions = EXCLUDED.permissions, active = true;

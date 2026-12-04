@@ -30,7 +30,7 @@ interface CsvProductRow {
   name: string;
   barcode: string;
   price: number;
-  cost_price: number;
+  cost: number;
   stock: number;
 }
 
@@ -224,7 +224,7 @@ function OnboardingWizardPage() {
           name,
           barcode: cols[1] || "",
           price: Number(String(cols[2] || "0").replace(",", ".")) || 0,
-          cost_price: Number(String(cols[3] || "0").replace(",", ".")) || 0,
+          cost: Number(String(cols[3] || "0").replace(",", ".")) || 0,
           stock: Number(String(cols[4] || "0").replace(",", ".")) || 0,
         });
       }
@@ -244,7 +244,7 @@ function OnboardingWizardPage() {
         name: p.name,
         barcode: p.barcode || null,
         price: p.price,
-        cost_price: p.cost_price,
+        cost: p.cost,
         stock: p.stock,
         active: true,
       }));
@@ -438,7 +438,7 @@ function OnboardingWizardPage() {
                       <td className="p-2 font-medium">{item.name}</td>
                       <td className="p-2 text-muted-foreground">{item.barcode || "—"}</td>
                       <td className="p-2 text-right">R$ {item.price.toFixed(2)}</td>
-                      <td className="p-2 text-right">R$ {item.cost_price.toFixed(2)}</td>
+                      <td className="p-2 text-right">R$ {item.cost.toFixed(2)}</td>
                       <td className="p-2 text-right">{item.stock}</td>
                     </tr>
                   ))}

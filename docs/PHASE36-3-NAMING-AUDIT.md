@@ -73,34 +73,18 @@ _Tabela NÃO existe no Supabase Dev._
 
 ## 2. Ocorrências no Código, Migrations e Edge Functions
 
-### Termo `cost_price` (18 ocorrências)
-- **Arquivos (6):** `src/integrations/supabase/types.ts`, `src/routes/_authenticated/onboarding.tsx`, `src/services/financial-erp.service.ts`, `supabase/migrations/202612040007_phase32_commercial_financial_integrity.sql`, `supabase/tests/phase32_integrated_commercial_test.sql`, `supabase/tests/phase33_integration_concurrency_load.sql`
-  - `src/integrations/supabase/types.ts:450` → `cost_price: number;`
-  - `src/routes/_authenticated/onboarding.tsx:33` → `cost_price: number;`
-  - `src/routes/_authenticated/onboarding.tsx:227` → `cost_price: Number(String(cols[3] || "0").replace(",", ".")) || 0,`
-  - `src/routes/_authenticated/onboarding.tsx:247` → `cost_price: p.cost_price,`
-  - `src/routes/_authenticated/onboarding.tsx:441` → `<td className="p-2 text-right">R$ {item.cost_price.toFixed(2)}</td>`
+### Termo `cost_price` (2 ocorrências)
+- **Arquivos (1):** `src/services/financial-erp.service.ts`
   - `src/services/financial-erp.service.ts:439` → `.select("quantity, cost_price, sale_id, created_at")`
   - `src/services/financial-erp.service.ts:449` → `(acc: number, item: any) => acc + Number(item.quantity || 0) * Number(item.cost_price || 0),`
-  - `supabase/migrations/202612040007_phase32_commercial_financial_integrity.sql:9` → `ALTER COLUMN cost_price TYPE numeric(14,4) USING ROUND(COALESCE(cost_price, 0)::numeric, 4),`
-  - `supabase/migrations/202612040007_phase32_commercial_financial_integrity.sql:20` → `SET unit_cost_at_sale = COALESCE(p.cost_price, 0)`
-  - `supabase/migrations/202612040007_phase32_commercial_financial_integrity.sql:24` → `AND COALESCE(p.cost_price, 0) > 0;`
-  - `supabase/migrations/202612040007_phase32_commercial_financial_integrity.sql:104` → `SELECT COALESCE(stock, 0), COALESCE(cost_price, 0)`
-  - `supabase/migrations/202612040007_phase32_commercial_financial_integrity.sql:146` → `cost_price = v_new_cost,`
-  - `supabase/migrations/202612040007_phase32_commercial_financial_integrity.sql:155` → `'cost_price', v_new_cost`
-  - `supabase/tests/phase32_integrated_commercial_test.sql:23` → `INSERT INTO public.products (id, company_id, name, price, cost_price, stock, active)`
-  - `supabase/tests/phase32_integrated_commercial_test.sql:25` → `ON CONFLICT (id) DO UPDATE SET stock = 10, cost_price = 10.00, price = 30.00;`
-  - `supabase/tests/phase32_integrated_commercial_test.sql:37` → `SELECT stock, cost_price INTO v_stock_after, v_cost_after`
-  - `supabase/tests/phase33_integration_concurrency_load.sql:24` → `INSERT INTO public.products (id, company_id, name, sku, barcode, price, cost_price, stock, active)`
-  - `supabase/tests/phase33_integration_concurrency_load.sql:54` → `INSERT INTO public.products (company_id, name, sku, barcode, price, cost_price, stock, active)`
 
 ### Termo `.cost` (34 ocorrências)
 - **Arquivos (10):** `src/features/purchasing/PurchaseOrderModal.tsx`, `src/routes/_authenticated/onboarding.tsx`, `src/routes/_authenticated/produtos.tsx`, `src/services/catalog.service.ts`, `src/services/dashboard.service.ts`, `src/services/financial-erp.service.ts`, `src/services/purchasing.service.ts`, `src/services/reports.service.ts`, `supabase/migrations/202612040001_baseline_schema_v1_20.sql`, `supabase/migrations/202612040007_phase32_commercial_financial_integrity.sql`
   - `src/features/purchasing/PurchaseOrderModal.tsx:87` → `const c = Number((itemCost || String(prod.cost || 0)).replace(",", "."));`
   - `src/features/purchasing/PurchaseOrderModal.tsx:206` → `if (found) setItemCost(String(found.cost || ""));`
   - `src/features/purchasing/PurchaseOrderModal.tsx:213` → `{p.name} (Custo atual: {brl(p.cost || 0)})`
-  - `src/routes/_authenticated/onboarding.tsx:247` → `cost_price: p.cost_price,`
-  - `src/routes/_authenticated/onboarding.tsx:441` → `<td className="p-2 text-right">R$ {item.cost_price.toFixed(2)}</td>`
+  - `src/routes/_authenticated/onboarding.tsx:247` → `cost: p.cost,`
+  - `src/routes/_authenticated/onboarding.tsx:441` → `<td className="p-2 text-right">R$ {item.cost.toFixed(2)}</td>`
   - `src/routes/_authenticated/produtos.tsx:233` → `setCost(String(p.cost ?? 0));`
   - `src/routes/_authenticated/produtos.tsx:594` → `<td className="text-right font-mono text-xs">{brl(p.cost)}</td>`
   - `src/services/catalog.service.ts:55` → `String(p.cost ?? 0).replace(".", ","),`
@@ -123,8 +107,8 @@ _Tabela NÃO existe no Supabase Dev._
   - `src/services/reports.service.ts:430` → `(prodRes.data || []).forEach((p) => pMap.set(p.id, { name: p.name, cost: Number(p.cost || 0) }));`
   - _... e mais 9 ocorrências._
 
-### Termo `cost:` (57 ocorrências)
-- **Arquivos (13):** `src/features/purchasing/PurchaseOrderModal.tsx`, `src/integrations/supabase/types.ts`, `src/repositories/catalog.repository.ts`, `src/routes/_authenticated/compras.tsx`, `src/routes/_authenticated/produtos.tsx`, `src/services/catalog.service.ts`, `src/services/commercial-reconciliation.service.ts`, `src/services/dashboard.service.ts`, `src/services/demo-environment.service.ts`, `src/services/purchasing.service.ts`, `src/services/reports.service.ts`, `src/test/business-rules.test.ts`, `src/types/database.ts`
+### Termo `cost:` (60 ocorrências)
+- **Arquivos (14):** `src/features/purchasing/PurchaseOrderModal.tsx`, `src/integrations/supabase/types.ts`, `src/repositories/catalog.repository.ts`, `src/routes/_authenticated/compras.tsx`, `src/routes/_authenticated/onboarding.tsx`, `src/routes/_authenticated/produtos.tsx`, `src/services/catalog.service.ts`, `src/services/commercial-reconciliation.service.ts`, `src/services/dashboard.service.ts`, `src/services/demo-environment.service.ts`, `src/services/purchasing.service.ts`, `src/services/reports.service.ts`, `src/test/business-rules.test.ts`, `src/types/database.ts`
   - `src/features/purchasing/PurchaseOrderModal.tsx:19` → `unit_cost: number;`
   - `src/features/purchasing/PurchaseOrderModal.tsx:60` → `return (data || []) as Array<{ id: string; name: string; cost: number }>;`
   - `src/features/purchasing/PurchaseOrderModal.tsx:95` → `copy[idx] = { ...current, quantity: current.quantity + q, unit_cost: c };`
@@ -132,10 +116,13 @@ _Tabela NÃO existe no Supabase Dev._
   - `src/integrations/supabase/types.ts:426` → `old_cost: number | null;`
   - `src/integrations/supabase/types.ts:427` → `new_cost: number | null;`
   - `src/integrations/supabase/types.ts:449` → `cost: number;`
-  - `src/integrations/supabase/types.ts:478` → `unit_cost: number;`
+  - `src/integrations/supabase/types.ts:477` → `unit_cost: number;`
   - `src/repositories/catalog.repository.ts:50` → `old_cost: number | null;`
   - `src/repositories/catalog.repository.ts:51` → `new_cost: number | null;`
   - `src/routes/_authenticated/compras.tsx:399` → `unit_cost: s.best_cost || s.last_cost,`
+  - `src/routes/_authenticated/onboarding.tsx:33` → `cost: number;`
+  - `src/routes/_authenticated/onboarding.tsx:227` → `cost: Number(String(cols[3] || "0").replace(",", ".")) || 0,`
+  - `src/routes/_authenticated/onboarding.tsx:247` → `cost: p.cost,`
   - `src/routes/_authenticated/produtos.tsx:268` → `cost: num(cost),`
   - `src/services/catalog.service.ts:16` → `cost: number;`
   - `src/services/catalog.service.ts:104` → `cost: parseNum(cols[9]),`
@@ -147,20 +134,17 @@ _Tabela NÃO existe no Supabase Dev._
   - `src/services/dashboard.service.ts:22` → `stagnantProducts: { id: string; name: string; stock: number; cost: number; totalCost: number; daysSinceLastSale: number | null }[];`
   - `src/services/dashboard.service.ts:139` → `cost: number;`
   - `src/services/dashboard.service.ts:285` → `cost: Number(p.cost || 0),`
-  - `src/services/demo-environment.service.ts:8` → `cost: number;`
-  - `src/services/demo-environment.service.ts:62` → `{ id: "demo-p1", sku: "NEX-001", barcode: "7891000001011", name: "Café Especial Torrado 500g", category: "Mercearia", price: 24.9, cost: 14.`
-  - `src/services/demo-environment.service.ts:63` → `{ id: "demo-p2", sku: "NEX-002", barcode: "7891000001028", name: "Água Mineral sem Gás 500ml", category: "Bebidas", price: 3.5, cost: 1.2, s`
-  - _... e mais 32 ocorrências._
+  - _... e mais 35 ocorrências._
 
 ### Termo `"cost"` (0 ocorrências)
 _Nenhuma ocorrência._
 
-### Termo `'cost'` (0 ocorrências)
-_Nenhuma ocorrência._
+### Termo `'cost'` (1 ocorrências)
+- **Arquivos (1):** `supabase/migrations/202612040007_phase32_commercial_financial_integrity.sql`
+  - `supabase/migrations/202612040007_phase32_commercial_financial_integrity.sql:155` → `'cost', v_new_cost`
 
-### Termo `stock_qty` (1 ocorrências)
-- **Arquivos (1):** `supabase/tests/phase27_isolation_tests.sql`
-  - `supabase/tests/phase27_isolation_tests.sql:13` → `INSERT INTO public.products (id, company_id, name, price, stock_qty) VALUES`
+### Termo `stock_qty` (0 ocorrências)
+_Nenhuma ocorrência._
 
 ### Termo `.stock` (107 ocorrências)
 - **Arquivos (20):** `src/features/pdv/CatalogSelectorsModal.tsx`, `src/repositories/catalog.repository.ts`, `src/routes/_authenticated/dashboard.tsx`, `src/routes/_authenticated/onboarding.tsx`, `src/routes/_authenticated/pdv.tsx`, `src/routes/_authenticated/produtos.tsx`, `src/services/catalog.service.ts`, `src/services/dashboard.service.ts`, `src/services/offline-sync.service.ts`, `src/services/pdv.service.ts`, `src/services/purchasing.service.ts`, `src/services/reports.service.ts`, `src/test/phase35-e2e-homologation.test.ts`, `supabase/functions/nexapdv-api/index.ts`, `supabase/migrations/202612040001_baseline_schema_v1_20.sql`, `supabase/migrations/202612040003_phase28_nexa_connect_omnichannel.sql`, `supabase/migrations/202612040007_phase32_commercial_financial_integrity.sql`, `supabase/tests/phase28_omnichannel_tests.sql`, `supabase/tests/phase32_integrated_commercial_test.sql`, `supabase/tests/phase33_integration_concurrency_load.sql`
@@ -196,11 +180,11 @@ _Nenhuma ocorrência._
   - `src/features/usuarios/RoleEditorModal.tsx:82` → `can_move_stock: canMoveStock,`
   - `src/integrations/supabase/types.ts:148` → `can_move_stock: boolean;`
   - `src/integrations/supabase/types.ts:438` → `stock: number;`
-  - `src/integrations/supabase/types.ts:451` → `stock: number;`
-  - `src/integrations/supabase/types.ts:452` → `min_stock: number;`
-  - `src/integrations/supabase/types.ts:467` → `ideal_stock: number;`
-  - `src/integrations/supabase/types.ts:723` → `returned_to_stock: boolean;`
-  - `src/integrations/supabase/types.ts:886` → `adjust_stock: { Args: Record<string, unknown>; Returns: undefined };`
+  - `src/integrations/supabase/types.ts:450` → `stock: number;`
+  - `src/integrations/supabase/types.ts:451` → `min_stock: number;`
+  - `src/integrations/supabase/types.ts:466` → `ideal_stock: number;`
+  - `src/integrations/supabase/types.ts:722` → `returned_to_stock: boolean;`
+  - `src/integrations/supabase/types.ts:885` → `adjust_stock: { Args: Record<string, unknown>; Returns: undefined };`
   - `src/repositories/catalog.repository.ts:32` → `stock: number;`
   - `src/repositories/catalog.repository.ts:150` → `stock: number;`
   - `src/repositories/catalog.repository.ts:161` → `stock: params.stock,`
@@ -268,9 +252,9 @@ _Nenhuma ocorrência._
   - `src/config/manual-articles.ts:200` → `title: "Como usar o painel especializado do seu segmento (Mesas, Cozinha, Marmitas ou Padaria)",`
   - `src/config/manual-articles.ts:271` → `"Na aba Chamados, visualize de qual estabelecimento veio cada solicitação (incluindo pedidos de troca de segmento), escreva a resposta ofici`
   - `src/integrations/supabase/types.ts:123` → `business_segment: string;`
-  - `src/integrations/supabase/types.ts:781` → `segment_orders: TableDef<{`
-  - `src/integrations/supabase/types.ts:784` → `segment: string;`
-  - `src/integrations/supabase/types.ts:916` → `superadmin_set_company_segment: { Args: Record<string, unknown>; Returns: undefined };`
+  - `src/integrations/supabase/types.ts:780` → `segment_orders: TableDef<{`
+  - `src/integrations/supabase/types.ts:783` → `segment: string;`
+  - `src/integrations/supabase/types.ts:915` → `superadmin_set_company_segment: { Args: Record<string, unknown>; Returns: undefined };`
   - `src/routes/auth.tsx:11` → `} from "@/config/business-segments";`
   - `src/routes/auth.tsx:125` → `business_segment: segDef.id,`
   - `src/routes/site.tsx:97` → `"Módulo específico do segmento",`
@@ -283,18 +267,15 @@ _Nenhuma ocorrência._
   - `src/routes/_authenticated/onboarding.tsx:147` → `const segDef = getSegmentDefinition(segment);`
   - _... e mais 70 ocorrências._
 
-### Termo `company_users` (3 ocorrências)
-- **Arquivos (3):** `supabase/functions/nexapdv-fiscal/index.ts`, `supabase/migrations/202612040005_phase30_fiscal_security_provider_architecture.sql`, `supabase/tests/phase30_fiscal_security_tests.sql`
-  - `supabase/functions/nexapdv-fiscal/index.ts:124` → `.from("company_users")`
-  - `supabase/migrations/202612040005_phase30_fiscal_security_provider_architecture.sql:185` → `SELECT 1 FROM public.company_users cu`
-  - `supabase/tests/phase30_fiscal_security_tests.sql:28` → `INSERT INTO public.company_users (company_id, user_id, role, active, permissions) VALUES`
+### Termo `company_users` (0 ocorrências)
+_Nenhuma ocorrência._
 
-### Termo `user_profiles` (19 ocorrências)
-- **Arquivos (12):** `src/components/Receipt.tsx`, `src/hooks/usePermissions.ts`, `src/integrations/supabase/client.ts`, `src/integrations/supabase/types.ts`, `src/lib/data.ts`, `src/routes/auth.tsx`, `src/routes/_authenticated/route.tsx`, `src/routes/_authenticated/suporte.tsx`, `src/services/dashboard.service.ts`, `src/services/reports.service.ts`, `supabase/migrations/202612040001_baseline_schema_v1_20.sql`, `supabase/migrations/202612040002_phase27_security_rls_rbac_hardening.sql`
+### Termo `user_profiles` (22 ocorrências)
+- **Arquivos (15):** `src/components/Receipt.tsx`, `src/hooks/usePermissions.ts`, `src/integrations/supabase/client.ts`, `src/integrations/supabase/types.ts`, `src/lib/data.ts`, `src/routes/auth.tsx`, `src/routes/_authenticated/route.tsx`, `src/routes/_authenticated/suporte.tsx`, `src/services/dashboard.service.ts`, `src/services/reports.service.ts`, `supabase/functions/nexapdv-fiscal/index.ts`, `supabase/migrations/202612040001_baseline_schema_v1_20.sql`, `supabase/migrations/202612040002_phase27_security_rls_rbac_hardening.sql`, `supabase/migrations/202612040005_phase30_fiscal_security_provider_architecture.sql`, `supabase/tests/phase30_fiscal_security_tests.sql`
   - `src/components/Receipt.tsx:37` → `.from("user_profiles")`
   - `src/hooks/usePermissions.ts:46` → `.from("user_profiles")`
   - `src/integrations/supabase/client.ts:22` → `.from("user_profiles")`
-  - `src/integrations/supabase/types.ts:847` → `user_profiles: TableDef<{`
+  - `src/integrations/supabase/types.ts:846` → `user_profiles: TableDef<{`
   - `src/lib/data.ts:5` → `* Verifica na tabela 'user_profiles' se o status do cliente é estritamente 'ativo'.`
   - `src/lib/data.ts:12` → `.from("user_profiles")`
   - `src/routes/auth.tsx:58` → `.from("user_profiles")`
@@ -303,6 +284,7 @@ _Nenhuma ocorrência._
   - `src/services/dashboard.service.ts:108` → `.from("user_profiles")`
   - `src/services/reports.service.ts:294` → `supabase.from("user_profiles").select("id, full_name, email").eq("company_id", companyId),`
   - `src/services/reports.service.ts:334` → `supabase.from("user_profiles").select("id, full_name, email").eq("company_id", companyId),`
+  - `supabase/functions/nexapdv-fiscal/index.ts:124` → `.from("user_profiles")`
   - `supabase/migrations/202612040001_baseline_schema_v1_20.sql:56` → `CREATE TABLE IF NOT EXISTS public.user_profiles (`
   - `supabase/migrations/202612040001_baseline_schema_v1_20.sql:83` → `SELECT company_id FROM public.user_profiles WHERE id = auth.uid() LIMIT 1;`
   - `supabase/migrations/202612040001_baseline_schema_v1_20.sql:98` → `SELECT COALESCE((SELECT is_superadmin FROM public.user_profiles WHERE id = auth.uid() LIMIT 1), false);`
@@ -310,4 +292,6 @@ _Nenhuma ocorrência._
   - `supabase/migrations/202612040002_phase27_security_rls_rbac_hardening.sql:163` → `DROP TRIGGER IF EXISTS trg_guard_user_profile_security ON public.user_profiles;`
   - `supabase/migrations/202612040002_phase27_security_rls_rbac_hardening.sql:165` → `BEFORE UPDATE ON public.user_profiles`
   - `supabase/migrations/202612040002_phase27_security_rls_rbac_hardening.sql:182` → `FROM public.user_profiles`
+  - `supabase/migrations/202612040005_phase30_fiscal_security_provider_architecture.sql:185` → `SELECT 1 FROM public.user_profiles up WHERE up.id = auth.uid() AND up.company_id = ... AND up.status = 'ativo'`
+  - `supabase/tests/phase30_fiscal_security_tests.sql:28` → `INSERT INTO public.user_profiles (id, company_id, role, status) (company_id, user_id, role, active, permissions) VALUES`
 

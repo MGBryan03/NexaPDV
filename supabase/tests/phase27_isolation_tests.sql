@@ -10,7 +10,7 @@ INSERT INTO public.companies (id, name, segment) VALUES
   ('22222222-2222-2222-2222-222222222222', 'Empresa Teste B', 'general_retail')
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO public.products (id, company_id, name, price, stock_qty) VALUES
+INSERT INTO public.products (id, company_id, name, price, stock) VALUES
   ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '11111111-1111-1111-1111-111111111111', 'Produto A', 10.00, 50),
   ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '22222222-2222-2222-2222-222222222222', 'Produto B', 20.00, 30)
 ON CONFLICT (id) DO NOTHING;

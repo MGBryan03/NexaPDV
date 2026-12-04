@@ -121,15 +121,27 @@ serve(async (req) => {
   if (!companyId) return json({ error: "company_id obrigatório" }, 400);
 
   const { data: membership } = await supabase
-    .from("company_users")
-    .select("role, permissions, active")
+    .from("user_profiles")
+    .select("id, role, role_id, status, is_superadmin")
     .eq("company_id", companyId)
-    .eq("user_id", actorUserId)
+    .eq("id", actorUserId)
     .maybeSingle();
 
+  let hasRoleFiscalPerm = false;
+  if (membership?.role_id) {
+    const { data: customRole } = await supabase
+      .from("company_roles")
+      .select("permissions")
+      .eq("id", membership.role_id)
+      .maybeSingle();
+    hasRoleFiscalPerm = Boolean((customRole?.permissions as Record<string, unknown> | null)?.fiscal);
+  }
+
   const hasFiscalPerm =
-    membership?.active &&
-    (["owner", "admin", "manager"].includes(membership.role) || Boolean(membership.permissions?.fiscal));
+    membership?.status === "ativo" &&
+    (Boolean(membership?.is_superadmin) ||
+      ["owner", "admin", "manager"].includes(membership.role) ||
+      hasRoleFiscalPerm);
 
   if (!hasFiscalPerm) {
     return json({ error: "Acesso negado: operador sem permissão fiscal neste estabelecimento." }, 403);

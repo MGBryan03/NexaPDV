@@ -182,7 +182,7 @@ DECLARE
 BEGIN
   -- 1. Valida vínculo do usuário autenticado e permissão fiscal
   SELECT EXISTS (
-    SELECT 1 FROM public.company_users cu
+    SELECT 1 FROM public.user_profiles up WHERE up.id = auth.uid() AND up.company_id = ... AND up.status = 'ativo'
     WHERE cu.company_id = p_company_id
       AND cu.user_id = p_actor_user_id
       AND cu.active = true

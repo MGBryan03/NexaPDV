@@ -20,9 +20,9 @@ BEGIN
   ON CONFLICT (id) DO NOTHING;
 
   PERFORM set_config('nexa.stock_ledger_authorized', 'true', true);
-  INSERT INTO public.products (id, company_id, name, price, cost_price, stock, active)
+  INSERT INTO public.products (id, company_id, name, price, cost, stock, active)
   VALUES (v_prod_id, v_comp_id, 'Café Especial 500g', 30.00, 10.00, 10, true)
-  ON CONFLICT (id) DO UPDATE SET stock = 10, cost_price = 10.00, price = 30.00;
+  ON CONFLICT (id) DO UPDATE SET stock = 10, cost = 10.00, price = 30.00;
   PERFORM set_config('nexa.stock_ledger_authorized', 'false', true);
 
   -- 2 & 3 & 4. Recebimento de Compra (10 un a R$ 14,00 -> Estoque 20 un, Custo Médio = R$ 12,00)
@@ -34,7 +34,7 @@ BEGIN
     'purchase_receipt', 'REC-PO-32-001', 'STK-REC-32-001', 'Recebimento NF-98765', NULL, true
   );
 
-  SELECT stock, cost_price INTO v_stock_after, v_cost_after
+  SELECT stock, cost INTO v_stock_after, v_cost_after
   FROM public.products WHERE id = v_prod_id;
 
   IF v_stock_after <> 20 OR v_cost_after <> 12.0000 THEN

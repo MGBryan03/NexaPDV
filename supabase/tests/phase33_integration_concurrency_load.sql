@@ -21,7 +21,7 @@ BEGIN
 
   -- TESTE DE CONCORRÊNCIA 1: Última unidade disputada por venda física + pedido online
   PERFORM set_config('nexa.stock_ledger_authorized', 'true', true);
-  INSERT INTO public.products (id, company_id, name, sku, barcode, price, cost_price, stock, active)
+  INSERT INTO public.products (id, company_id, name, sku, barcode, price, cost, stock, active)
   VALUES (v_last_unit_prod, v_comp_a, 'Item Última Unidade', 'SKU-LAST-01', '7890000000019', 99.90, 50.00, 1, true)
   ON CONFLICT (id) DO UPDATE SET stock = 1;
   PERFORM set_config('nexa.stock_ledger_authorized', 'false', true);
@@ -51,7 +51,7 @@ BEGIN
 
   -- TESTE DE CARGA CONTROLADA: Inserção e busca indexada em catálogo de 10.000 produtos
   PERFORM set_config('nexa.stock_ledger_authorized', 'true', true);
-  INSERT INTO public.products (company_id, name, sku, barcode, price, cost_price, stock, active)
+  INSERT INTO public.products (company_id, name, sku, barcode, price, cost, stock, active)
   SELECT
     v_comp_a,
     'Produto Benchmark Carga #' || g::text,

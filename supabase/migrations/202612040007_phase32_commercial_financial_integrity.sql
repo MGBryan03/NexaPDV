@@ -6,7 +6,7 @@
 -- 1. Padronização Monetária & Custo Histórico Congelado no Item da Venda
 ALTER TABLE public.products
   ALTER COLUMN price TYPE numeric(14,2) USING ROUND(COALESCE(price, 0)::numeric, 2),
-  ALTER COLUMN cost_price TYPE numeric(14,4) USING ROUND(COALESCE(cost_price, 0)::numeric, 4),
+  ALTER COLUMN cost TYPE numeric(14,4) USING ROUND(COALESCE(cost, 0)::numeric, 4),
   ALTER COLUMN stock TYPE numeric(14,4) USING ROUND(COALESCE(stock, 0)::numeric, 4);
 
 ALTER TABLE public.sale_items
@@ -17,11 +17,11 @@ ALTER TABLE public.sale_items
 
 -- Preserva o custo histórico em itens antigos caso ainda estivessem zerados, sem alterar preços de venda
 UPDATE public.sale_items si
-SET unit_cost_at_sale = COALESCE(p.cost_price, 0)
+SET unit_cost_at_sale = COALESCE(p.cost, 0)
 FROM public.products p
 WHERE si.product_id = p.id
   AND si.unit_cost_at_sale = 0
-  AND COALESCE(p.cost_price, 0) > 0;
+  AND COALESCE(p.cost, 0) > 0;
 
 -- 2. Histórico Auditável de Movimentações de Estoque (10 tipos oficiais)
 CREATE TABLE IF NOT EXISTS public.stock_ledger (
@@ -101,7 +101,7 @@ BEGIN
     END IF;
   END IF;
 
-  SELECT COALESCE(stock, 0), COALESCE(cost_price, 0)
+  SELECT COALESCE(stock, 0), COALESCE(cost, 0)
   INTO v_curr_stock, v_curr_cost
   FROM public.products
   WHERE id = p_product_id AND company_id = p_company_id
@@ -143,7 +143,7 @@ BEGIN
 
   UPDATE public.products
   SET stock = v_new_stock,
-      cost_price = v_new_cost,
+      cost = v_new_cost,
       updated_at = now()
   WHERE id = p_product_id AND company_id = p_company_id;
 
@@ -152,7 +152,7 @@ BEGIN
     'ledger_id', v_ledger_id,
     'balance_before', v_curr_stock,
     'balance_after', v_new_stock,
-    'cost_price', v_new_cost
+    'cost', v_new_cost
   );
 END;
 $$;
