@@ -12,8 +12,7 @@ import {
   Search,
 } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/lib/supabase";
-import { useAuth } from "@/contexts/AuthContext";
+import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -78,7 +77,7 @@ const VIDEO_TUTORIALS = [
 ];
 
 function SupportCenterPage() {
-  const { user } = useAuth();
+  const [userEmail, setUserEmail] = useState<string>("cliente@nexapdv.com");
   const [activeTab, setActiveTab] = useState<"ajuda" | "videos" | "chamados" | "sugestoes" | "atualizacoes">("ajuda");
   const [companyId, setCompanyId] = useState<string>("");
   const [searchManual, setSearchManual] = useState("");
@@ -122,21 +121,27 @@ function SupportCenterPage() {
   }
 
   useEffect(() => {
-    async function init() {
-      if (!user?.id) return;
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("company_id")
-        .eq("id", user.id)
-        .single();
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("tab") === "chamados") setActiveTab("chamados");
+    if (params.get("categoria")) setTicketCategory(params.get("categoria") || "duvida");
+    if (params.get("assunto")) setTicketSubject(params.get("assunto") || "");
 
-      if (profile?.company_id) {
-        setCompanyId(profile.company_id);
-        await loadAllData(profile.company_id);
+    async function init() {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (session?.user?.email) {
+        setUserEmail(session.user.email);
+      }
+
+      const compId = await getCurrentCompanyId();
+      if (compId) {
+        setCompanyId(compId);
+        await loadAllData(compId);
       }
     }
     init();
-  }, [user?.id]);
+  }, []);
 
   async function handleCreateTicket(e: React.FormEvent) {
     e.preventDefault();
@@ -145,7 +150,7 @@ function SupportCenterPage() {
     try {
       const { error } = await supabase.from("saas_support_tickets").insert({
         company_id: companyId,
-        user_email: user?.email || "cliente@nexapdv.com",
+        user_email: userEmail,
         category: ticketCategory,
         subject: ticketSubject.trim(),
         description: ticketDesc.trim(),
@@ -346,6 +351,7 @@ function SupportCenterPage() {
                 className="w-full h-9 rounded-md border bg-background px-3 text-xs"
               >
                 <option value="duvida">Dúvida Operacional</option>
+                <option value="segmento">Alteração de Segmento / Módulos</option>
                 <option value="tecnico">Problema Técnico / Impressora</option>
                 <option value="financeiro">Assinatura / Pagamento PIX</option>
                 <option value="fiscal">Emissão Fiscal (NFC-e / NF-e)</option>
