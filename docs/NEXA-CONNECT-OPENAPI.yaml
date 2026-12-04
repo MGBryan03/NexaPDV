@@ -1,0 +1,163 @@
+openapi: 3.1.0
+info:
+  title: Nexa Connect API
+  version: 1.20.0
+  description: >
+    API oficial de integração omnichannel do NexaPDV / NexaERP para e-commerces White Label,
+    plataformas de delivery e sistemas ERP externos.
+servers:
+  - url: https://<SEU_PROJETO>.supabase.co/functions/v1/nexapdv-api
+    description: Ambiente de Produção / Homologação
+security:
+  - ApiKeyAuth: []
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: Chave privada iniciada por nxp_ (validada via hash SHA-256 no servidor).
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+paths:
+  /v1/products:
+    get:
+      summary: Lista catálogo paginado e incremental com estoque físico, reservado e disponível
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 50, maximum: 200 }
+        - in: query
+          name: updated_since
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Lista de produtos do estabelecimento autenticado
+        "401":
+          description: Chave ausente, inválida, revogada ou expirada
+        "403":
+          description: Escopo products:read ausente
+  /v1/stock/sync:
+    post:
+      summary: Sincronização de estoque com controle de concorrência otimista (expected_revision)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              items:
+                - sku: "BEB-001"
+                  stock: 45
+                  expected_revision: 3
+      responses:
+        "200":
+          description: Resultado item a item com detecção de conflitos (stale_revision / below_reserved_stock)
+  /v1/orders:
+    get:
+      summary: Lista pedidos omnichannel da empresa
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string }
+      responses:
+        "200":
+          description: Lista de pedidos omnichannel
+    post:
+      summary: Cria pedido omnichannel transacional com reserva/baixa atômica e idempotência
+      parameters:
+        - in: header
+          name: x-idempotency-key
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              external_order_id: "WEB-2026-00091"
+              channel: "ecommerce"
+              payment_method: "pix"
+              payment_status: "pending"
+              reserve_minutes: 30
+              shipping: 12.00
+              customer:
+                name: "Cliente Exemplo"
+                phone: "11999990000"
+              items:
+                - sku: "BEB-001"
+                  quantity: 2
+                  unit_price: 9.50
+      responses:
+        "201":
+          description: Pedido criado e estoque reservado/baixado atomicamente
+        "409":
+          description: Conflito de idempotência (mesma chave com payload diferente)
+        "422":
+          description: Estoque insuficiente ou item inválido
+  /v1/orders/{id}/status:
+    post:
+      summary: Atualiza status do ciclo de vida do pedido omnichannel
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              status: "confirmed"
+              reason: "Pagamento aprovado no checkout"
+      responses:
+        "200":
+          description: Transição executada atomicamente
+  /v1/orders/{id}/cancel:
+    post:
+      summary: Cancela ou estorna total ou parcialmente um pedido omnichannel
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        content:
+          application/json:
+            example:
+              reason: "Desistência do cliente"
+              refund: false
+      responses:
+        "200":
+          description: Pedido cancelado e estoque devolvido/liberado
+  /v1/webhooks:
+    post:
+      summary: Cadastra endpoint de webhook com validação anti-SSRF e assinatura HMAC-SHA256
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              name: "Loja Virtual White Label"
+              url: "https://sualoja.com.br"
+              events: ["product.updated", "stock.updated", "price.updated", "order.updated", "order.cancelled"]
+      responses:
+        "201":
+          description: Endpoint registrado com segredo whsec_
+  /v1/outbox/dispatch:
+    post:
+      summary: Processa eventos pendentes do Transactional Outbox e expira reservas vencidas
+      responses:
+        "200":
+          description: Resumo de eventos processados e entregues
+  /v1/sales:
+    get:
+      summary: Exporta vendas presenciais do PDV para ERPs e contabilidade
+      responses:
+        "200":
+          description: Lista de vendas presenciais
