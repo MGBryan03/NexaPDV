@@ -3,7 +3,7 @@ import { createClient } from "https://esm.sh";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-idempotency-key",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
@@ -14,168 +14,129 @@ function json(data: unknown, status = 200) {
   });
 }
 
-const UF_CODE_MAP: Record<string, string> = {
-  RO: "11", AC: "12", AM: "13", RR: "14", PA: "15", AP: "16", TO: "17",
-  MA: "21", PI: "22", CE: "23", RN: "24", PB: "25", PE: "26", AL: "27",
-  SE: "28", BA: "29", MG: "31", ES: "32", RJ: "33", SP: "35", PR: "41",
-  SC: "42", RS: "43", MS: "50", MT: "51", GO: "52", DF: "53",
-};
-
-function buildAccessKey44(params: {
-  uf: string;
-  cnpj: string;
-  model: string;
-  series: number;
-  number: number;
-}): string {
-  const cUF = UF_CODE_MAP[params.uf.toUpperCase()] || "35";
-  const now = new Date();
-  const aamm = `${String(now.getFullYear()).slice(-2)}${String(now.getMonth() + 1).padStart(2, "0")}`;
-  const cleanCnpj = params.cnpj.replace(/\D/g, "").padStart(14, "0").slice(0, 14);
-  const mod = params.model === "55" ? "55" : "65";
-  const serie = String(params.series).padStart(3, "0").slice(0, 3);
-  const nNF = String(params.number).padStart(9, "0").slice(0, 9);
-  const tpEmis = "1";
-  const cNF = String(Math.floor(10000000 + Math.random() * 89999999));
-
-  const base43 = `${cUF}${aamm}${cleanCnpj}${mod}${serie}${nNF}${tpEmis}${cNF}`;
-  let weight = 2;
-  let sum = 0;
-  for (let i = base43.length - 1; i >= 0; i--) {
-    sum += Number(base43[i]) * weight;
-    weight = weight === 9 ? 2 : weight + 1;
-  }
-  const mod11 = sum % 11;
-  const dv = mod11 === 0 || mod11 === 1 ? 0 : 11 - mod11;
-  return `${base43}${dv}`;
+interface FiscalProviderResponse {
+  status: "processing" | "authorized" | "rejected" | "comm_error" | "cancelled";
+  access_key?: string;
+  protocol_number?: string;
+  xml_content?: string;
+  sefaz_code?: string;
+  sefaz_message?: string;
+  provider_doc_id?: string;
+  raw?: Record<string, unknown>;
 }
-function buildAuthorizedXml(params: {
-  accessKey: string;
-  protocol: string;
-  model: string;
+
+/**
+ * Adaptador real de provedor fiscal.
+ * Requer URL e Token homologados nos Secrets do Supabase (ex.: FISCAL_PROVIDER_FOCUS_NFE_URL / TOKEN).
+ * Nunca fabrica protocolos locais nem XMLs simulados.
+ */
+async function dispatchToRealFiscalProvider(params: {
+  providerCode: string;
   environment: string;
-  series: number;
-  number: number;
-  settings: any;
-  items: Array<any>;
-  totalAmount: number;
-  customerDocument?: string;
-  customerName?: string;
-}): string {
-  const tpAmb = params.environment === "production" ? "1" : "2";
-  const nowIso = new Date().toISOString();
-  const itemsXml = params.items
-    .map(
-      (it, idx) => `
-    <det nItem="${idx + 1}">
-      <prod>
-        <cProd>${it.code || idx + 1}</cProd>
-        <xProd>${String(it.name || "ITEM").replace(/[<>&'"]/g, "")}</xProd>
-        <NCM>${String(it.ncm || "22021000").replace(/\D/g, "")}</NCM>
-        <CFOP>${String(it.cfop || "5102").replace(/\D/g, "")}</CFOP>
-        <uCom>${it.unit || "UN"}</uCom>
-        <qCom>${Number(it.qty || 1).toFixed(4)}</qCom>
-        <vUnCom>${Number(it.unit_price || 0).toFixed(4)}</vUnCom>
-        <vProd>${Number(it.total || 0).toFixed(2)}</vProd>
-      </prod>
-      <imposto>
-        <ICMS>
-          <ICMSSN102>
-            <orig>${it.origin_code ?? 0}</orig>
-            <CSOSN>${it.csosn || "102"}</CSOSN>
-          </ICMSSN102>
-        </ICMS>
-      </imposto>
-    </det>`
-    )
-    .join("");
+  endpointPath: string;
+  payload: Record<string, unknown>;
+}): Promise<FiscalProviderResponse> {
+  const prefix = `FISCAL_PROVIDER_${params.providerCode.toUpperCase()}`;
+  const baseUrl =
+    Deno.env.get(`${prefix}_${params.environment.toUpperCase()}_URL`) ||
+    Deno.env.get(`${prefix}_URL`);
+  const apiToken =
+    Deno.env.get(`${prefix}_${params.environment.toUpperCase()}_TOKEN`) ||
+    Deno.env.get(`${prefix}_TOKEN`);
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<nfeProc versao="4.00" xmlns="http://portalfiscal.inf.br">
-  <NFe>
-    <infNFe Id="NFe${params.accessKey}" versao="4.00">
-      <ide>
-        <cUF>${UF_CODE_MAP[params.settings.uf] || "35"}</cUF>
-        <mod>${params.model}</mod>
-        <serie>${params.series}</serie>
-        <nNF>${params.number}</nNF>
-        <dhEmi>${nowIso}</dhEmi>
-        <tpAmb>${tpAmb}</tpAmb>
-      </ide>
-      <emit>
-        <CNPJ>${String(params.settings.cnpj || "").replace(/\D/g, "")}</CNPJ>
-        <xNome>${String(params.settings.legal_name || params.settings.trade_name || "EMPRESA").replace(/[<>&'"]/g, "")}</xNome>
-        <IE>${String(params.settings.ie || "ISENTO").replace(/\D/g, "") || "ISENTO"}</IE>
-        <CRT>${params.settings.tax_regime === "lucro_presumido" || params.settings.tax_regime === "lucro_real" ? "3" : "1"}</CRT>
-      </emit>${
-        params.customerDocument
-          ? `
-      <dest>
-        <CPF>${params.customerDocument.replace(/\D/g, "")}</CPF>
-        <xNome>${String(params.customerName || "CONSUMIDOR").replace(/[<>&'"]/g, "")}</xNome>
-      </dest>`
-          : ""
-      }${itemsXml}
-      <total>
-        <ICMSTot>
-          <vNF>${Number(params.totalAmount || 0).toFixed(2)}</vNF>
-        </ICMSTot>
-      </total>
-    </infNFe>
-  </NFe>
-  <protNFe versao="4.00">
-    <infProt>
-      <tpAmb>${tpAmb}</tpAmb>
-      <chNFe>${params.accessKey}</chNFe>
-      <dhRecbto>${nowIso}</dhRecbto>
-      <nProt>${params.protocol}</nProt>
-      <cStat>100</cStat>
-      <xMotivo>Autorizado o uso da NF-e / NFC-e</xMotivo>
-    </infProt>
-  </protNFe>
-</nfeProc>`;
+  if (!baseUrl || !apiToken) {
+    return {
+      status: "comm_error",
+      sefaz_code: "PROVIDER_UNCONFIGURED",
+      sefaz_message:
+        "Credenciais do provedor fiscal não configuradas no servidor. Emissão automática bloqueada.",
+    };
+  }
+
+  try {
+    const res = await fetch(`${baseUrl.replace(/\/$/, "")}${params.endpointPath}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiToken}`,
+      },
+      body: JSON.stringify(params.payload),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        status: res.status >= 500 ? "comm_error" : "rejected",
+        sefaz_code: String(data.codigo || res.status),
+        sefaz_message: String(data.mensagem || data.error || "Rejeição retornada pelo provedor fiscal"),
+        raw: data,
+      };
+    }
+
+    return {
+      status:
+        data.status === "autorizado" || data.status === "authorized" ? "authorized" : "processing",
+      access_key: data.chave_nfe || data.access_key,
+      protocol_number: data.protocolo || data.protocol_number,
+      xml_content: data.xml || data.xml_authorized,
+      sefaz_code: String(data.codigo_sefaz || "100"),
+      sefaz_message: String(data.mensagem_sefaz || "Processado pelo provedor fiscal"),
+      provider_doc_id: String(data.ref || data.id || ""),
+      raw: data,
+    };
+  } catch (err) {
+    return {
+      status: "comm_error",
+      sefaz_code: "NETWORK_TIMEOUT",
+      sefaz_message: err instanceof Error ? err.message : "Falha de comunicação com o provedor fiscal",
+    };
+  }
 }
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
-  const supabase = createClient(
-    Deno.env.get("SUPABASE_URL") ?? "",
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
-  );
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const authHeader = req.headers.get("Authorization") || "";
 
+  if (!authHeader.startsWith("Bearer ")) {
+    return json({ error: "Autenticação JWT obrigatória para operações fiscais." }, 401);
+  }
+
+  const userClient = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY") ?? "", {
+    global: { headers: { Authorization: authHeader } },
+  });
+  const { data: userData, error: userErr } = await userClient.auth.getUser();
+  if (userErr || !userData?.user) {
+    return json({ error: "Sessão inválida ou expirada." }, 401);
+  }
+  const actorUserId = userData.user.id;
+
+  const supabase = createClient(supabaseUrl, serviceKey);
   const body = await req.json().catch(() => ({}));
   const action = String(body.action || "");
   const companyId = String(body.company_id || "");
 
   if (!companyId) return json({ error: "company_id obrigatório" }, 400);
 
-  // 1. EMISSÃO DE NFC-e (65) OU NF-e (55)
+  const { data: membership } = await supabase
+    .from("company_users")
+    .select("role, permissions, active")
+    .eq("company_id", companyId)
+    .eq("user_id", actorUserId)
+    .maybeSingle();
+
+  const hasFiscalPerm =
+    membership?.active &&
+    (["owner", "admin", "manager"].includes(membership.role) || Boolean(membership.permissions?.fiscal));
+
+  if (!hasFiscalPerm) {
+    return json({ error: "Acesso negado: operador sem permissão fiscal neste estabelecimento." }, 403);
+  }
+  // 1. EMISSÃO REAL DE NFC-e (65) OU NF-e (55) — Sem geração local/simulada
   if (action === "issue") {
     const docModel = body.doc_model === "55" ? "55" : "65";
-
-    const { data: settings } = await supabase
-      .from("fiscal_settings")
-      .select("*")
-      .eq("company_id", companyId)
-      .maybeSingle();
-
-    if (!settings || !settings.fiscal_enabled) {
-      return json({ error: "Módulo fiscal não está ativado para este estabelecimento." }, 400);
-    }
-
-    const cleanCnpj = String(settings.cnpj || "").replace(/\D/g, "");
-    if (cleanCnpj.length !== 14) {
-      return json({ error: "CNPJ do emitente inválido (14 dígitos obrigatórios)." }, 400);
-    }
-    if (settings.cert_status !== "valid" && settings.cert_status !== "expiring_soon") {
-      return json({ error: "Certificado Digital A1 ausente ou vencido." }, 400);
-    }
-    if (docModel === "65" && (!settings.nfce_csc_id || !settings.nfce_csc_token)) {
-      return json({ error: "ID Token e Código CSC da SEFAZ são obrigatórios para NFC-e." }, 400);
-    }
-
-    const series = docModel === "55" ? Number(settings.nfe_series || 1) : Number(settings.nfce_series || 1);
-    const docNumber = docModel === "55" ? Number(settings.nfe_next_number || 1) : Number(settings.nfce_next_number || 1);
     const items = Array.isArray(body.items) ? body.items : [];
     const totalAmount = Number(body.total_amount || 0);
 
@@ -183,64 +144,126 @@ serve(async (req) => {
       return json({ error: "Informe ao menos 1 item com valor maior que zero." }, 400);
     }
 
-    const accessKey = buildAccessKey44({
-      uf: settings.uf || "SP",
-      cnpj: cleanCnpj,
-      model: docModel,
-      series,
-      number: docNumber,
+    const idempotencyKey =
+      (req.headers.get("x-idempotency-key") || "").trim() ||
+      (body.sale_id ? `sale:${body.sale_id}:${docModel}` : `manual:${crypto.randomUUID()}`);
+
+    const { data: prep, error: prepErr } = await supabase.rpc("prepare_fiscal_document_tx", {
+      p_company_id: companyId,
+      p_actor_user_id: actorUserId,
+      p_doc_model: docModel,
+      p_idempotency_key: idempotencyKey,
+      p_sale_id: body.sale_id || null,
+      p_customer_document: body.customer_document || null,
+      p_customer_name: body.customer_name || null,
+      p_total_amount: totalAmount,
     });
 
-    const protocol = `1${UF_CODE_MAP[settings.uf] || "35"}${Date.now().toString().slice(-12)}`;
-    const xmlAuthorized = buildAuthorizedXml({
-      accessKey,
-      protocol,
-      model: docModel,
-      environment: settings.environment || "homologation",
-      series,
-      number: docNumber,
-      settings,
-      items,
-      totalAmount,
-      customerDocument: body.customer_document,
-      customerName: body.customer_name,
-    });
+    if (prepErr) {
+      return json({ error: prepErr.message, code: "FISCAL_PRECONDITION_FAILED" }, 422);
+    }
 
-    const { data: doc, error } = await supabase
-      .from("fiscal_documents")
-      .insert({
-        company_id: companyId,
-        sale_id: body.sale_id || null,
-        doc_model: docModel,
-        environment: settings.environment || "homologation",
-        series,
-        doc_number: docNumber,
-        access_key: accessKey,
-        protocol_number: protocol,
-        status: "authorized",
-        customer_document: body.customer_document || null,
-        customer_name: body.customer_name || null,
+    if (prep?.idempotent_replay) {
+      return json({ ok: true, idempotent_replay: true, document: prep }, 200);
+    }
+
+    const providerResult = await dispatchToRealFiscalProvider({
+      providerCode: prep.provider_code,
+      environment: prep.environment,
+      endpointPath: docModel === "55" ? "/v2/nfe" : "/v2/nfce",
+      payload: {
+        ref: prep.document_id,
+        series: prep.series,
+        number: prep.doc_number,
+        customer_document: body.customer_document,
+        customer_name: body.customer_name,
+        items,
         total_amount: totalAmount,
-        xml_authorized: xmlAuthorized,
-        issued_at: new Date().toISOString(),
-      })
+      },
+    });
+
+    await supabase.rpc("apply_fiscal_provider_result_tx", {
+      p_company_id: companyId,
+      p_document_id: prep.document_id,
+      p_new_status: providerResult.status,
+      p_access_key: providerResult.access_key || null,
+      p_protocol_number: providerResult.protocol_number || null,
+      p_xml_content: providerResult.xml_content || null,
+      p_sefaz_code: providerResult.sefaz_code || null,
+      p_sefaz_message: providerResult.sefaz_message || null,
+      p_provider_doc_id: providerResult.provider_doc_id || null,
+      p_raw_response: providerResult.raw || {},
+    });
+
+    const { data: finalDoc } = await supabase
+      .from("fiscal_documents")
       .select("*")
+      .eq("id", prep.document_id)
       .single();
 
-    if (error) return json({ error: error.message }, 500);
+    if (providerResult.status === "comm_error" || providerResult.status === "rejected") {
+      return json(
+        {
+          ok: false,
+          error: providerResult.sefaz_message,
+          code: providerResult.sefaz_code,
+          document: finalDoc,
+        },
+        providerResult.status === "comm_error" ? 503 : 422,
+      );
+    }
 
-    const nextField = docModel === "55" ? { nfe_next_number: docNumber + 1 } : { nfce_next_number: docNumber + 1 };
-    await supabase.from("fiscal_settings").update(nextField).eq("company_id", companyId);
-
-    return json({ ok: true, document: doc });
+    return json({ ok: true, document: finalDoc }, 200);
   }
 
-  // 2. CANCELAMENTO FISCAL (EVENTO 110111 SEFAZ)
+  // 2. CONSULTA DE SITUAÇÃO REAL NO PROVEDOR (após timeout ou processamento assíncrono)
+  if (action === "query") {
+    const docId = String(body.document_id || "");
+    const { data: doc } = await supabase
+      .from("fiscal_documents")
+      .select("*")
+      .eq("id", docId)
+      .eq("company_id", companyId)
+      .maybeSingle();
+
+    if (!doc) return json({ error: "Documento fiscal não encontrado." }, 404);
+
+    const queryRes = await dispatchToRealFiscalProvider({
+      providerCode: doc.provider_code,
+      environment: doc.environment,
+      endpointPath: `/v2/consulta/${doc.provider_document_id || doc.id}`,
+      payload: { access_key: doc.access_key, ref: doc.id },
+    });
+
+    if (queryRes.status !== "comm_error") {
+      await supabase.rpc("apply_fiscal_provider_result_tx", {
+        p_company_id: companyId,
+        p_document_id: doc.id,
+        p_new_status: queryRes.status,
+        p_access_key: queryRes.access_key || null,
+        p_protocol_number: queryRes.protocol_number || null,
+        p_xml_content: queryRes.xml_content || null,
+        p_sefaz_code: queryRes.sefaz_code || null,
+        p_sefaz_message: queryRes.sefaz_message || null,
+        p_provider_doc_id: queryRes.provider_doc_id || null,
+        p_raw_response: queryRes.raw || {},
+      });
+    }
+
+    const { data: refreshed } = await supabase
+      .from("fiscal_documents")
+      .select("*")
+      .eq("id", doc.id)
+      .single();
+    return json({ ok: true, document: refreshed });
+  }
+
+  // 3. CANCELAMENTO FISCAL REAL (EVENTO 110111 — Sem protocolo local fictício)
   if (action === "cancel") {
     const docId = String(body.document_id || "");
     const reason = String(body.reason || "").trim();
     if (reason.length < 15) {
-      return json({ error: "A justificativa de cancelamento deve ter no mínimo 15 caracteres (regra SEFAZ)." }, 400);
+      return json({ error: "Justificativa de cancelamento deve ter no mínimo 15 caracteres (regra SEFAZ)." }, 400);
     }
 
     const { data: doc } = await supabase
@@ -251,47 +274,48 @@ serve(async (req) => {
       .maybeSingle();
 
     if (!doc) return json({ error: "Documento fiscal não encontrado." }, 404);
-    if (doc.status !== "authorized") {
-      return json({ error: "Apenas documentos autorizados podem ser cancelados." }, 400);
+    if (doc.status !== "authorized" || !doc.verified_by_sefaz) {
+      return json({ error: "Apenas documentos efetivamente autorizados pela SEFAZ podem ser cancelados." }, 400);
     }
 
-    const cancelProtocol = `135${Date.now().toString().slice(-12)}`;
-    const nowIso = new Date().toISOString();
-    const xmlCancellation = `<?xml version="1.0" encoding="UTF-8"?>
-<procEventoNFe versao="1.00" xmlns="http://portalfiscal.inf.br">
-  <evento versao="1.00">
-    <infEvento>
-      <chNFe>${doc.access_key}</chNFe>
-      <tpEvento>110111</tpEvento>
-      <xJust>${reason.replace(/[<>&'"]/g, "")}</xJust>
-      <dhEvento>${nowIso}</dhEvento>
-    </infEvento>
-  </evento>
-  <retEvento versao="1.00">
-    <infRetEvento>
-      <cStat>135</cStat>
-      <xMotivo>Evento registrado e vinculado a NF-e</xMotivo>
-      <nProt>${cancelProtocol}</nProt>
-    </infRetEvento>
-  </retEvento>
-</procEventoNFe>`;
-
-    const { data: updated, error } = await supabase
+    await supabase
       .from("fiscal_documents")
-      .update({
-        status: "cancelled",
-        cancellation_reason: reason,
-        cancellation_protocol: cancelProtocol,
-        xml_cancellation: xmlCancellation,
-        cancelled_at: nowIso,
-      })
-      .eq("id", doc.id)
-      .select("*")
-      .single();
+      .update({ status: "cancel_requested", updated_at: new Date().toISOString() })
+      .eq("id", doc.id);
 
-    if (error) return json({ error: error.message }, 500);
+    const cancelRes = await dispatchToRealFiscalProvider({
+      providerCode: doc.provider_code,
+      environment: doc.environment,
+      endpointPath: `/v2/cancelamento/${doc.provider_document_id || doc.id}`,
+      payload: { access_key: doc.access_key, justification: reason },
+    });
+
+    if (cancelRes.status !== "cancelled" && cancelRes.status !== "authorized") {
+      await supabase
+        .from("fiscal_documents")
+        .update({ status: "authorized", rejection_message: cancelRes.sefaz_message })
+        .eq("id", doc.id);
+      return json({ ok: false, error: cancelRes.sefaz_message, code: cancelRes.sefaz_code }, 422);
+    }
+
+    await supabase.rpc("apply_fiscal_provider_result_tx", {
+      p_company_id: companyId,
+      p_document_id: doc.id,
+      p_new_status: "cancelled",
+      p_protocol_number: cancelRes.protocol_number || null,
+      p_xml_content: cancelRes.xml_content || null,
+      p_sefaz_code: "135",
+      p_sefaz_message: cancelRes.sefaz_message || "Cancelamento homologado",
+      p_raw_response: cancelRes.raw || {},
+    });
+
+    const { data: updated } = await supabase
+      .from("fiscal_documents")
+      .select("*")
+      .eq("id", doc.id)
+      .single();
     return json({ ok: true, document: updated });
   }
 
-  return json({ error: "Ação fiscal inválida" }, 400);
+  return json({ error: "Ação fiscal inválida (use issue, query ou cancel)." }, 400);
 });
