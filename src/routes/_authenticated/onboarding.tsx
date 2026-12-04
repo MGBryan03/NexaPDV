@@ -11,9 +11,12 @@ import {
   Download,
   ArrowRight,
   Store,
+  ClipboardCheck,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import { BUSINESS_SEGMENT_LIST, getSegmentDefinition, type BusinessSegmentId } from "@/config/business-segments";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,14 +34,39 @@ interface CsvProductRow {
   stock: number;
 }
 
+interface OnboardingMilestone {
+  stepNumber: number;
+  title: string;
+  description: string;
+  routeTo?: string;
+}
+
+const ONBOARDING_13_STEPS: OnboardingMilestone[] = [
+  { stepNumber: 1, title: "1. Cadastro do estabelecimento", description: "Conta empresarial criada e isolada." },
+  { stepNumber: 2, title: "2. Seleção do segmento", description: "Perfil operacional do ramo de atividade." },
+  { stepNumber: 3, title: "3. Configuração da empresa", description: "Nome fantasia, endereço e contato no cupom." },
+  { stepNumber: 4, title: "4. Definição do plano", description: "Licença comercial e limites ativos.", routeTo: "/minha-assinatura" },
+  { stepNumber: 5, title: "5. Cadastro de operadores", description: "Usuários e permissões por cargo.", routeTo: "/usuarios" },
+  { stepNumber: 6, title: "6. Importação de produtos", description: "Cadastro manual ou via planilha CSV.", routeTo: "/produtos" },
+  { stepNumber: 7, title: "7. Configuração de estoque inicial", description: "Saldos iniciais e estoque mínimo.", routeTo: "/produtos" },
+  { stepNumber: 8, title: "8. Configuração de pagamentos", description: "Chave PIX, dinheiro, cartão e crediário." },
+  { stepNumber: 9, title: "9. Configuração de impressoras", description: "Bobina térmica 58mm ou 80mm e teste." },
+  { stepNumber: 10, title: "10. Instalação dos terminais", description: "App Windows Desktop ou navegador PDV.", routeTo: "/integracoes" },
+  { stepNumber: 11, title: "11. Treinamento da equipe", description: "Guia rápido de caixa, vendas e fechamento.", routeTo: "/suporte" },
+  { stepNumber: 12, title: "12. Venda de teste", description: "Abertura de turno e venda piloto.", routeTo: "/pdv" },
+  { stepNumber: 13, title: "13. Liberação da operação", description: "Estação homologada para vendas reais." },
+];
+
 function OnboardingWizardPage() {
   const navigate = useNavigate();
   const [companyId, setCompanyId] = useState<string>("");
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [savingStore, setSavingStore] = useState(false);
+  const [completedMilestones, setCompletedMilestones] = useState<number[]>([1]);
 
-  // Etapa 1: Dados da Loja
+  // Etapa 1: Dados da Loja + Segmento
   const [storeName, setStoreName] = useState("");
+  const [segment, setSegment] = useState<BusinessSegmentId>("general_retail");
   const [phone, setPhone] = useState("");
   const [pixKey, setPixKey] = useState("");
   const [address, setAddress] = useState("");
@@ -55,6 +83,11 @@ function OnboardingWizardPage() {
       const compId = await getCurrentCompanyId();
       if (compId) {
         setCompanyId(compId);
+        try {
+          const savedChecks = localStorage.getItem(`nexapdv:onboarding-checks:${compId}`);
+          if (savedChecks) setCompletedMilestones(JSON.parse(savedChecks));
+        } catch {}
+
         const [{ data: comp }, receiptCfg] = await Promise.all([
           supabase.from("companies").select("*").eq("id", compId).single(),
           fetchReceiptSettings(),
@@ -65,6 +98,9 @@ function OnboardingWizardPage() {
             ? receiptCfg.store_name
             : comp?.name || ""
         );
+        if ((comp as any)?.business_segment) {
+          setSegment((comp as any).business_segment as BusinessSegmentId);
+        }
         setPhone(receiptCfg.phone || (comp as any)?.phone || "");
         setPixKey(receiptCfg.pix_key || (comp as any)?.pix_key || "");
         setAddress(receiptCfg.address || (comp as any)?.address || "");
@@ -76,6 +112,30 @@ function OnboardingWizardPage() {
     loadCompany();
   }, []);
 
+  function markMilestonesDone(nums: number[]) {
+    setCompletedMilestones((prev) => {
+      const merged = Array.from(new Set([...prev, ...nums]));
+      if (companyId) {
+        try {
+          localStorage.setItem(`nexapdv:onboarding-checks:${companyId}`, JSON.stringify(merged));
+        } catch {}
+      }
+      return merged;
+    });
+  }
+
+  function toggleMilestone(num: number) {
+    setCompletedMilestones((prev) => {
+      const next = prev.includes(num) ? prev.filter((n) => n !== num) : [...prev, num];
+      if (companyId) {
+        try {
+          localStorage.setItem(`nexapdv:onboarding-checks:${companyId}`, JSON.stringify(next));
+        } catch {}
+      }
+      return next;
+    });
+  }
+
   async function handleSaveStoreConfig(e: React.FormEvent) {
     e.preventDefault();
     if (!companyId || !storeName.trim()) {
@@ -84,10 +144,13 @@ function OnboardingWizardPage() {
     }
     setSavingStore(true);
     try {
+      const segDef = getSegmentDefinition(segment);
       const { error } = await supabase
         .from("companies")
         .update({
           name: storeName.trim(),
+          business_segment: segDef.id,
+          enabled_modules: segDef.defaultModules,
           phone: phone.trim(),
           pix_key: pixKey.trim(),
           address: address.trim(),
@@ -104,8 +167,9 @@ function OnboardingWizardPage() {
         paper_width: printerWidth,
       });
 
+      markMilestonesDone([1, 2, 3, 8, 9]);
       qc.invalidateQueries({ queryKey: ["receipt-settings"] });
-      toast.success("Configurações do estabelecimento e da impressora salvas!");
+      toast.success("Segmento, dados da loja, pagamentos e impressora configurados!");
       setStep(2);
     } catch (err: any) {
       toast.error(err?.message || "Erro ao salvar dados da loja.");
@@ -188,7 +252,8 @@ function OnboardingWizardPage() {
       const { error } = await supabase.from("products").insert(payload);
       if (error) throw error;
 
-      toast.success(`${payload.length} produtos importados com sucesso para o seu estoque!`);
+      markMilestonesDone([6, 7]);
+      toast.success(`${payload.length} produtos e estoque inicial importados com sucesso!`);
       setStep(3);
     } catch (err: any) {
       toast.error(err?.message || "Erro ao importar produtos.");
@@ -197,22 +262,25 @@ function OnboardingWizardPage() {
     }
   }
   return (
-    <div className="max-w-4xl mx-auto p-4 md:p-6 space-y-6">
-      {/* Cabeçalho do Onboarding */}
+    <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Rocket className="h-6 w-6 text-emerald-500" />
-            Assistente de Implantação — NexaPDV
+            Assistente de Implantação Comercial — NexaPDV
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
-            Configure sua loja, importe seus produtos iniciais e comece a vender em poucos minutos.
+            Configure sua empresa, importe seu catálogo com segurança e valide todas as 13 etapas antes de liberar o caixa.
           </p>
         </div>
-        <Badge variant="outline">Passo {step} de 3</Badge>
+        <div className="flex items-center gap-2">
+          <Badge variant="secondary">
+            {completedMilestones.length}/13 etapas concluídas
+          </Badge>
+          <Badge variant="outline">Passo {step} de 3</Badge>
+        </div>
       </div>
 
-      {/* Barra de Progresso Visual */}
       <div className="grid grid-cols-3 gap-2 text-xs">
         <button
           type="button"
@@ -222,7 +290,7 @@ function OnboardingWizardPage() {
           }`}
         >
           <Building2 className="h-4 w-4 text-emerald-500 shrink-0" />
-          <span>1. Dados da Loja</span>
+          <span>1. Empresa, Segmento & Impressora</span>
         </button>
 
         <button
@@ -233,7 +301,7 @@ function OnboardingWizardPage() {
           }`}
         >
           <FileSpreadsheet className="h-4 w-4 text-emerald-500 shrink-0" />
-          <span>2. Importar Produtos</span>
+          <span>2. Produtos & Estoque Inicial</span>
         </button>
 
         <button
@@ -244,14 +312,13 @@ function OnboardingWizardPage() {
           }`}
         >
           <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-          <span>3. Pronto para Vender</span>
+          <span>3. Checklist & Liberação</span>
         </button>
       </div>
 
-      {/* PASSO 1: Configuração do Estabelecimento */}
       {step === 1 && (
         <form onSubmit={handleSaveStoreConfig} className="rounded-xl border bg-card p-6 space-y-4">
-          <h2 className="text-base font-bold">1. Assistente de Configuração do Estabelecimento</h2>
+          <h2 className="text-base font-bold">1. Dados do Estabelecimento, Segmento, Pagamentos & Impressora</h2>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
@@ -262,6 +329,21 @@ function OnboardingWizardPage() {
                 placeholder="Ex: Adega & Conveniência do Bairro"
                 required
               />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Segmento Comercial *</Label>
+              <select
+                value={segment}
+                onChange={(e) => setSegment(e.target.value as BusinessSegmentId)}
+                className="w-full h-10 rounded-md border bg-background px-3 text-sm"
+              >
+                {BUSINESS_SEGMENT_LIST.map((seg) => (
+                  <option key={seg.id} value={seg.id}>
+                    {seg.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="space-y-1.5">
@@ -293,15 +375,15 @@ function OnboardingWizardPage() {
                 <option value="58mm">58mm (Mini Impressora)</option>
               </select>
             </div>
-          </div>
 
-          <div className="space-y-1.5">
-            <Label>Endereço Completo</Label>
-            <Input
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="Rua, Número, Bairro - Cidade/UF"
-            />
+            <div className="space-y-1.5">
+              <Label>Endereço Completo</Label>
+              <Input
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Rua, Número, Bairro - Cidade/UF"
+              />
+            </div>
           </div>
 
           <div className="flex justify-end pt-2">
@@ -312,15 +394,13 @@ function OnboardingWizardPage() {
           </div>
         </form>
       )}
-
-      {/* PASSO 2: Importação Inicial de Produtos via CSV */}
       {step === 2 && (
         <div className="rounded-xl border bg-card p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-bold">2. Importação Inicial de Produtos (.CSV)</h2>
+              <h2 className="text-base font-bold">2. Importação Segura de Produtos e Estoque Inicial (.CSV)</h2>
               <p className="text-xs text-muted-foreground">
-                Suba sua planilha de produtos de uma só vez ou pule se preferir cadastrar manualmente depois.
+                Importe seus produtos existentes com preço de venda, custo e saldo inicial de estoque.
               </p>
             </div>
             <Button type="button" size="sm" variant="outline" onClick={handleDownloadTemplateCsv} className="gap-2">
@@ -369,7 +449,7 @@ function OnboardingWizardPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <Button type="button" variant="ghost" onClick={() => setStep(3)}>
-              Pular esta etapa por enquanto
+              Pular importação por enquanto
             </Button>
 
             <Button
@@ -387,26 +467,84 @@ function OnboardingWizardPage() {
         </div>
       )}
 
-      {/* PASSO 3: Conclusão e Acesso ao PDV */}
       {step === 3 && (
-        <div className="rounded-xl border bg-card p-8 text-center space-y-4">
-          <CheckCircle2 className="h-12 w-12 text-emerald-500 mx-auto" />
-          <h2 className="text-xl font-bold">Implantação Concluída com Sucesso!</h2>
-          <p className="text-xs text-muted-foreground max-w-md mx-auto">
-            Sua loja já está configurada. O próximo passo é abrir o turno do caixa e realizar sua primeira venda no PDV.
+        <div className="rounded-xl border bg-card p-6 text-center space-y-4">
+          <CheckCircle2 className="h-10 w-10 text-emerald-500 mx-auto" />
+          <h2 className="text-lg font-bold">Configuração Base Concluída!</h2>
+          <p className="text-xs text-muted-foreground max-w-lg mx-auto">
+            Revise abaixo o roteiro completo de 13 etapas de implantação, realize uma venda de teste no PDV e libere a operação comercial.
           </p>
 
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            <Button onClick={() => navigate({ to: "/caixa" })} className="gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <Button
+              onClick={() => {
+                markMilestonesDone([13]);
+                navigate({ to: "/caixa" });
+              }}
+              className="gap-2"
+            >
               <Store className="h-4 w-4" />
-              Ir para Abertura de Caixa
+              Liberar Operação & Abrir Caixa
             </Button>
-            <Button variant="outline" onClick={() => navigate({ to: "/pdv" })}>
-              Abrir Frente de Caixa (PDV)
+            <Button
+              variant="outline"
+              onClick={() => {
+                markMilestonesDone([12]);
+                navigate({ to: "/pdv" });
+              }}
+            >
+              Realizar Venda de Teste (PDV)
             </Button>
           </div>
         </div>
       )}
+
+      <div className="rounded-xl border bg-card p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-sm font-bold">
+            <ClipboardCheck className="h-4 w-4 text-emerald-500" />
+            Roteiro Oficial de Implantação (13 Etapas)
+          </div>
+          <span className="text-[11px] text-muted-foreground">Clique para marcar/desmarcar</span>
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+          {ONBOARDING_13_STEPS.map((item) => {
+            const done = completedMilestones.includes(item.stepNumber);
+            return (
+              <div
+                key={item.stepNumber}
+                className={`rounded-lg border p-3 flex flex-col justify-between gap-2 transition ${
+                  done ? "border-emerald-500/40 bg-emerald-500/5" : "bg-background"
+                }`}
+              >
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={done}
+                    onChange={() => toggleMilestone(item.stepNumber)}
+                    className="mt-0.5 rounded border-input"
+                  />
+                  <div>
+                    <div className="font-semibold">{item.title}</div>
+                    <div className="text-[11px] text-muted-foreground">{item.description}</div>
+                  </div>
+                </label>
+
+                {item.routeTo && (
+                  <button
+                    type="button"
+                    onClick={() => navigate({ to: item.routeTo as any })}
+                    className="self-end inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
+                  >
+                    Abrir módulo <ExternalLink className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

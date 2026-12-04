@@ -218,21 +218,22 @@ export async function getSubscriptionDashboard(companyId: string): Promise<{
     subscription = created as CompanySubscriptionDetails;
   }
 
-  const plans: PlanFeatureCard[] = (plansRes.data || [])
-    .filter((p: any) => ["essencial", "profissional", "empresarial"].includes(p.code))
-    .map((p: any) => ({
-      code: p.code,
-      name: p.name,
-      monthly_price: Number(p.monthly_price || 0),
-      max_registers: Number(p.max_registers || 1),
-      max_users: Number(p.max_users || 3),
-      fiscal_included: Boolean(p.fiscal_included),
-      highlights: DEFAULT_HIGHLIGHTS[p.code] || [
-        `Até ${p.max_registers} caixa(s)`,
-        `Até ${p.max_users} usuário(s)`,
-        p.fiscal_included ? "Módulo Fiscal NFC-e/NF-e" : "Comprovante não-fiscal",
-      ],
-    }));
+const plans: PlanFeatureCard[] = (plansRes.data || []).map((p: any) => ({
+    code: p.code,
+    name: p.name,
+    monthly_price: Number(p.monthly_price || 0),
+    max_registers: Number(p.max_registers || 1),
+    max_users: Number(p.max_users || 3),
+    fiscal_included: Boolean(p.fiscal_included),
+    highlights:
+      Array.isArray(p.features) && p.features.length > 0
+        ? p.features
+        : DEFAULT_HIGHLIGHTS[p.code] || [
+            `Até ${p.max_registers} caixa(s)`,
+            `Até ${p.max_users} usuário(s)`,
+            p.fiscal_included ? "Módulo Fiscal NFC-e/NF-e" : "Comprovante não-fiscal",
+          ],
+  }));
 
   return {
     subscription,
@@ -405,4 +406,124 @@ export async function processPaymentWebhookEvent(params: {
       .update({ status: "suspended", updated_at: new Date().toISOString() })
       .eq("company_id", invoice.company_id);
   }
+}
+
+export interface CommercialPlanTemplate {
+  code: "essencial" | "pro" | "business" | "enterprise" | "commerce" | "omnichannel";
+  name: string;
+  monthlyPrice: number;
+  setupFee: number;
+  maxUsers: number;
+  maxRegisters: number;
+  maxBranches: number;
+  trialDays: number;
+  supportLevel: string;
+  fiscalIncluded: boolean;
+  ecommerceIncluded: boolean;
+  modules: string[];
+}
+
+export const COMMERCIAL_PLAN_TEMPLATES: CommercialPlanTemplate[] = [
+  {
+    code: "essencial",
+    name: "NexaPDV Essencial",
+    monthlyPrice: 100.0,
+    setupFee: 400.0,
+    maxUsers: 2,
+    maxRegisters: 1,
+    maxBranches: 1,
+    trialDays: 7,
+    supportLevel: "Suporte básico (Chamados)",
+    fiscalIncluded: false,
+    ecommerceIncluded: false,
+    modules: ["pdv", "cash_register", "products_basic", "sales_history", "non_fiscal_receipt"],
+  },
+  {
+    code: "pro",
+    name: "NexaPDV Pro",
+    monthlyPrice: 159.9,
+    setupFee: 700.0,
+    maxUsers: 5,
+    maxRegisters: 3,
+    maxBranches: 1,
+    trialDays: 14,
+    supportLevel: "Suporte prioritário",
+    fiscalIncluded: false,
+    ecommerceIncluded: false,
+    modules: ["pdv", "cash_register", "inventory_advanced", "permissions", "dashboard", "reports_advanced", "offline_desktop"],
+  },
+  {
+    code: "business",
+    name: "NexaERP Business",
+    monthlyPrice: 229.9,
+    setupFee: 1000.0,
+    maxUsers: 15,
+    maxRegisters: 5,
+    maxBranches: 3,
+    trialDays: 14,
+    supportLevel: "Suporte prioritário + Onboarding",
+    fiscalIncluded: true,
+    ecommerceIncluded: false,
+    modules: ["pdv", "financial_erp", "purchasing", "suppliers", "crm_credit", "loyalty", "fiscal_nfce_nfe", "offline_desktop"],
+  },
+  {
+    code: "enterprise",
+    name: "NexaERP Enterprise",
+    monthlyPrice: 349.9,
+    setupFee: 1800.0,
+    maxUsers: 999,
+    maxRegisters: 99,
+    maxBranches: 99,
+    trialDays: 14,
+    supportLevel: "Gerente de conta + SLA contratual",
+    fiscalIncluded: true,
+    ecommerceIncluded: true,
+    modules: ["all_modules", "multi_branch", "api_webhooks", "offline_desktop", "fiscal_nfce_nfe"],
+  },
+  {
+    code: "commerce",
+    name: "NexaCommerce",
+    monthlyPrice: 139.9,
+    setupFee: 500.0,
+    maxUsers: 5,
+    maxRegisters: 1,
+    maxBranches: 1,
+    trialDays: 14,
+    supportLevel: "Suporte comercial e catálogo",
+    fiscalIncluded: false,
+    ecommerceIncluded: true,
+    modules: ["ecommerce_storefront", "online_orders", "inventory_sync", "crm_customers"],
+  },
+  {
+    code: "omnichannel",
+    name: "Nexa Omnichannel",
+    monthlyPrice: 289.9,
+    setupFee: 1200.0,
+    maxUsers: 20,
+    maxRegisters: 8,
+    maxBranches: 5,
+    trialDays: 14,
+    supportLevel: "Implantação assistida + SLA estendido",
+    fiscalIncluded: true,
+    ecommerceIncluded: true,
+    modules: ["pdv", "financial_erp", "ecommerce_storefront", "online_orders", "crm_credit", "fiscal_nfce_nfe", "offline_desktop", "integrations"],
+  },
+];
+
+/**
+ * Garante que reajustes de tabela não alterem automaticamente a mensalidade
+ * já contratada pelos clientes ativos (preservação contratual).
+ */
+export function resolveEffectiveContractPrice(params: {
+  contractedMonthlyPrice?: number | null;
+  catalogMonthlyPrice: number;
+}): number {
+  if (
+    typeof params.contractedMonthlyPrice === "number" &&
+    Number.isFinite(params.contractedMonthlyPrice) &&
+    params.contractedMonthlyPrice > 0
+  ) {
+    return params.contractedMonthlyPrice;
+  }
+  return params.catalogMonthlyPrice;
 }
