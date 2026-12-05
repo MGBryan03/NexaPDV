@@ -20,7 +20,9 @@
     "audit:deps": "npm audit --audit-level=high",
     "desktop:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
     "desktop:dist": "electron-builder --win nsis --x64 --config.directories.output=release-hostinger",
-    "desktop:publish": "vite build && electron-builder --win nsis --x64 --publish always"
+    "desktop:publish": "vite build && electron-builder --win nsis --x64 --publish always",
+    "build:staging": "vite build --mode staging",
+    "env:verify-staging": "tsx scripts/provision-staging.ts"
   },
   "overrides": {
     "rolldown": "1.2.1"
