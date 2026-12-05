@@ -5,16 +5,32 @@ import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
  * Verifica na tabela 'user_profiles' se o status do cliente é estritamente 'ativo'.
  */
 export async function checkUserStatus() {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session?.user) return "unauthenticated";
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error || !user) return "unauthenticated";
 
   const { data: profile } = await supabase
     .from("user_profiles")
-    .select("status")
-    .eq("id", session.user.id)
+    .select("status, company_id, is_superadmin")
+    .eq("id", user.id)
     .maybeSingle();
 
-  return profile?.status || "pendente";
+  const status = String(profile?.status || "pendente").toLowerCase();
+  if (status !== "ativo") return status;
+
+  if (profile?.company_id && !profile?.is_superadmin) {
+    const { data: sub } = await supabase
+      .from("saas_subscriptions")
+      .select("status")
+      .eq("company_id", profile.company_id)
+      .maybeSingle();
+
+    const subStatus = String(sub?.status || "ativo").toLowerCase();
+    if (["suspenso", "bloqueado", "cancelado", "inativo", "suspended", "canceled"].includes(subStatus)) {
+      return "empresa_suspensa";
+    }
+  }
+
+  return "ativo";
 }
 
 // Busca os produtos cadastrados APENAS se o cliente possuir licença ativa

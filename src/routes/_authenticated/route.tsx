@@ -96,15 +96,82 @@ function AuthenticatedLayout() {
   const [isSuperadmin, setIsSuperadmin] = useState(false);
 
   useEffect(() => {
-    async function checkAuth() {
+    let active = true;
+    let profileChannel: ReturnType<typeof supabase.channel> | null = null;
+
+    async function enforceActiveSession(reason?: string) {
       const status = await checkUserStatus();
+      if (!active) return;
       if (status !== "ativo") {
+        qc.clear();
         await supabase.auth.signOut();
+        if (reason) toast.error(reason);
         window.location.href = "/auth";
       }
     }
-    checkAuth();
-  }, []);
+
+    async function initSessionGuard() {
+      await enforceActiveSession();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!active || !user) return;
+
+      profileChannel = supabase
+        .channel(`user-lifecycle-${user.id}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "UPDATE",
+            schema: "public",
+            table: "user_profiles",
+            filter: `id=eq.${user.id}`,
+          },
+          async (payload) => {
+            const next = payload.new as { status?: string; company_id?: string | null };
+            const nextStatus = String(next?.status || "").toLowerCase();
+            if (nextStatus !== "ativo" || !next?.company_id) {
+              await enforceActiveSession("Seu acesso foi revogado ou alterado pelo administrador.");
+              return;
+            }
+            qc.invalidateQueries({ queryKey: ["my-permissions"] });
+            qc.invalidateQueries({ queryKey: ["current-company"] });
+            toast.info("Suas permissões de acesso foram atualizadas.");
+          }
+        )
+        .subscribe();
+    }
+
+    initSessionGuard();
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") {
+        qc.clear();
+        window.location.href = "/auth";
+      } else if (event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
+        qc.invalidateQueries({ queryKey: ["my-permissions"] });
+        qc.invalidateQueries({ queryKey: ["my-company-plan-context"] });
+        enforceActiveSession("Sua sessão ou permissão foi revogada.");
+      }
+    });
+
+    const intervalId = window.setInterval(() => {
+      enforceActiveSession("Sua sessão expirou ou seu acesso foi revogado.");
+    }, 30_000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        enforceActiveSession("Sua sessão expirou ou seu acesso foi revogado.");
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibility);
+      authSub.subscription.unsubscribe();
+      if (profileChannel) supabase.removeChannel(profileChannel);
+    };
+  }, [qc]);
 
   const { data: company } = useQuery({
     queryKey: ["current-company"],

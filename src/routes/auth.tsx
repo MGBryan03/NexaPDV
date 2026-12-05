@@ -93,17 +93,37 @@ function AuthPage() {
       }
 
       if (mode === "in") {
+        const lockKey = "nexapdv_login_guard";
+        const rawGuard = sessionStorage.getItem(lockKey);
+        const guard = rawGuard ? JSON.parse(rawGuard) : { fails: 0, lockedUntil: 0 };
+        if (guard.lockedUntil && Date.now() < guard.lockedUntil) {
+          const secs = Math.ceil((guard.lockedUntil - Date.now()) / 1000);
+          toast.error(`Muitas tentativas de login. Aguarde ${secs}s antes de tentar novamente.`);
+          return;
+        }
+
         const { data: loginData, error } = await supabase.auth.signInWithPassword({
           email,
           password,
         });
-        if (error) throw error;
+        if (error) {
+          const fails = (guard.fails || 0) + 1;
+          const penaltyMs = fails >= 8 ? 300_000 : fails >= 5 ? 60_000 : fails >= 3 ? 15_000 : 0;
+          sessionStorage.setItem(lockKey, JSON.stringify({ fails, lockedUntil: penaltyMs ? Date.now() + penaltyMs : 0 }));
+          throw error;
+        }
+        sessionStorage.removeItem(lockKey);
 
         if (loginData.user) {
           const status = await verifyAccountStatus(loginData.user.id);
-          if (status === "bloqueado") {
+          if (status === "desligado") {
             await supabase.auth.signOut();
-            toast.error("Seu acesso foi bloqueado pelo gestor da empresa.");
+            toast.error("Este vínculo de funcionário foi encerrado.");
+            return;
+          }
+          if (status === "bloqueado" || status === "suspenso" || status === "inativo") {
+            await supabase.auth.signOut();
+            toast.error("Seu acesso foi suspenso pelo gestor da empresa.");
             return;
           }
           if (status !== "ativo") {
