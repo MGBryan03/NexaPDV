@@ -1,5 +1,4 @@
-import { serve } from "https://deno.land";
-import { createClient } from "https://esm.sh";
+import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   buildCorsHeaders,
   checkRateLimit,
@@ -108,7 +107,7 @@ async function dispatchToRealFiscalProvider(params: {
   }
 }
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   const { headers: corsHeaders, originAllowed } = buildCorsHeaders(
     req,
     ALLOWED_METHODS,
