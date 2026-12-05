@@ -1,6 +1,6 @@
 # Auditoria Real de Ordem & Dependências das Migrações — Etapa 36.5
 
-- **Total de migrations analisadas:** 10
+- **Total de migrations analisadas:** 11
 - **Total de dependências reais quebradas:** 0
 
 | Ordem | Arquivo | Tabelas | Funções | Triggers | Policies | Alertas Reais |
@@ -15,6 +15,7 @@
 | 8 | `202612040008_phase33_performance_indexes.sql` | 0 | 0 | 0 | 0 | ✅ 0 |
 | 9 | `202612040009_phase36_3_naming_and_functions_consolidation.sql` | 0 | 10 | 0 | 0 | ✅ 0 |
 | 10 | `202612040010_phase36_4_rpc_consolidation_and_hardening.sql` | 0 | 23 | 0 | 0 | ✅ 0 |
+| 11 | `202612040011_phase36_6_tenant_relational_integrity.sql` | 0 | 11 | 12 | 0 | ✅ 0 |
 
 ## Detalhamento de Dependências Reais Fora de Ordem
 
