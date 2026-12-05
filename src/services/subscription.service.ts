@@ -527,3 +527,39 @@ export function resolveEffectiveContractPrice(params: {
   }
   return params.catalogMonthlyPrice;
 }
+
+
+export interface CompanyLicenseState {
+  valid: boolean;
+  company_id?: string;
+  plan_code: string;
+  plan_name: string;
+  raw_status: string;
+  effective_status: "active" | "trialing" | "grace_period" | "expired" | "suspended" | "pending_activation" | "invalid_company";
+  can_write_operations: boolean;
+  can_read_and_export: boolean;
+  can_sync_offline_pending: boolean;
+  expires_at: string | null;
+  grace_until: string | null;
+  grace_period_days: number;
+  fiscal_included: boolean;
+  integrations_included: boolean;
+  allowed_modules: string[];
+  limits: {
+    max_users: number;
+    current_users: number;
+    max_registers: number;
+    current_registers: number;
+    max_branches: number;
+    current_branches: number;
+  };
+}
+
+export async function fetchCompanyLicenseState(companyId: string): Promise<CompanyLicenseState | null> {
+  if (!companyId) return null;
+  const { data, error } = await supabase.rpc("get_company_license_state", {
+    _company_id: companyId,
+  });
+  if (error || !data) return null;
+  return data as unknown as CompanyLicenseState;
+}

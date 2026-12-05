@@ -487,6 +487,25 @@ Deno.serve(async (req) => {
     .eq("id", apiKey.id);
 
   const companyId: string = apiKey.company_id;
+
+  const { data: licCheck, error: licErr } = await supabase.rpc("validate_integration_license", {
+    _company_id: companyId,
+    _required_scope: "integrations",
+  });
+  if (licErr || !licCheck?.allowed) {
+    await auditReject({
+      companyId,
+      apiKeyId: apiKey.id,
+      status: 403,
+      code: "LICENSE_INTEGRATION_DENIED",
+      meta: { reason: licCheck?.reason || licErr?.message || "LICENCA_INVALIDA" },
+    });
+    return json(
+      { error: licCheck?.reason || "Assinatura sem permissão ativa para integrações/API." },
+      403,
+      rateHeaders,
+    );
+  }
   // Identificador imutável: não muda se o nome comercial (apiKey.name) for editado
   const integrationId = `key:${apiKey.id}`;
   const integrationLabel = sanitizeString(apiKey.name || "ecommerce_whitelabel", 64);

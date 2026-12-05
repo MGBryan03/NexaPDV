@@ -231,6 +231,35 @@ Deno.serve(async (req) => {
     return json({ error: "Acesso negado: usuário não vinculado ou inativo neste estabelecimento." }, 403);
   }
 
+  const { data: licState } = await supabase.rpc("get_company_license_state", {
+    _company_id: companyId,
+  });
+  // Permite 'query' (consulta/exportação de XMLs já emitidos) mesmo se vencida; bloqueia 'issue' e 'cancel'
+  if (action !== "query") {
+    if (!licState?.can_write_operations) {
+      logSecurityEvent("nexapdv-fiscal", "license_blocked_fiscal", {
+        userId: actorUserId,
+        companyId,
+        status: licState?.effective_status,
+      });
+      return json(
+        { error: "Licença vencida ou suspensa: emissão/cancelamento fiscal bloqueado. Consultas e exportação de XMLs continuam disponíveis." },
+        403,
+      );
+    }
+    if (!licState?.fiscal_included) {
+      logSecurityEvent("nexapdv-fiscal", "plan_missing_fiscal", {
+        userId: actorUserId,
+        companyId,
+        plan: licState?.plan_code,
+      });
+      return json(
+        { error: `O módulo Fiscal não está incluído no plano contratado (${licState?.plan_name || "atual"}).`, },
+        403,
+      );
+    }
+  }
+
   let customPerms: Record<string, unknown> = {};
   if (membership.role_id) {
     const { data: customRole } = await supabase

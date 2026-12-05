@@ -1,3 +1,4 @@
+import { fetchCompanyLicenseState, type CompanyLicenseState } from "@/services/subscription.service";
 import { useQuery } from "@tanstack/react-query";
 import { fetchMyPermissions } from "@/repositories/team.repository";
 import { supabase } from "@/integrations/supabase/client";
