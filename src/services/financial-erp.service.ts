@@ -169,9 +169,10 @@ export async function listFinancialEntries(): Promise<FinancialEntryRecord[]> {
       .eq("paid", false),
     supabase
       .from("sales")
-      .select("id, company_id, customer_name, total_amount, created_at, payment_status")
+      .select("id, company_id, customer_name, total_amount, created_at, status, payment_method")
       .eq("company_id", companyId)
-      .eq("payment_status", "fiado"),
+      .eq("payment_method", "fiado")
+      .neq("status", "cancelled"),
   ]);
 
   if (entriesRes.error) throw entriesRes.error;
@@ -296,7 +297,7 @@ export async function markEntryAsPaid(entry: FinancialEntryRecord, bankAccountId
     const rawId = entry.id.replace("fiado_", "");
     const { error } = await supabase
       .from("sales")
-      .update({ payment_status: "paid" })
+      .update({ status: "completed" })
       .eq("id", rawId);
     if (error) throw error;
   } else {
@@ -436,8 +437,8 @@ export async function buildDreReport(
       .lt("created_at", endIso),
     supabase
       .from("sale_items")
-      .select("quantity, cost_price, sale_id, created_at")
-      .eq("company_id", companyId)
+      .select("quantity, cost_price, sale_id, created_at, sales!inner(company_id)")
+      .eq("sales.company_id", companyId)
       .gte("created_at", startIso)
       .lt("created_at", endIso),
   ]);

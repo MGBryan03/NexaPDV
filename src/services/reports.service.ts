@@ -115,8 +115,8 @@ export async function fetchSmartReport(
         .lte("created_at", endIso),
       supabase
         .from("cash_movements")
-        .select("type, amount, reason, created_at")
-        .eq("company_id", companyId)
+        .select("kind, amount, reason, created_at, cash_sessions!inner(company_id)")
+        .eq("cash_sessions.company_id", companyId)
         .gte("created_at", startIso)
         .lte("created_at", endIso),
     ]);
@@ -133,7 +133,7 @@ export async function fetchSmartReport(
       });
     }
     for (const m of movesRes.data || []) {
-      const isOut = m.type === "sangria" || m.type === "out";
+      const isOut = m.kind === "sangria" || m.kind === "out";
       const amt = Number(m.amount || 0);
       entries.push({
         dateRaw: m.created_at,
@@ -282,20 +282,28 @@ export async function fetchSmartReport(
   }
 
   if (type === "cancelamentos") {
-    const [salesRes, profRes] = await Promise.all([
+    const [salesRes, refundsRes, profRes] = await Promise.all([
       supabase
         .from("sales")
-        .select("number, created_at, total, payment_method, user_id, cancel_reason")
+        .select("id, number, created_at, total, payment_method, user_id")
         .eq("company_id", companyId)
-        .eq("status", "cancelled")
+        .in("status", ["cancelled", "partially_refunded"])
         .gte("created_at", startIso)
         .lte("created_at", endIso)
         .order("created_at", { ascending: false }),
+      supabase
+        .from("sale_refunds")
+        .select("sale_id, refund_reason")
+        .eq("company_id", companyId),
       supabase.from("user_profiles").select("id, full_name, email").eq("company_id", companyId),
     ]);
 
     const uMap = new Map<string, string>();
     (profRes.data || []).forEach((u) => uMap.set(u.id, u.full_name || u.email || "Operador"));
+    const reasonMap = new Map<string, string>();
+    (refundsRes.data || []).forEach((r) => {
+      if (r.sale_id && r.refund_reason) reasonMap.set(r.sale_id, r.refund_reason);
+    });
     const list = salesRes.data || [];
     const totalEstornado = list.reduce((a, s) => a + Number(s.total || 0), 0);
 
@@ -317,7 +325,7 @@ export async function fetchSmartReport(
         cupom: `#${s.number ?? "-"}`,
         data: dateTime(s.created_at),
         responsavel: uMap.get(s.user_id) || "Operador",
-        motivo: s.cancel_reason || "Estorno autorizado",
+        motivo: reasonMap.get(s.id) || "Estorno autorizado",
         valor: brl(s.total || 0),
       })),
     };
@@ -414,17 +422,18 @@ export async function fetchSmartReport(
   }
 
   if (type === "perdas") {
-    const [movRes, prodRes] = await Promise.all([
-      supabase
-        .from("stock_movements")
-        .select("product_id, quantity, reason, created_at, kind")
-        .eq("company_id", companyId)
+    const prodRes = await supabase.from("products").select("id, name, cost").eq("company_id", companyId);
+    const prodIds = (prodRes.data || []).map((p) => p.id);
+    const movRes = prodIds.length > 0
+      ? await supabase
+          .from("stock_movements")
+          .select("product_id, quantity, reason, created_at, kind")
+          .in("product_id", prodIds)
         .in("kind", ["out", "loss", "perda"])
         .gte("created_at", startIso)
         .lte("created_at", endIso)
-        .order("created_at", { ascending: false }),
-      supabase.from("products").select("id, name, cost").eq("company_id", companyId),
-    ]);
+        .order("created_at", { ascending: false })
+      : { data: [], error: null };
 
     const pMap = new Map<string, { name: string; cost: number }>();
     (prodRes.data || []).forEach((p) => pMap.set(p.id, { name: p.name, cost: Number(p.cost || 0) }));
@@ -575,17 +584,18 @@ export async function fetchSmartReport(
   }
 
   // Relatório: Compras / Reposições de Estoque
-  const [movRes, prodRes] = await Promise.all([
-    supabase
-      .from("stock_movements")
-      .select("product_id, quantity, reason, created_at, kind")
-      .eq("company_id", companyId)
+  const prodRes = await supabase.from("products").select("id, name, cost").eq("company_id", companyId);
+  const prodIdsIn = (prodRes.data || []).map((p) => p.id);
+  const movRes = prodIdsIn.length > 0
+    ? await supabase
+        .from("stock_movements")
+        .select("product_id, quantity, reason, created_at, kind")
+        .in("product_id", prodIdsIn)
       .in("kind", ["in", "entrada", "purchase"])
       .gte("created_at", startIso)
       .lte("created_at", endIso)
-      .order("created_at", { ascending: false }),
-    supabase.from("products").select("id, name, cost").eq("company_id", companyId),
-  ]);
+      .order("created_at", { ascending: false })
+    : { data: [], error: null };
 
   const pMap = new Map<string, { name: string; cost: number }>();
   (prodRes.data || []).forEach((p) => pMap.set(p.id, { name: p.name, cost: Number(p.cost || 0) }));

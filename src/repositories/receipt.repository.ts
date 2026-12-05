@@ -76,7 +76,7 @@ export async function saveReceiptSettings(input: Partial<ReceiptSettings>): Prom
 
 export async function allocateReceiptNumber(saleId?: string): Promise<number> {
   const { data, error } = await supabase.rpc("allocate_next_receipt_number", {
-    _sale_id: saleId ?? null,
+    _sale_id: saleId || undefined,
   });
   if (error) throw error;
   return Number(data || 1);

@@ -36,7 +36,7 @@ export async function fetchCompanyInvites(): Promise<CompanyInvite[]> {
 
 export async function upsertCompanyRoleRpc(params: Omit<CompanyRole, "id" | "company_id" | "slug" | "is_system"> & { role_id: string | null }) {
   const { data, error } = await supabase.rpc("upsert_company_role", {
-    _role_id: params.role_id,
+    _role_id: params.role_id || "",
     _name: params.name,
     _can_sell: params.can_sell,
     _can_manage_products: params.can_manage_products,

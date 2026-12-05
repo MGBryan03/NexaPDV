@@ -72,7 +72,7 @@ export async function executeSaleRefundRpc(params: {
     _sale_id: params.saleId,
     _reason: params.reason,
     _manager_pin: params.managerPin,
-    _items: params.items,
+    _items: params.items ?? undefined,
     _return_to_stock: params.returnToStock,
     _idempotency_key: params.idempotencyKey,
   });

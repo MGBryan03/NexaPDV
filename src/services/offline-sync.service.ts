@@ -239,7 +239,7 @@ export async function refreshOfflineLicenseAndCatalog(): Promise<void> {
   }
 
   try {
-    await supabase.from("offline_terminals" as any).upsert(
+    await supabase.from("offline_terminals").upsert(
       {
         company_id: companyId,
         terminal_id: info.terminalId,
@@ -476,7 +476,7 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
           .from("sales")
           .select("id")
           .eq("company_id", companyId)
-          .eq("client_operation_id" as any, op.client_operation_id)
+          .eq("client_operation_id", op.client_operation_id)
           .maybeSingle();
 
         if (existingSale) {
@@ -557,14 +557,14 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
 
         // Registra divergências de estoque para reconciliação auditada
         for (const cItem of conflictItems) {
-          await supabase.rpc("record_offline_stock_divergence" as any, {
+          await supabase.rpc("record_offline_stock_divergence", {
             p_company_id: companyId,
             p_terminal_id: op.terminal_id,
             p_client_operation_id: op.client_operation_id,
-            p_sale_id: saleId,
+            p_sale_id: saleId || "",
             p_product_id: cItem.product_id,
             p_product_name: cItem.product_name,
-            p_expected_local_stock: null,
+            p_expected_local_stock: 0,
             p_central_stock: cItem.central_stock,
             p_sold_qty: cItem.sold_qty,
           });
@@ -578,7 +578,7 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
               .join(" | ")
           : null;
 
-        await supabase.from("offline_sync_logs" as any).insert({
+        await supabase.from("offline_sync_logs").insert({
           company_id: companyId,
           terminal_id: op.terminal_id,
           client_operation_id: op.client_operation_id,

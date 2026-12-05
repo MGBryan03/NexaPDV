@@ -37,17 +37,17 @@ export async function checkoutSaleV2(input: CheckoutSaleV2Input) {
     _split_people: Number(input.split_people || 1),
     _allow_partial: Boolean(input.allow_partial),
     _idempotency_key: input.idempotency_key,
-    _customer_name: input.customer_name || null,
-    _customer_address: input.customer_address || null,
-    _customer_phone: input.customer_phone || null,
+    _customer_name: input.customer_name || undefined,
+    _customer_address: input.customer_address || undefined,
+    _customer_phone: input.customer_phone || undefined,
   });
 
   if (error) throw error;
 
   const row = Array.isArray(data) ? data[0] : data;
   return {
-    sale_id: row?.sale_id || row?.id || "",
-    number: Number(row?.number || row?.sale_number || 1),
+    sale_id: row?.sale_id || "",
+    number: Number(row?.number || 1),
   };
 }
 

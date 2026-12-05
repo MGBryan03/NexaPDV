@@ -246,7 +246,6 @@ export async function receivePurchaseOrder(params: {
         .eq("company_id", companyId);
 
       await supabase.from("stock_movements").insert({
-        company_id: companyId,
         product_id: prod.id,
         kind: "in",
         quantity: inQty,
@@ -323,8 +322,7 @@ export async function registerPurchaseReturn(params: {
       .eq("company_id", companyId);
 
     await supabase.from("stock_movements").insert({
-      company_id: companyId,
-      product_id: prod.id,
+        product_id: prod.id,
       kind: "out",
       quantity: qty,
       reason: `Devolução Compra #${params.order.order_number} (${params.order.supplier_name}): ${params.reason}`,

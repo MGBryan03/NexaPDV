@@ -110,8 +110,8 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
       .eq("company_id", companyId),
     supabase
       .from("cash_movements")
-      .select("type, amount, created_at")
-      .eq("company_id", companyId)
+      .select("kind, amount, created_at, cash_sessions!inner(company_id)")
+      .eq("cash_sessions.company_id", companyId)
       .gte("created_at", start.toISOString()),
   ]);
 
@@ -328,12 +328,12 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
     .sort((a, b) => b.count - a.count)
     .slice(0, 5);
 
-  const moves = (cashMovesRes.data || []) as Array<{ type: string; amount: number }>;
+  const moves = (cashMovesRes.data || []) as Array<{ kind: string; amount: number }>;
   const suprimentos = moves
-    .filter((m) => m.type === "suprimento" || m.type === "in")
+    .filter((m) => m.kind === "suprimento" || m.kind === "in")
     .reduce((acc, m) => acc + Number(m.amount || 0), 0);
   const sangrias = moves
-    .filter((m) => m.type === "sangria" || m.type === "out")
+    .filter((m) => m.kind === "sangria" || m.kind === "out")
     .reduce((acc, m) => acc + Number(m.amount || 0), 0);
 
   const cashInflows = cur.rev + suprimentos;

@@ -58,17 +58,17 @@ export async function recordAuditStockMovement(params: {
   if (!companyId) throw new Error("Empresa não identificada.");
 
   const { data: userRes } = await supabase.auth.getUser();
-  const { data, error } = await supabase.rpc("apply_stock_movement_tx" as any, {
+  const { data, error } = await supabase.rpc("apply_stock_movement_tx", {
     p_company_id: companyId,
     p_product_id: params.productId,
     p_movement_type: params.movementType,
     p_quantity_delta: params.quantityDelta,
-    p_unit_cost: params.unitCost ?? null,
+    p_unit_cost: params.unitCost ?? undefined,
     p_reference_type: params.referenceType,
     p_reference_id: params.referenceId,
-    p_idempotency_key: params.idempotencyKey ?? null,
-    p_reason: params.reason ?? null,
-    p_actor_user_id: userRes?.user?.id ?? null,
+    p_idempotency_key: params.idempotencyKey ?? undefined,
+    p_reason: params.reason ?? undefined,
+    p_actor_user_id: userRes?.user?.id ?? undefined,
     p_update_avg_cost: Boolean(params.updateAvgCost),
   });
 
@@ -83,12 +83,12 @@ export async function runCommercialIntegrityAudit(): Promise<CommercialAuditRepo
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
 
-  const { data, error } = await supabase.rpc("run_commercial_integrity_audit" as any, {
+  const { data, error } = await supabase.rpc("run_commercial_integrity_audit", {
     p_company_id: companyId,
   });
 
   if (error) throw new Error(error.message);
-  return data as CommercialAuditReport;
+  return data as unknown as CommercialAuditReport;
 }
 
 /**
@@ -99,7 +99,7 @@ export async function getManagerialDreSummary(): Promise<ManagerialDreSummary[]>
   if (!companyId) return [];
 
   const { data, error } = await supabase
-    .from("vw_managerial_dre_summary" as any)
+    .from("vw_managerial_dre_summary")
     .select("*")
     .eq("company_id", companyId)
     .order("competence_month", { ascending: false });

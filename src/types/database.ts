@@ -1,18 +1,40 @@
-export type PaymentMethod = "dinheiro" | "pix" | "debito" | "credito";
-export type SaleStatus = "concluida" | "cancelada" | "parcialmente_cancelada";
+import type { Database } from "@/integrations/supabase/types";
+
+export type Tables<T extends keyof Database["public"]["Tables"]> =
+  Database["public"]["Tables"][T]["Row"];
+
+export type PaymentMethod =
+  | "dinheiro"
+  | "pix"
+  | "debito"
+  | "credito"
+  | "fiado"
+  | "vale_alimentacao"
+  | "vale_refeicao"
+  | "transferencia"
+  | "multiplo";
+
+export type SaleStatus =
+  | "concluida"
+  | "completed"
+  | "cancelada"
+  | "cancelled"
+  | "parcialmente_cancelada"
+  | "partially_refunded";
+
 export type UserAccountStatus = "ativo" | "pendente" | "bloqueado";
 export type UserRole = "admin" | "operador";
 export type RefundType = "integral" | "parcial";
 export type CashMovementKind = "suprimento" | "sangria";
+export type HistoricalCostSource = "historical" | "estimated_current" | "unavailable";
 
-export interface Company {
+export type Company = Partial<Tables<"companies">> & {
   id: string;
   name: string;
   manager_pin: string | null;
-  created_at?: string;
-}
+};
 
-export interface Product {
+export type Product = Partial<Tables<"products">> & {
   id: string;
   company_id: string;
   name: string;
@@ -23,11 +45,9 @@ export interface Product {
   stock: number;
   min_stock: number;
   active: boolean;
-  created_at?: string;
-  updated_at?: string;
-}
+};
 
-export interface CashSession {
+export type CashSession = Partial<Tables<"cash_sessions">> & {
   id: string;
   company_id: string;
   status: string;
@@ -35,18 +55,24 @@ export interface CashSession {
   closing_amount: number | null;
   opened_at: string;
   closed_at: string | null;
-}
+};
 
 export interface SaleItem {
   id: string;
   sale_id: string;
   product_id: string;
   product_name?: string;
+  product_name_snapshot?: string | null;
+  unit_snapshot?: string | null;
   quantity: number;
   refunded_qty: number;
   price: number;
   unit_price?: number;
   total?: number;
+  cost_price?: number | null;
+  cost_source?: HistoricalCostSource | string;
+  cost_is_estimated?: boolean;
+  tax_snapshot?: Record<string, unknown>;
   products?: { name: string } | null;
 }
 
@@ -89,6 +115,8 @@ export interface Sale {
   customer_name: string | null;
   customer_address: string | null;
   customer_phone: string | null;
+  operator_name_snapshot?: string | null;
+  payment_methods_snapshot?: unknown[];
   sale_items?: SaleItem[];
   sale_refunds?: SaleRefund[];
 }
@@ -102,6 +130,7 @@ export interface SaleWithSummary extends Sale {
 export interface FinalizeSaleItemInput {
   product_id: string;
   quantity: number;
+  price?: number;
 }
 
 export interface FinalizeSaleResult {
@@ -110,7 +139,8 @@ export interface FinalizeSaleResult {
   created_at: string;
 }
 
-export interface RefundItemInput {
+export type RefundItemInput = {
   sale_item_id: string;
   quantity: number;
-}
+  [key: string]: string | number | boolean | null | undefined;
+};

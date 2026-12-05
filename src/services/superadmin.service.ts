@@ -115,14 +115,14 @@ export async function updateSaasSubscription(params: {
     _company_id: params.companyId,
     _status: params.status,
     _plan_code: params.planCode,
-    _expires_at: params.expiresAt,
-    _notes: params.notes || null,
+    _expires_at: params.expiresAt || "",
+    _notes: params.notes || "",
     _justification: params.justification,
-    _owner_name: params.ownerName || null,
-    _owner_document: params.ownerDocument || null,
-    _owner_phone: params.ownerPhone || null,
-    _owner_email: params.ownerEmail || null,
-    _contract_address: params.contractAddress || null,
+    _owner_name: params.ownerName || undefined,
+    _owner_document: params.ownerDocument || undefined,
+    _owner_phone: params.ownerPhone || undefined,
+    _owner_email: params.ownerEmail || undefined,
+    _contract_address: params.contractAddress || undefined,
   });
   if (error) throw new Error(error.message);
 }
@@ -138,7 +138,7 @@ export async function createSaasAnnouncement(params: {
     _title: params.title,
     _message: params.message,
     _severity: params.severity,
-    _target_company_id: params.targetCompanyId || null,
+    _target_company_id: params.targetCompanyId || "",
     _justification: params.justification || "Publicação de comunicado operacional",
   });
   if (error) throw new Error(error.message);
