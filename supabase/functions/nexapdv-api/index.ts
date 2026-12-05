@@ -1,45 +1,37 @@
 import { serve } from "https://deno.land";
 import { createClient } from "https://esm.sh";
+import {
+  buildCorsHeaders,
+  checkRateLimit,
+  getClientIp,
+  hmacSha256Hex,
+  isFiniteNumber,
+  isValidUuid,
+  logSecurityEvent,
+  readBoundedText,
+  registerFailedAttempt,
+  sanitizeString,
+  sha256Hex,
+  timingSafeEqualHex,
+} from "../_shared/security.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-api-key, x-idempotency-key",
-  "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-};
-
-function json(data: unknown, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
-
-async function sha256Hex(text: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-async function hmacSha256Hex(secret: string, payload: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
-  return Array.from(new Uint8Array(sig))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
+const MAX_API_BODY_BYTES = 262_144; // 256 KB
+const MAX_BATCH_ITEMS = 200;
+const OUTBOX_FETCH_TIMEOUT_MS = 8_000;
+const ALLOWED_METHODS = "GET, POST, OPTIONS";
+const ALLOWED_HEADERS =
+  "authorization, x-client-info, apikey, content-type, x-api-key, x-idempotency-key, x-payment-provider, x-webhook-signature, x-webhook-timestamp, x-event-id";
 
 function isSafeWebhookUrl(rawUrl: string): boolean {
+  if (!rawUrl || rawUrl.length > 512) return false;
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    if (parsed.protocol !== "https:") {
+      const allowHttp = Deno.env.get("ALLOW_INSECURE_WEBHOOK_HTTP") === "true";
+      if (!allowHttp || parsed.protocol !== "http:") return false;
+    }
+    if (parsed.username || parsed.password) return false;
+
     const host = parsed.hostname.toLowerCase();
     if (
       host === "localhost" ||
@@ -61,41 +53,112 @@ function isSafeWebhookUrl(rawUrl: string): boolean {
   }
 }
 
-serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+function validateWebhookTimestamp(req: Request): boolean {
+  const tsHeader = req.headers.get("x-webhook-timestamp");
+  if (!tsHeader) return true;
+  const tsNum = Number(tsHeader);
+  if (!Number.isFinite(tsNum)) return false;
+  const tsMs = tsNum < 1e12 ? tsNum * 1000 : tsNum;
+  return Math.abs(Date.now() - tsMs) <= 5 * 60_000;
+}
 
-  const supabase = createClient(
-    Deno.env.get("SUPABASE_URL") ?? "",
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+serve(async (req) => {
+  const { headers: corsHeaders, originAllowed } = buildCorsHeaders(
+    req,
+    ALLOWED_METHODS,
+    ALLOWED_HEADERS,
   );
+
+  const json = (data: unknown, status = 200, extraHeaders: Record<string, string> = {}) =>
+    new Response(JSON.stringify(data), {
+      status,
+      headers: { ...corsHeaders, ...extraHeaders, "Content-Type": "application/json" },
+    });
+
+  if (req.method === "OPTIONS") {
+    if (!originAllowed) {
+      return new Response(null, { status: 403, headers: corsHeaders });
+    }
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  if (!originAllowed) {
+    return json({ error: "Origem não autorizada." }, 403);
+  }
+
+  const clientIp = getClientIp(req);
+  const ipRate = checkRateLimit(`api:ip:${clientIp}`, 180);
+  if (!ipRate.allowed) {
+    logSecurityEvent("nexapdv-api", "ip_rate_limited", { ip: clientIp });
+    return json(
+      { error: "Limite de requisições excedido. Tente novamente em instantes." },
+      429,
+      { "Retry-After": String(ipRate.retryAfterSec) },
+    );
+  }
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  if (!supabaseUrl || !serviceRoleKey) {
+    return json({ error: "Configuração do servidor indisponível." }, 503);
+  }
+
+  const supabase = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/nexapdv-api/, "");
 
-  // 1A. Webhook Autenticado de Confirmação PIX (Provedor de Pagamento Homologado)
+  // 1A. Webhook Autenticado de Confirmação PIX
   if (req.method === "POST" && path === "/v1/webhooks/pix-confirm") {
-    const providerCode = (req.headers.get("x-payment-provider") || "").trim().toLowerCase();
-    const signatureHeader = (req.headers.get("x-webhook-signature") || "").trim();
-    const rawBody = await req.text();
+    const failBucket = `webhook:pix:fail:${clientIp}`;
+    const providerCode = sanitizeString(req.headers.get("x-payment-provider"), 32)
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "");
+    const signatureHeader = sanitizeString(req.headers.get("x-webhook-signature"), 256);
 
     if (!providerCode || !signatureHeader) {
-      return json({ error: "Autenticação do provedor ausente (x-payment-provider / x-webhook-signature)" }, 401);
+      const lock = registerFailedAttempt(failBucket);
+      return json(
+        { error: "Autenticação do provedor ausente." },
+        lock.locked ? 429 : 401,
+        lock.locked ? { "Retry-After": String(lock.retryAfterSec) } : {},
+      );
+    }
+
+    if (!validateWebhookTimestamp(req)) {
+      logSecurityEvent("nexapdv-api", "pix_webhook_stale_timestamp", {
+        ip: clientIp,
+        provider: providerCode,
+      });
+      return json({ error: "Timestamp do webhook expirado ou inválido." }, 401);
+    }
+
+    const bounded = await readBoundedText(req, MAX_API_BODY_BYTES);
+    if (!bounded.ok) {
+      return json({ error: bounded.error }, bounded.status);
     }
 
     const envSecret = Deno.env.get(`PIX_WEBHOOK_SECRET_${providerCode.toUpperCase()}`);
     if (!envSecret) {
       return json(
         {
-          error: "Provedor Pix sem credenciais homologadas no servidor. Confirmação automática desabilitada.",
+          error: "Provedor Pix sem credenciais homologadas no servidor.",
           code: "PROVIDER_NOT_CONFIGURED",
         },
         503,
       );
     }
 
-    const expectedSig = await hmacSha256Hex(envSecret, rawBody);
+    const expectedSig = await hmacSha256Hex(envSecret, bounded.text);
     const receivedSig = signatureHeader.replace(/^sha256=/i, "");
-    if (receivedSig !== expectedSig) {
+    if (!timingSafeEqualHex(receivedSig, expectedSig)) {
+      const lock = registerFailedAttempt(failBucket);
+      logSecurityEvent("nexapdv-api", "pix_webhook_invalid_signature", {
+        ip: clientIp,
+        provider: providerCode,
+      });
       await supabase.from("payment_webhook_events").insert({
         scope: "tenant_payment",
         provider_code: providerCode,
@@ -105,18 +168,44 @@ serve(async (req) => {
         processing_status: "rejected",
         rejection_reason: "Assinatura HMAC inválida",
       });
-      return json({ error: "Assinatura de webhook inválida" }, 401);
+      return json(
+        { error: "Assinatura de webhook inválida." },
+        lock.locked ? 429 : 401,
+        lock.locked ? { "Retry-After": String(lock.retryAfterSec) } : {},
+      );
     }
 
-    const body = rawBody ? JSON.parse(rawBody) : {};
-    const txid = String(body.txid || body.data?.txid || "").trim();
-    const eventId = String(body.event_id || req.headers.get("x-event-id") || "").trim();
-    const paidAmount = Number(body.amount ?? body.data?.amount ?? 0);
-    const currency = String(body.currency || "BRL");
-    const newStatus = String(body.status || "paid");
+    let body: Record<string, unknown>;
+    try {
+      body = bounded.text ? (JSON.parse(bounded.text) as Record<string, unknown>) : {};
+    } catch {
+      return json({ error: "JSON inválido no corpo da requisição." }, 400);
+    }
+
+    const dataObj = (typeof body.data === "object" && body.data !== null
+      ? body.data
+      : {}) as Record<string, unknown>;
+    const payerObj = (typeof body.pagador === "object" && body.pagador !== null
+      ? body.pagador
+      : {}) as Record<string, unknown>;
+
+    const txid = sanitizeString(body.txid ?? dataObj.txid, 128);
+    const eventId = sanitizeString(
+      body.event_id ?? req.headers.get("x-event-id"),
+      128,
+    );
+    const paidAmount = Number(body.amount ?? dataObj.amount ?? NaN);
+    const currency = sanitizeString(body.currency || "BRL", 8).toUpperCase();
+    const newStatus = sanitizeString(body.status || "paid", 32).toLowerCase();
 
     if (!txid || !eventId) {
-      return json({ error: "txid e event_id são obrigatórios" }, 400);
+      return json({ error: "txid e event_id são obrigatórios." }, 400);
+    }
+    if (!isFiniteNumber(paidAmount) || paidAmount <= 0 || paidAmount > 10_000_000) {
+      return json({ error: "Valor de pagamento inválido." }, 400);
+    }
+    if (!["paid", "confirmed", "approved", "refunded", "cancelled"].includes(newStatus)) {
+      return json({ error: "Status de pagamento não suportado." }, 400);
     }
 
     const { data: result, error } = await supabase.rpc("process_verified_pix_webhook_tx", {
@@ -126,12 +215,19 @@ serve(async (req) => {
       p_paid_amount: paidAmount,
       p_currency: currency,
       p_new_status: newStatus,
-      p_payer_name: body.payer_name || body.pagador?.nome || null,
-      p_payer_document: body.payer_document || body.pagador?.cpf || null,
+      p_payer_name: sanitizeString(body.payer_name ?? payerObj.nome, 160) || null,
+      p_payer_document: sanitizeString(body.payer_document ?? payerObj.cpf, 32) || null,
       p_raw_payload: body,
     });
 
-    if (error) return json({ error: error.message }, 422);
+    if (error) {
+      logSecurityEvent("nexapdv-api", "pix_webhook_rpc_error", {
+        provider: providerCode,
+        eventId,
+      });
+      return json({ error: "Não foi possível processar a confirmação PIX." }, 422);
+    }
+
     if (result && result.ok === false) {
       const statusMap: Record<string, number> = {
         CHARGE_NOT_FOUND: 404,
@@ -145,34 +241,71 @@ serve(async (req) => {
     return json(result, 200);
   }
 
-  // 1B. Webhook Autenticado de Assinaturas SaaS do Próprio NexaPDV (separado dos clientes)
+  // 1B. Webhook Autenticado de Cobranças Recorrentes / Assinaturas SaaS
   if (req.method === "POST" && path === "/v1/webhooks/saas-billing") {
-    const signatureHeader = (req.headers.get("x-webhook-signature") || "").trim();
+    const failBucket = `webhook:saas:fail:${clientIp}`;
+    const signatureHeader = sanitizeString(req.headers.get("x-webhook-signature"), 256);
     const saasSecret = Deno.env.get("SAAS_BILLING_WEBHOOK_SECRET");
-    const rawBody = await req.text();
 
     if (!saasSecret || !signatureHeader) {
-      return json({ error: "Webhook de assinaturas SaaS não autenticado ou não homologado" }, 401);
+      const lock = registerFailedAttempt(failBucket);
+      return json(
+        { error: "Webhook de cobrança SaaS não autenticado." },
+        lock.locked ? 429 : 401,
+        lock.locked ? { "Retry-After": String(lock.retryAfterSec) } : {},
+      );
     }
 
-    const expectedSig = await hmacSha256Hex(saasSecret, rawBody);
-    if (signatureHeader.replace(/^sha256=/i, "") !== expectedSig) {
-      return json({ error: "Assinatura inválida no webhook de cobrança SaaS" }, 401);
+    if (!validateWebhookTimestamp(req)) {
+      return json({ error: "Timestamp do webhook expirado ou inválido." }, 401);
     }
 
-    const body = rawBody ? JSON.parse(rawBody) : {};
-    const eventId = String(body.event_id || "").trim();
-    const companyId = String(body.company_id || "").trim();
-    const eventType = String(body.event_type || "").trim();
+    const bounded = await readBoundedText(req, MAX_API_BODY_BYTES);
+    if (!bounded.ok) {
+      return json({ error: bounded.error }, bounded.status);
+    }
 
-    if (!eventId || !companyId || !eventType) {
-      return json({ error: "event_id, company_id e event_type são obrigatórios" }, 400);
+    const expectedSig = await hmacSha256Hex(saasSecret, bounded.text);
+    const receivedSig = signatureHeader.replace(/^sha256=/i, "");
+
+    if (!timingSafeEqualHex(receivedSig, expectedSig)) {
+      const lock = registerFailedAttempt(failBucket);
+      logSecurityEvent("nexapdv-api", "saas_webhook_invalid_signature", { ip: clientIp });
+      return json(
+        { error: "Assinatura inválida no webhook de cobrança SaaS." },
+        lock.locked ? 429 : 401,
+        lock.locked ? { "Retry-After": String(lock.retryAfterSec) } : {},
+      );
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      body = bounded.text ? (JSON.parse(bounded.text) as Record<string, unknown>) : {};
+    } catch {
+      return json({ error: "JSON inválido no corpo da requisição." }, 400);
+    }
+
+    const eventId = sanitizeString(body.event_id, 128);
+    const companyId = sanitizeString(body.company_id, 64);
+    const eventType = sanitizeString(body.event_type, 64);
+
+    if (!eventId || !isValidUuid(companyId) || !eventType) {
+      return json({ error: "event_id, company_id (UUID válido) e event_type são obrigatórios." }, 400);
+    }
+
+    const allowedBillingEvents = [
+      "subscription.paid",
+      "subscription.past_due",
+      "subscription.canceled",
+    ];
+    if (!allowedBillingEvents.includes(eventType)) {
+      return json({ error: "Tipo de evento de assinatura não suportado." }, 400);
     }
 
     const { error: dupErr } = await supabase.from("payment_webhook_events").insert({
       scope: "saas_billing",
       company_id: companyId,
-      provider_code: String(body.provider || "saas_gateway"),
+      provider_code: sanitizeString(body.provider || "saas_gateway", 48),
       provider_event_id: eventId,
       event_type: eventType,
       signature_valid: true,
@@ -185,12 +318,17 @@ serve(async (req) => {
       return json({ ok: true, idempotent_replay: true }, 200);
     }
 
+    let nextPeriodEnd = new Date(Date.now() + 30 * 86400_000).toISOString();
+    if (typeof body.next_due_date === "string" && !Number.isNaN(Date.parse(body.next_due_date))) {
+      nextPeriodEnd = new Date(body.next_due_date).toISOString();
+    }
+
     if (eventType === "subscription.paid") {
       await supabase
         .from("saas_subscriptions")
         .update({
           status: "active",
-          current_period_end: body.next_due_date || new Date(Date.now() + 30 * 86400_000).toISOString(),
+          current_period_end: nextPeriodEnd,
           updated_at: new Date().toISOString(),
         })
         .eq("company_id", companyId);
@@ -210,9 +348,15 @@ serve(async (req) => {
   }
 
   // 2. Autenticação via x-api-key (Nexa Connect API v1)
-  const rawKey = req.headers.get("x-api-key") || "";
-  if (!rawKey.startsWith("nxp_")) {
-    return json({ error: "Cabeçalho x-api-key ausente ou inválido" }, 401);
+  const authFailBucket = `api:auth:fail:${clientIp}`;
+  const rawKey = sanitizeString(req.headers.get("x-api-key"), 160);
+  if (!rawKey.startsWith("nxp_") || rawKey.length < 24) {
+    const lock = registerFailedAttempt(authFailBucket);
+    return json(
+      { error: "Cabeçalho x-api-key ausente ou inválido." },
+      lock.locked ? 429 : 401,
+      lock.locked ? { "Retry-After": String(lock.retryAfterSec) } : {},
+    );
   }
 
   const keyHash = await sha256Hex(rawKey);
@@ -222,12 +366,35 @@ serve(async (req) => {
     .eq("key_hash", keyHash)
     .maybeSingle();
 
-  if (!apiKey || !apiKey.active) {
-    return json({ error: "Chave de API inválida ou revogada" }, 401);
+  if (!apiKey || !apiKey.active || !isValidUuid(apiKey.company_id)) {
+    const lock = registerFailedAttempt(authFailBucket);
+    logSecurityEvent("nexapdv-api", "invalid_api_key", {
+      ip: clientIp,
+      keyPrefix: rawKey.slice(0, 8),
+    });
+    return json(
+      { error: "Chave de API inválida ou revogada." },
+      lock.locked ? 429 : 401,
+      lock.locked ? { "Retry-After": String(lock.retryAfterSec) } : {},
+    );
   }
 
   if (apiKey.expires_at && new Date(apiKey.expires_at) <= new Date()) {
     return json({ error: "Chave de API expirada. Realize a rotação da credencial." }, 401);
+  }
+
+  const keyLimit = Math.min(1000, Math.max(10, Number(apiKey.rate_limit_per_min || 120)));
+  const keyRate = checkRateLimit(`api:key:${apiKey.id}`, keyLimit);
+  if (!keyRate.allowed) {
+    logSecurityEvent("nexapdv-api", "api_key_rate_limited", {
+      keyId: apiKey.id,
+      companyId: apiKey.company_id,
+    });
+    return json(
+      { error: "Limite de requisições por minuto da API Key excedido." },
+      429,
+      { "Retry-After": String(keyRate.retryAfterSec) },
+    );
   }
 
   await supabase
@@ -236,19 +403,22 @@ serve(async (req) => {
     .eq("id", apiKey.id);
 
   const companyId: string = apiKey.company_id;
-  const providerName: string = apiKey.name || "ecommerce_whitelabel";
-  const scopes: string[] = apiKey.scopes || [];
+  const providerName: string = sanitizeString(apiKey.name || "ecommerce_whitelabel", 64);
+  const scopes: string[] = Array.isArray(apiKey.scopes) ? apiKey.scopes : [];
   const hasScope = (required: string) => scopes.includes(required);
 
-  // GET /v1/products — Catálogo paginado, incremental e com estoque disponível
+  // GET /v1/products
   if (req.method === "GET" && path === "/v1/products") {
-    if (!hasScope("products:read")) return json({ error: "Escopo products:read necessário" }, 403);
+    if (!hasScope("products:read")) return json({ error: "Escopo products:read necessário." }, 403);
 
-    const page = Math.max(1, Number(url.searchParams.get("page") || 1));
-    const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") || 50)));
+    const page = Math.min(10_000, Math.max(1, Math.floor(Number(url.searchParams.get("page") || 1))));
+    const limit = Math.min(200, Math.max(1, Math.floor(Number(url.searchParams.get("limit") || 50))));
     const updatedSince = url.searchParams.get("updated_since");
-    const offset = (page - 1) * limit;
+    if (updatedSince && Number.isNaN(Date.parse(updatedSince))) {
+      return json({ error: "Parâmetro updated_since deve ser uma data ISO-8601 válida." }, 400);
+    }
 
+    const offset = (page - 1) * limit;
     let query = supabase
       .from("products")
       .select(
@@ -260,11 +430,14 @@ serve(async (req) => {
       .range(offset, offset + limit - 1);
 
     if (updatedSince) {
-      query = query.gte("updated_at", updatedSince);
+      query = query.gte("updated_at", new Date(updatedSince).toISOString());
     }
 
     const { data, count, error } = await query;
-    if (error) return json({ error: error.message }, 500);
+    if (error) {
+      logSecurityEvent("nexapdv-api", "products_query_error", { companyId });
+      return json({ error: "Erro ao consultar catálogo de produtos." }, 500);
+    }
 
     const products = (data ?? []).map((p) => ({
       ...p,
@@ -285,23 +458,42 @@ serve(async (req) => {
     });
   }
 
-  // POST /v1/stock/sync — Sincronização de estoque com controle de versão (stock_revision)
+  // POST /v1/stock/sync
   if (req.method === "POST" && path === "/v1/stock/sync") {
-    if (!hasScope("stock:write")) return json({ error: "Escopo stock:write necessário" }, 403);
+    if (!hasScope("stock:write")) return json({ error: "Escopo stock:write necessário." }, 403);
 
-    const body = await req.json().catch(() => ({}));
-    const items: Array<{
-      product_id?: string;
-      sku?: string;
-      stock: number;
-      expected_revision?: number;
-    }> = Array.isArray(body.items) ? body.items : [];
+    const bounded = await readBoundedText(req, MAX_API_BODY_BYTES);
+    if (!bounded.ok) return json({ error: bounded.error }, bounded.status);
 
-    const results = [];
-    for (const item of items) {
+    let body: Record<string, unknown>;
+    try {
+      body = bounded.text ? (JSON.parse(bounded.text) as Record<string, unknown>) : {};
+    } catch {
+      return json({ error: "JSON inválido." }, 400);
+    }
+
+    if (!Array.isArray(body.items) || body.items.length === 0) {
+      return json({ error: "Informe um array não vazio em items." }, 400);
+    }
+    if (body.items.length > MAX_BATCH_ITEMS) {
+      return json({ error: `Máximo de ${MAX_BATCH_ITEMS} itens por lote.` }, 400);
+    }
+
+    const results: Array<Record<string, unknown>> = [];
+    for (const rawItem of body.items) {
+      if (typeof rawItem !== "object" || rawItem === null) continue;
+      const item = rawItem as Record<string, unknown>;
       const nextStock = Number(item.stock);
-      if (Number.isNaN(nextStock) || nextStock < 0) {
-        results.push({ sku: item.sku, product_id: item.product_id, updated: false, conflict: "invalid_stock" });
+      const productId = sanitizeString(item.product_id, 64);
+      const sku = sanitizeString(item.sku, 80);
+
+      if (!isFiniteNumber(nextStock) || nextStock < 0 || nextStock > 10_000_000) {
+        results.push({ sku, product_id: productId || undefined, updated: false, conflict: "invalid_stock" });
+        continue;
+      }
+
+      if (productId && !isValidUuid(productId)) {
+        results.push({ sku, product_id: productId, updated: false, conflict: "invalid_product_id" });
         continue;
       }
 
@@ -310,17 +502,20 @@ serve(async (req) => {
         .select("id, name, sku, stock, reserved_stock, stock_revision")
         .eq("company_id", companyId);
 
-      if (item.product_id) lookup = lookup.eq("id", item.product_id);
-      else if (item.sku) lookup = lookup.eq("sku", item.sku);
-      else continue;
-
-      const { data: current } = await lookup.maybeSingle();
-      if (!current) {
-        results.push({ sku: item.sku, product_id: item.product_id, updated: false, conflict: "not_found" });
+      if (productId) lookup = lookup.eq("id", productId);
+      else if (sku) lookup = lookup.eq("sku", sku);
+      else {
+        results.push({ updated: false, conflict: "missing_identifier" });
         continue;
       }
 
-      if (item.expected_revision && Number(item.expected_revision) < Number(current.stock_revision)) {
+      const { data: current } = await lookup.maybeSingle();
+      if (!current) {
+        results.push({ sku, product_id: productId || undefined, updated: false, conflict: "not_found" });
+        continue;
+      }
+
+      if (item.expected_revision !== undefined && Number(item.expected_revision) < Number(current.stock_revision)) {
         results.push({
           sku: current.sku,
           product_id: current.id,
@@ -342,26 +537,39 @@ serve(async (req) => {
         continue;
       }
 
-      const { data: updated, error } = await supabase
+      const delta = Number((nextStock - Number(current.stock)).toFixed(4));
+      if (delta !== 0) {
+        const { error: txErr } = await supabase.rpc("apply_stock_movement_tx", {
+          p_company_id: companyId,
+          p_product_id: current.id,
+          p_movement_type: "adjustment",
+          p_quantity_delta: delta,
+          p_reference_type: "api_stock_sync",
+          p_reference_id: apiKey.id,
+          p_reason: `Sincronização API (${providerName})`,
+        });
+
+        if (txErr) {
+          results.push({
+            sku: current.sku,
+            product_id: current.id,
+            updated: false,
+            conflict: "stock_tx_failed",
+          });
+          continue;
+        }
+      }
+
+      const { data: updated } = await supabase
         .from("products")
         .update({
-          stock: nextStock,
           stock_revision: Number(current.stock_revision) + 1,
           updated_at: new Date().toISOString(),
         })
         .eq("id", current.id)
-        .eq("stock_revision", current.stock_revision)
+        .eq("company_id", companyId)
         .select("id, name, sku, stock, reserved_stock, stock_revision")
         .maybeSingle();
-
-      if (!error && updated) {
-        await supabase.from("stock_movements").insert({
-          product_id: current.id,
-          type: "adjustment",
-          quantity: nextStock - Number(current.stock),
-          reason: `Sincronização API (${providerName})`,
-        });
-      }
 
       results.push({
         sku: current.sku,
@@ -374,18 +582,39 @@ serve(async (req) => {
 
     return json({ ok: true, synced: results.filter((r) => r.updated).length, results });
   }
-  // POST /v1/orders — Recebimento transacional de pedidos omnichannel com idempotência
-  if (req.method === "POST" && path === "/v1/orders") {
-    if (!hasScope("orders:write")) return json({ error: "Escopo orders:write necessário" }, 403);
 
-    const rawBody = await req.text();
-    const body = rawBody ? JSON.parse(rawBody) : {};
-    const externalOrderId = String(body.external_order_id || "").trim();
-    if (!externalOrderId) return json({ error: "external_order_id obrigatório" }, 400);
+  // POST /v1/orders
+  if (req.method === "POST" && path === "/v1/orders") {
+    if (!hasScope("orders:write")) return json({ error: "Escopo orders:write necessário." }, 403);
+
+    const bounded = await readBoundedText(req, MAX_API_BODY_BYTES);
+    if (!bounded.ok) return json({ error: bounded.error }, bounded.status);
+
+    let body: Record<string, unknown>;
+    try {
+      body = bounded.text ? (JSON.parse(bounded.text) as Record<string, unknown>) : {};
+    } catch {
+      return json({ error: "JSON inválido." }, 400);
+    }
+
+    const externalOrderId = sanitizeString(body.external_order_id, 128);
+    if (!externalOrderId) return json({ error: "external_order_id obrigatório." }, 400);
+
+    if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > MAX_BATCH_ITEMS) {
+      return json({ error: `items deve conter entre 1 e ${MAX_BATCH_ITEMS} itens.` }, 400);
+    }
+
+    const discount = Number(body.discount ?? 0);
+    const shipping = Number(body.shipping ?? 0);
+    const reserveMinutes = Math.min(1440, Math.max(1, Math.floor(Number(body.reserve_minutes ?? 30))));
+
+    if (!isFiniteNumber(discount) || discount < 0 || !isFiniteNumber(shipping) || shipping < 0) {
+      return json({ error: "Valores de desconto ou frete inválidos." }, 400);
+    }
 
     const idempotencyKey =
-      (req.headers.get("x-idempotency-key") || "").trim() || `order:${externalOrderId}`;
-    const requestHash = await sha256Hex(rawBody || externalOrderId);
+      sanitizeString(req.headers.get("x-idempotency-key"), 128) || `order:${externalOrderId}`;
+    const requestHash = await sha256Hex(bounded.text || externalOrderId);
 
     const { data: existingIdem } = await supabase
       .from("api_idempotency_keys")
@@ -411,21 +640,25 @@ serve(async (req) => {
     const { data: txResult, error: txError } = await supabase.rpc("create_omnichannel_order_tx", {
       p_company_id: companyId,
       p_provider: providerName,
-      p_channel: String(body.channel || body.source || "ecommerce"),
+      p_channel: sanitizeString(body.channel || body.source || "ecommerce", 48),
       p_external_order_id: externalOrderId,
-      p_customer: body.customer || { name: body.customer_name || "Cliente Online" },
-      p_items: body.items || [],
-      p_discount: Number(body.discount || 0),
-      p_shipping: Number(body.shipping || 0),
-      p_payment_method: String(body.payment_method || "online"),
-      p_payment_status: String(body.payment_status || "pending"),
-      p_reserve_minutes: Number(body.reserve_minutes || 30),
-      p_notes: body.notes || null,
-      p_metadata: body.metadata || {},
+      p_customer:
+        typeof body.customer === "object" && body.customer !== null
+          ? body.customer
+          : { name: sanitizeString(body.customer_name || "Cliente Online", 160) },
+      p_items: body.items,
+      p_discount: discount,
+      p_shipping: shipping,
+      p_payment_method: sanitizeString(body.payment_method || "online", 48),
+      p_payment_status: sanitizeString(body.payment_status || "pending", 32),
+      p_reserve_minutes: reserveMinutes,
+      p_notes: sanitizeString(body.notes, 500) || null,
+      p_metadata: typeof body.metadata === "object" && body.metadata !== null ? body.metadata : {},
     });
 
     if (txError) {
-      return json({ error: txError.message }, 422);
+      logSecurityEvent("nexapdv-api", "create_order_tx_error", { companyId, externalOrderId });
+      return json({ error: "Não foi possível registrar o pedido. Verifique os itens e o estoque." }, 422);
     }
 
     await supabase.from("api_idempotency_keys").insert({
@@ -441,11 +674,11 @@ serve(async (req) => {
     return json(txResult, 201);
   }
 
-  // GET /v1/orders — Listagem paginada de pedidos omnichannel
+  // GET /v1/orders
   if (req.method === "GET" && path === "/v1/orders") {
-    if (!hasScope("orders:read")) return json({ error: "Escopo orders:read necessário" }, 403);
+    if (!hasScope("orders:read")) return json({ error: "Escopo orders:read necessário." }, 403);
 
-    const status = url.searchParams.get("status");
+    const status = sanitizeString(url.searchParams.get("status"), 32);
     let query = supabase
       .from("omnichannel_orders")
       .select("*, items:omnichannel_order_items(*)")
@@ -455,18 +688,30 @@ serve(async (req) => {
 
     if (status) query = query.eq("order_status", status);
     const { data, error } = await query;
-    if (error) return json({ error: error.message }, 500);
+    if (error) {
+      logSecurityEvent("nexapdv-api", "orders_query_error", { companyId });
+      return json({ error: "Erro ao listar pedidos." }, 500);
+    }
     return json({ company_id: companyId, count: data?.length ?? 0, orders: data ?? [] });
   }
 
-  // POST /v1/orders/:id/status — Transição validada do ciclo de vida do pedido
+  // POST /v1/orders/:id/status
   const statusMatch = path.match(/^\/v1\/orders\/([0-9a-f-]{36})\/status$/i);
-  if (req.method === "POST" && statusMatch) {
-    if (!hasScope("orders:write")) return json({ error: "Escopo orders:write necessário" }, 403);
+  if (req.method === "POST" && statusMatch && isValidUuid(statusMatch[1])) {
+    if (!hasScope("orders:write")) return json({ error: "Escopo orders:write necessário." }, 403);
 
     const orderId = statusMatch[1];
-    const body = await req.json().catch(() => ({}));
-    const newStatus = String(body.status || "").trim();
+    const bounded = await readBoundedText(req, MAX_API_BODY_BYTES);
+    if (!bounded.ok) return json({ error: bounded.error }, bounded.status);
+
+    let body: Record<string, unknown>;
+    try {
+      body = bounded.text ? (JSON.parse(bounded.text) as Record<string, unknown>) : {};
+    } catch {
+      return json({ error: "JSON inválido." }, 400);
+    }
+
+    const newStatus = sanitizeString(body.status, 32);
     const allowedStatuses = [
       "confirmed",
       "preparing",
@@ -477,70 +722,100 @@ serve(async (req) => {
       "refunded",
     ];
     if (!allowedStatuses.includes(newStatus)) {
-      return json({ error: "Status inválido", allowed: allowedStatuses }, 400);
+      return json({ error: "Status inválido.", allowed: allowedStatuses }, 400);
     }
 
     const { data, error } = await supabase.rpc("transition_omnichannel_order_tx", {
       p_company_id: companyId,
       p_order_id: orderId,
       p_new_status: newStatus,
-      p_reason: body.reason || null,
-      p_cancel_items: body.cancel_items || null,
+      p_reason: sanitizeString(body.reason, 300) || null,
+      p_cancel_items: Array.isArray(body.cancel_items) ? body.cancel_items : null,
     });
 
-    if (error) return json({ error: error.message }, 422);
+    if (error) {
+      return json({ error: "Transição de status inválida ou pedido não encontrado." }, 422);
+    }
     return json(data, 200);
   }
 
-  // POST /v1/orders/:id/cancel — Cancelamento total ou parcial idempotente
+  // POST /v1/orders/:id/cancel
   const cancelMatch = path.match(/^\/v1\/orders\/([0-9a-f-]{36})\/cancel$/i);
-  if (req.method === "POST" && cancelMatch) {
-    if (!hasScope("orders:cancel")) return json({ error: "Escopo orders:cancel necessário" }, 403);
+  if (req.method === "POST" && cancelMatch && isValidUuid(cancelMatch[1])) {
+    if (!hasScope("orders:cancel")) return json({ error: "Escopo orders:cancel necessário." }, 403);
 
     const orderId = cancelMatch[1];
-    const body = await req.json().catch(() => ({}));
+    const bounded = await readBoundedText(req, MAX_API_BODY_BYTES);
+    if (!bounded.ok) return json({ error: bounded.error }, bounded.status);
+
+    let body: Record<string, unknown>;
+    try {
+      body = bounded.text ? (JSON.parse(bounded.text) as Record<string, unknown>) : {};
+    } catch {
+      return json({ error: "JSON inválido." }, 400);
+    }
+
     const { data, error } = await supabase.rpc("transition_omnichannel_order_tx", {
       p_company_id: companyId,
       p_order_id: orderId,
-      p_new_status: body.refund ? "refunded" : "cancelled",
-      p_reason: body.reason || "Cancelado via API",
-      p_cancel_items: body.items || null,
+      p_new_status: body.refund === true ? "refunded" : "cancelled",
+      p_reason: sanitizeString(body.reason, 300) || "Cancelado via API",
+      p_cancel_items: Array.isArray(body.items) ? body.items : null,
     });
 
-    if (error) return json({ error: error.message }, 422);
+    if (error) {
+      return json({ error: "Não foi possível cancelar o pedido." }, 422);
+    }
     return json(data, 200);
   }
-  // POST /v1/webhooks — Cadastro seguro de webhook com validação anti-SSRF
-  if (req.method === "POST" && path === "/v1/webhooks") {
-    if (!hasScope("webhooks:manage")) return json({ error: "Escopo webhooks:manage necessário" }, 403);
 
-    const body = await req.json().catch(() => ({}));
-    const targetUrl = String(body.url || "").trim();
+  // POST /v1/webhooks
+  if (req.method === "POST" && path === "/v1/webhooks") {
+    if (!hasScope("webhooks:manage")) return json({ error: "Escopo webhooks:manage necessário." }, 403);
+
+    const bounded = await readBoundedText(req, MAX_API_BODY_BYTES);
+    if (!bounded.ok) return json({ error: bounded.error }, bounded.status);
+
+    let body: Record<string, unknown>;
+    try {
+      body = bounded.text ? (JSON.parse(bounded.text) as Record<string, unknown>) : {};
+    } catch {
+      return json({ error: "JSON inválido." }, 400);
+    }
+
+    const targetUrl = sanitizeString(body.url, 512);
     if (!isSafeWebhookUrl(targetUrl)) {
       return json({ error: "URL de webhook inválida ou bloqueada por política anti-SSRF." }, 400);
     }
+
+    const events = Array.isArray(body.events)
+      ? body.events.map((e) => sanitizeString(e, 64)).filter(Boolean).slice(0, 30)
+      : ["*"];
 
     const secret = `whsec_${crypto.randomUUID().replace(/-/g, "")}`;
     const { data, error } = await supabase
       .from("webhook_endpoints")
       .insert({
         company_id: companyId,
-        name: String(body.name || providerName),
+        name: sanitizeString(body.name || providerName, 80),
         url: targetUrl,
         secret,
-        events: Array.isArray(body.events) && body.events.length > 0 ? body.events : ["*"],
+        events: events.length > 0 ? events : ["*"],
         active: true,
       })
       .select("id, name, url, events, active, created_at")
       .single();
 
-    if (error) return json({ error: error.message }, 500);
+    if (error) {
+      logSecurityEvent("nexapdv-api", "webhook_create_error", { companyId });
+      return json({ error: "Erro ao registrar endpoint de webhook." }, 500);
+    }
     return json({ ok: true, webhook: data, secret }, 201);
   }
 
-  // POST /v1/outbox/dispatch — Processamento assíncrono da fila outbox com assinatura HMAC
+  // POST /v1/outbox/dispatch
   if (req.method === "POST" && path === "/v1/outbox/dispatch") {
-    if (!hasScope("webhooks:manage")) return json({ error: "Escopo webhooks:manage necessário" }, 403);
+    if (!hasScope("webhooks:manage")) return json({ error: "Escopo webhooks:manage necessário." }, 403);
 
     await supabase.rpc("release_expired_stock_reservations");
 
@@ -594,6 +869,7 @@ serve(async (req) => {
               "X-Nexa-Signature": `sha256=${signature}`,
             },
             body: serialized,
+            signal: AbortSignal.timeout(OUTBOX_FETCH_TIMEOUT_MS),
           });
           await supabase.from("webhook_deliveries").insert({
             company_id: companyId,
@@ -624,7 +900,7 @@ serve(async (req) => {
             status: nextAttempts >= Number(ev.max_attempts || 5) ? "dead_letter" : "failed",
             attempts: nextAttempts,
             next_retry_at: new Date(Date.now() + backoffMinutes * 60_000).toISOString(),
-            last_error: "Falha na entrega HTTP ao endpoint de destino",
+            last_error: "Falha ou timeout na entrega HTTP ao endpoint de destino",
           })
           .eq("id", ev.id);
       }
@@ -633,10 +909,14 @@ serve(async (req) => {
     return json({ ok: true, processed: events?.length ?? 0, delivered: deliveredCount });
   }
 
-  // GET /v1/sales — Exportação de vendas presenciais para ERPs e Contabilidade
+  // GET /v1/sales
   if (req.method === "GET" && path === "/v1/sales") {
-    if (!hasScope("sales:read")) return json({ error: "Escopo sales:read necessário" }, 403);
+    if (!hasScope("sales:read")) return json({ error: "Escopo sales:read necessário." }, 403);
     const since = url.searchParams.get("since");
+    if (since && Number.isNaN(Date.parse(since))) {
+      return json({ error: "Parâmetro since deve ser uma data ISO-8601 válida." }, 400);
+    }
+
     let query = supabase
       .from("sales")
       .select("id, receipt_number, total, discount, payment_method, status, customer_name, created_at")
@@ -644,11 +924,14 @@ serve(async (req) => {
       .order("created_at", { ascending: false })
       .limit(200);
 
-    if (since) query = query.gte("created_at", since);
+    if (since) query = query.gte("created_at", new Date(since).toISOString());
     const { data, error } = await query;
-    if (error) return json({ error: error.message }, 500);
+    if (error) {
+      logSecurityEvent("nexapdv-api", "sales_query_error", { companyId });
+      return json({ error: "Erro ao consultar vendas." }, 500);
+    }
     return json({ company_id: companyId, count: data?.length ?? 0, sales: data ?? [] });
   }
 
-  return json({ error: "Rota não encontrada na Nexa Connect API v1", path }, 404);
+  return json({ error: "Rota não encontrada na Nexa Connect API v1." }, 404);
 });
