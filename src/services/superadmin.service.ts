@@ -284,3 +284,81 @@ const daysToAdd = (inv as { billing_cycle?: string }).billing_cycle === "yearly"
 
   if (updateSubErr) throw new Error(updateSubErr.message);
 }
+
+
+export async function verifySuperAdminAccess(recordAudit = true): Promise<{
+  platform_role: PlatformRole;
+  aal: string;
+  mfa_verified: boolean;
+  mfa_enforced: boolean;
+  has_tenant_binding: boolean;
+}> {
+  const { data, error } = await supabase.rpc("superadmin_verify_access", {
+    _record_audit: recordAudit,
+  });
+  if (error) throw new Error(error.message);
+  return data as any;
+}
+
+export async function requestSupportAccessSession(params: {
+  companyId: string;
+  reason: string;
+  permissions: string[];
+  durationMinutes: number;
+}): Promise<SupportAccessSessionRow> {
+  const { data, error } = await supabase.rpc("request_support_access_session", {
+    _company_id: params.companyId,
+    _reason: params.reason,
+    _permissions: params.permissions,
+    _duration_minutes: params.durationMinutes,
+  });
+  if (error) throw new Error(error.message);
+  return data as SupportAccessSessionRow;
+}
+
+export async function revokeSupportAccessSession(sessionId: string): Promise<void> {
+  const { error } = await supabase.rpc("revoke_support_access_session", {
+    _session_id: sessionId,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function getAdminMfaStatus(): Promise<{
+  currentLevel: string;
+  nextLevel: string;
+  verifiedTotpFactorId: string | null;
+}> {
+  const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  const { data: factorsData } = await supabase.auth.mfa.listFactors();
+  const verifiedTotp = factorsData?.totp?.find((item) => item.status === "verified");
+  return {
+    currentLevel: aalData?.currentLevel || "aal1",
+    nextLevel: aalData?.nextLevel || "aal1",
+    verifiedTotpFactorId: verifiedTotp?.id || null,
+  };
+}
+
+export async function startAdminTotpEnrollment(): Promise<{
+  factorId: string;
+  qrCode: string;
+  secret: string;
+}> {
+  const { data, error } = await supabase.auth.mfa.enroll({
+    factorType: "totp",
+    friendlyName: "NexaPDV Admin 2FA",
+  });
+  if (error || !data) throw new Error(error?.message || "Falha ao iniciar configuração 2FA.");
+  return {
+    factorId: data.id,
+    qrCode: data.totp.qr_code,
+    secret: data.totp.secret,
+  };
+}
+
+export async function verifyAdminTotpCode(factorId: string, code: string): Promise<void> {
+  const { error } = await supabase.auth.mfa.challengeAndVerify({
+    factorId,
+    code: code.trim(),
+  });
+  if (error) throw new Error(error.message);
+}

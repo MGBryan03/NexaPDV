@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import {
   BUSINESS_SEGMENT_LIST,
@@ -42,6 +42,12 @@ import {
   type SubscriptionStatus,
   listPendingSaasInvoices,
   fetchActiveSaasPlans,
+  verifySuperAdminAccess,
+  requestSupportAccessSession,
+  revokeSupportAccessSession,
+  getAdminMfaStatus,
+  startAdminTotpEnrollment,
+  verifyAdminTotpCode,
 } from "@/services/superadmin.service";
 
 export const Route = createFileRoute("/_authenticated/superadmin")({
@@ -210,6 +216,108 @@ function SuperAdminPage() {
   const [editContractAddress, setEditContractAddress] = useState("");
   const [justification, setJustification] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
+  const [securityCtx, setSecurityCtx] = useState<{
+    platform_role: "nexa_admin" | "nexa_support";
+    aal: string;
+    mfa_verified: boolean;
+    mfa_enforced: boolean;
+    has_tenant_binding: boolean;
+  } | null>(null);
+  const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
+  const [mfaEnrollData, setMfaEnrollData] = useState<{ factorId: string; qrCode: string; secret: string } | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [showMfaBox, setShowMfaBox] = useState(false);
+
+  const [supportReason, setSupportReason] = useState("");
+  const [supportDuration, setSupportDuration] = useState(30);
+  const [supportPerms, setSupportPerms] = useState<string[]>(["diagnostics", "view_pii", "view_members"]);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const ctx = await verifySuperAdminAccess(true);
+        const mfa = await getAdminMfaStatus();
+        if (!mounted) return;
+        setSecurityCtx(ctx);
+        setMfaFactorId(mfa.verifiedTotpFactorId);
+      } catch (err) {
+        if (mounted) toast.error((err as Error).message);
+      }
+    })();
+    return () => { mounted = false; };
+  }, []);
+
+  async function handleEnableOrVerifyMfa() {
+    setActionBusy(true);
+    try {
+      if (mfaFactorId && !mfaEnrollData) {
+        if (!mfaCode.trim()) return toast.error("Digite o código de 6 dígitos do seu autenticador.");
+        await verifyAdminTotpCode(mfaFactorId, mfaCode);
+      } else if (mfaEnrollData) {
+        if (!mfaCode.trim()) return toast.error("Digite o código de 6 dígitos gerado pelo aplicativo autenticador.");
+        await verifyAdminTotpCode(mfaEnrollData.factorId, mfaCode);
+      } else {
+        const enrolled = await startAdminTotpEnrollment();
+        setMfaEnrollData(enrolled);
+        setActionBusy(false);
+        return;
+      }
+      const ctx = await verifySuperAdminAccess(false);
+      const mfa = await getAdminMfaStatus();
+      setSecurityCtx(ctx);
+      setMfaFactorId(mfa.verifiedTotpFactorId);
+      setMfaEnrollData(null);
+      setMfaCode("");
+      setShowMfaBox(false);
+      toast.success("Autenticação em dois fatores (AAL2) verificada com sucesso!");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleStartSupportSession() {
+    if (!selectedCompany) return;
+    setActionBusy(true);
+    try {
+      await requestSupportAccessSession({
+        companyId: selectedCompany.id,
+        reason: supportReason,
+        permissions: supportPerms,
+        durationMinutes: supportDuration,
+      });
+      toast.success(`Sessão de suporte aberta por ${supportDuration} min e auditada!`);
+      setSupportReason("");
+      await qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleRevokeSupportSession(sessionId: string) {
+    setActionBusy(true);
+    try {
+      await revokeSupportAccessSession(sessionId);
+      toast.success("Sessão de suporte encerrada.");
+      setInspectedData(null);
+      await qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  function toggleSupportPerm(perm: string) {
+    setSupportPerms((prev) => prev.includes(perm) ? prev.filter((p) => p !== perm) : [...prev, perm]);
+  }
+
+  const isPlatformAdmin = (securityCtx?.platform_role || overview?.platform_role || "nexa_admin") === "nexa_admin";
+
   const [inspectedData, setInspectedData] = useState<{
     company: Record<string, any>;
     members: Array<Record<string, any>>;
@@ -374,6 +482,13 @@ function SuperAdminPage() {
     }
   }
 
+  const activeSupportSessionForSelected = useMemo(() => {
+    if (!selectedCompany) return null;
+    return (overview?.support_sessions || []).find(
+      (s) => s.company_id === selectedCompany.id && !s.revoked_at && new Date(s.expires_at).getTime() > Date.now()
+    ) || null;
+  }, [overview?.support_sessions, selectedCompany]);
+
   if (isLoading) {
     return <div className="p-6 text-sm text-muted-foreground">Carregando Painel Super Admin...</div>;
   }
@@ -390,10 +505,61 @@ function SuperAdminPage() {
 
   return (
     <div className="space-y-6 p-4 md:p-6 max-w-6xl mx-auto">
-      <div className="flex items-center gap-2.5">
-        <ShieldCheck className="h-6 w-6 text-emerald-500" />
-        <h1 className="text-2xl font-bold tracking-tight">NexaPDV — Super Admin</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <ShieldCheck className="h-6 w-6 text-emerald-500" />
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">NexaPDV — Console da Plataforma</h1>
+            <p className="text-xs text-muted-foreground">
+              Segregação estrita entre equipe Nexa e estabelecimentos • PII mascarado por padrão
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={isPlatformAdmin ? "default" : "secondary"}>
+            {isPlatformAdmin ? "Administrador Nexa" : "Suporte Nexa (Restrito)"}
+          </Badge>
+          <Badge variant={securityCtx?.mfa_verified ? "default" : "destructive"}>
+            {securityCtx?.mfa_verified ? "2FA Verificado (AAL2)" : "Sessão AAL1 (Sem 2FA)"}
+          </Badge>
+          {!securityCtx?.mfa_verified && (
+            <Button size="sm" variant="outline" onClick={() => setShowMfaBox((v) => !v)}>
+              {mfaFactorId ? "Verificar 2FA" : "Ativar 2FA"}
+            </Button>
+          )}
+        </div>
       </div>
+
+      {showMfaBox && !securityCtx?.mfa_verified && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-3 text-xs">
+          <div className="font-semibold text-amber-300">
+            Autenticação Reforçada do Administrador (TOTP / 2FA)
+          </div>
+          {mfaEnrollData && (
+            <div className="flex flex-wrap items-center gap-4">
+              <img src={mfaEnrollData.qrCode} alt="QR Code 2FA" className="h-32 w-32 rounded bg-white p-1" />
+              <div className="space-y-1">
+                <div>Escaneie o QR Code no Google Authenticator / Authy ou use a chave secreta:</div>
+                <code className="block rounded bg-background px-2 py-1 font-mono text-[11px]">{mfaEnrollData.secret}</code>
+              </div>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {(mfaFactorId || mfaEnrollData) && (
+              <Input
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                placeholder="Código 6 dígitos"
+                className="w-40 h-8 text-xs"
+              />
+            )}
+            <Button size="sm" disabled={actionBusy} onClick={handleEnableOrVerifyMfa}>
+              {mfaFactorId || mfaEnrollData ? "Confirmar Código 2FA" : "Gerar QR Code 2FA"}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* 4 KPIs do Topo */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -589,14 +755,95 @@ function SuperAdminPage() {
                 />
               </div>
 
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" disabled={actionBusy} onClick={handleSaveCompanyLicense}>
-                  <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
-                  Salvar Licença & Registrar Auditoria
-                </Button>
-                <Button size="sm" variant="secondary" disabled={actionBusy} onClick={handleInspectCompany}>
+              <div className="rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-xs text-sky-300">
+                    Sessão de Suporte Temporária & Escopada (Minimização PII)
+                  </div>
+                  {activeSupportSessionForSelected ? (
+                    <div className="flex items-center gap-2">
+                      <Badge variant="default">
+                        Ativa até {new Date(activeSupportSessionForSelected.expires_at).toLocaleTimeString("pt-BR")}
+                      </Badge>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={actionBusy}
+                        onClick={() => handleRevokeSupportSession(activeSupportSessionForSelected.id)}
+                      >
+                        Encerrar Sessão
+                      </Button>
+                    </div>
+                  ) : (
+                    <Badge variant="outline">Dados Pessoais Protegidos (Mascarados)</Badge>
+                  )}
+                </div>
+
+                {!activeSupportSessionForSelected && (
+                  <div className="space-y-2">
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      <Input
+                        value={supportReason}
+                        onChange={(e) => setSupportReason(e.target.value)}
+                        placeholder="Motivo do suporte (mín. 15 chars, ex: Chamado #402)..."
+                        className="sm:col-span-2 h-8 text-xs"
+                      />
+                      <select
+                        className="rounded-md border bg-background px-2.5 py-1.5 text-xs"
+                        value={supportDuration}
+                        onChange={(e) => setSupportDuration(Number(e.target.value))}
+                      >
+                        <option value={15}>Prazo: 15 minutos</option>
+                        <option value={30}>Prazo: 30 minutos</option>
+                        <option value={60}>Prazo: 60 minutos</option>
+                        <option value={120}>Prazo: 120 minutos</option>
+                      </select>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                      {[
+                        { id: "diagnostics", label: "Diagnóstico técnico" },
+                        { id: "view_pii", label: "Visualizar PII/Contrato" },
+                        { id: "view_members", label: "Listar equipe" },
+                        { id: "billing_support", label: "Suporte financeiro" },
+                      ].map((perm) => (
+                        <label key={perm.id} className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={supportPerms.includes(perm.id)}
+                            onChange={() => toggleSupportPerm(perm.id)}
+                          />
+                          <span>{perm.label}</span>
+                        </label>
+                      ))}
+                    </div>
+
+                    <Button size="sm" variant="outline" disabled={actionBusy} onClick={handleStartSupportSession}>
+                      Iniciar Acesso Temporário Auditado
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {isPlatformAdmin ? (
+                  <Button size="sm" disabled={actionBusy} onClick={handleSaveCompanyLicense}>
+                    <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
+                    Salvar Licença & Registrar Auditoria
+                  </Button>
+                ) : (
+                  <span className="text-[11px] text-amber-400">
+                    Perfil Suporte Nexa: alterações de plano/suspensão restritas ao Administrador Nexa
+                  </span>
+                )}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={actionBusy || !activeSupportSessionForSelected}
+                  onClick={handleInspectCompany}
+                >
                   <Eye className="h-3.5 w-3.5 mr-1.5" />
-                  Inspecionar Dados do Cliente (Auditado)
+                  Inspecionar Dados do Cliente (Requer Sessão Ativa)
                 </Button>
               </div>
 
