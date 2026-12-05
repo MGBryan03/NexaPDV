@@ -1,0 +1,44 @@
+# Plano de Backup e Recuperação de Desastres (DR) — NexaPDV
+
+## 1. Indicadores Operacionais (SLA de Continuidade)
+
+| Indicador | Definição | Meta Operacional | Base Técnica na Infraestrutura Atual |
+| :--- | :--- | :--- | :--- |
+| **RPO** *(Recovery Point Objective)* | Quantidade máxima de dados que se aceita perder em um desastre | **24 horas** (banco central) / **0 vendas locais** (fila offline do PDV) | Snapshot diário automatizado via `pg_dump -Fc` + armazenamento local (`IndexedDB` / SQLite Electron) com reenvio idempotente (`client_operation_id`). |
+| **RTO** *(Recovery Time Objective)* | Tempo máximo desejado para restabelecer o serviço completo | **45 minutos** | Provisionamento de instância limpa, restauração do dump SQL, redeploy de Edge Functions, restauração de buckets e validação de smoke tests. |
+
+---
+
+## 2. Checklist de Verificação Pós-Restauração (Banco de Dados)
+
+Toda restauração (de rotina ou incidente) deve validar obrigatoriamente os 10 pilares abaixo:
+1. **Empresas (`public.companies`)**: contagem total e status ativo.
+2. **Produtos (`public.products`)**: contagem total, preços, custos e códigos de barras.
+3. **Vendas (`public.sales` e `public.sale_items`)**: contagem e preservação dos snapshots históricos imutáveis.
+4. **Totais financeiros**: soma de `sales.total_amount`, `sale_payments.amount`, `financial_entries` e sessões de caixa (`cash_sessions`).
+5. **Saldos de estoque**: soma consolidada de `products.stock` e histórico de `stock_movements`.
+6. **Usuários e vínculos**: registros em `auth.users`, `user_profiles`, cargos (`company_roles`) e permissões de tenant.
+7. **Configurações necessárias**: `receipt_settings`, configurações fiscais (`fiscal_settings`), parâmetros de empresa e sequências numéricas.
+8. **Funções RPC**: todas as funções transacionais (`checkout_sale_v2`, `process_sale_refund`, `apply_stock_movement_tx`, etc.) no schema `public`.
+9. **Políticas de segurança (RLS)**: RLS habilitado (`relrowsecurity = true`) e políticas de isolamento por `company_id` ativas.
+10. **Metadados do Storage**: existência dos buckets (`logos`, `certificates`, `fiscal-xml`, etc.) em `storage.buckets`.
+
+---
+
+## 3. Componentes Fora do Dump SQL — Como Reconstruir
+
+| Componente | O que não vai no `pg_dump` | Procedimento de Reconstrução |
+| :--- | :--- | :--- |
+| **1. Arquivos do Supabase Storage** | Binários físicos (logos das empresas, certificados digitais A1 `.pfx`, XMLs fiscais emitidos, comprovantes). | Sincronizar cópia espelho via `supabase storage cp -r` ou S3/R2 bucket replication para storage secundário criptografado e reenviar para os mesmos buckets/paths. |
+| **2. Variáveis de Ambiente e Secrets** | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DB_URL`, chaves de criptografia de certificados fiscais e tokens de webhook. | Restaurar a partir do cofre seguro (1Password / Bitwarden / GitHub Secrets) via `supabase secrets set --env-file .env.production`. |
+| **3. Edge Functions** | Código-fonte TypeScript/Deno implantado no runtime edge (`pix-webhook`, `emit-fiscal`, etc.). | Reimplantar diretamente do repositório Git versionado usando `supabase functions deploy --project-ref <NEW_REF>`. |
+| **4. Provedores Externos (PIX e Fiscal)** | URLs de webhook cadastradas nos gateways de pagamento (PIX) e credenciais/homologação junto ao provedor fiscal (SEFAZ / FocusNFe / TecnoSpeed). | Atualizar a nova URL de endpoint de webhook no painel do PSP/gateway PIX e revalidar o certificado digital A1 + CSC (NFC-e) nas configurações fiscais. |
+| **5. Hospedagem Frontend / App Desktop** | Build estático web (Hostinger / CDN) e configuração de endpoint nos terminais PDV. | Publicar build (`npm run build`) apontando para as novas chaves públicas (`VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`) e sincronizar filas offline pendentes. |
+
+---
+
+## 4. Execução Automatizada de Teste de Backup e Restauração Isolada
+
+```bash
+npx tsx scripts/verify-disaster-recovery.ts
+```

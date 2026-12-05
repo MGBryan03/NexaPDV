@@ -43,3 +43,4 @@ nul
 # Supabase local temp files
 supabase/.temp/
 supabase/.branches/
+backups/*.dump
