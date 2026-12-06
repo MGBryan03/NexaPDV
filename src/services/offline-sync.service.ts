@@ -2,13 +2,12 @@ import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { checkoutSaleV2 } from "@/services/payments.service";
 
 const CACHED_COMPANY_KEY = "nexapdv_cached_company_id";
+const CACHED_USER_KEY = "nexapdv_cached_user_id";
 const MONOTONIC_CLOCK_KEY = "nexapdv_last_known_epoch_ms";
 
-/**
- * Resolve o ID da empresa atual sem recursão infinita:
- * 1. Tenta ler a sessão/empresa ativa via getCurrentCompanyId()
- * 2. Em modo offline, utiliza apenas o cache vinculado à última sessão provisionada
- */
+// Teto máximo aceitável de exposição a revogação não propagada enquanto offline: 24 horas
+export const HARD_MAX_OFFLINE_RISK_HOURS = 24;
+
 export async function resolveOfflineCompanyId(): Promise<string | null> {
   try {
     const id = await getCurrentCompanyId();
@@ -17,24 +16,82 @@ export async function resolveOfflineCompanyId(): Promise<string | null> {
       return id;
     }
   } catch {
-    // Sem rede ou sessão remota indisponível: utiliza o ID provisionado localmente
+    // Sem rede: utiliza o ID provisionado localmente
   }
   const cached = localStorage.getItem(CACHED_COMPANY_KEY);
   return cached && cached.trim().length > 0 ? cached : null;
 }
 
+export async function resolveOfflineUserId(): Promise<string | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data?.session?.user?.id;
+    if (uid) {
+      localStorage.setItem(CACHED_USER_KEY, uid);
+      return uid;
+    }
+  } catch {
+    // Sem rede: utiliza o usuário vinculado localmente
+  }
+  const cached = localStorage.getItem(CACHED_USER_KEY);
+  return cached && cached.trim().length > 0 ? cached : null;
+}
+
 export function clearOfflineCompanyCache(): void {
   localStorage.removeItem(CACHED_COMPANY_KEY);
+  localStorage.removeItem(CACHED_USER_KEY);
+}
+
+export interface SignedOfflinePermissions {
+  can_sell: boolean;
+  can_apply_discount: boolean;
+  max_discount_percent: number;
+  can_view_costs: boolean;
+  fiscal_contingency_allowed: boolean;
+}
+
+export interface SignedOfflineLimits {
+  max_offline_hours: number;
+  hard_risk_cap_hours: number;
+  max_offline_sales: number;
+  max_single_sale_amount: number;
+  max_cumulative_offline_amount: number;
+  reserved_stock_buffer: number;
+}
+
+export interface SignedOfflineTokenPayload {
+  v: number;
+  kid: string;
+  jti: string;
+  company_id: string;
+  user_id: string;
+  role_slug: string;
+  terminal_id: string;
+  offline_enabled: boolean;
+  permissions: SignedOfflinePermissions;
+  limits: SignedOfflineLimits;
+  issued_at: string;
+  expires_at: string;
 }
 
 export interface OfflineLicensePolicy {
   company_id: string;
+  user_id: string;
+  terminal_id: string;
   offline_enabled: boolean;
   offline_max_hours: number;
   offline_max_sales: number;
   reserved_stock_buffer: number;
   last_online_at: string;
-  policy_signature: string;
+  expires_at: string;
+  signed_token: {
+    payload: SignedOfflineTokenPayload;
+    signature: string;
+  };
+  public_key: {
+    kid: string;
+    jwk: JsonWebKey;
+  };
 }
 
 export type OfflineQueueStatus =
@@ -53,6 +110,7 @@ export interface OfflineQueueItem {
   company_id: string;
   terminal_id: string;
   operator_id?: string | null;
+  offline_auth_jti?: string | null;
   operation_type: "sale";
   payload: any;
   status: OfflineQueueStatus;
@@ -89,24 +147,66 @@ export function assertOperationAllowedOffline(op: OfflineRestrictedOperation): v
   throw new Error(messages[op] || "Operação não permitida em modo offline.");
 }
 
-async function computePolicyIntegrityHash(
-  companyId: string,
-  enabled: boolean,
-  maxHours: number,
-  maxSales: number,
-  lastOnlineAt: string,
-): Promise<string> {
-  const raw = `${companyId}|${enabled}|${maxHours}|${maxSales}|${lastOnlineAt}|NEXAPDV_OFFLINE_V31`;
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
-  return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+function fromBase64Url(b64url: string): Uint8Array {
+  const b64 = b64url.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = b64.length % 4 === 0 ? "" : "=".repeat(4 - (b64.length % 4));
+  const bin = atob(b64 + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+function canonicalPayloadString(payload: Record<string, unknown>): string {
+  const sortValue = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(sortValue);
+    if (v && typeof v === "object") {
+      const sorted: Record<string, unknown> = {};
+      for (const k of Object.keys(v as Record<string, unknown>).sort()) {
+        sorted[k] = sortValue((v as Record<string, unknown>)[k]);
+      }
+      return sorted;
+    }
+    return v;
+  };
+  return JSON.stringify(sortValue(payload));
+}
+
+export async function verifySignedOfflineToken(
+  token: { payload: SignedOfflineTokenPayload; signature: string },
+  publicKeyJwk: JsonWebKey,
+): Promise<boolean> {
+  try {
+    if (!token?.payload || !token?.signature || !publicKeyJwk) return false;
+    if (publicKeyJwk.kty !== "EC" || publicKeyJwk.crv !== "P-256" || (publicKeyJwk as any).d) {
+      return false;
+    }
+    const cryptoKey = await crypto.subtle.importKey(
+      "jwk",
+      publicKeyJwk,
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["verify"],
+    );
+    const data = new TextEncoder().encode(
+      canonicalPayloadString(token.payload as unknown as Record<string, unknown>),
+    );
+    const sigBytes = fromBase64Url(token.signature);
+    return await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      cryptoKey,
+      sigBytes,
+      data,
+    );
+  } catch {
+    return false;
+  }
 }
 
 function assertClockNotRolledBack(): void {
   const now = Date.now();
   const prev = Number(localStorage.getItem(MONOTONIC_CLOCK_KEY) || 0);
-  // Tolera até 5 minutos de ajuste NTP; bloqueia retrocesso manual abusivo do relógio
   if (prev > 0 && now + 5 * 60 * 1000 < prev) {
     throw new Error(
       "Relógio do sistema retrocedido detectado. Conecte-se à internet para revalidar a autorização offline.",
@@ -195,15 +295,14 @@ export async function getOfflineEngineInfo(): Promise<{
 
 export async function refreshOfflineLicenseAndCatalog(): Promise<void> {
   const companyId = await resolveOfflineCompanyId();
-  if (!companyId || !navigator.onLine) return;
+  const userId = await resolveOfflineUserId();
+  if (!companyId || !userId || !navigator.onLine) return;
 
   const info = await getOfflineEngineInfo();
-  const [{ data: comp }, { data: prods }, { data: custs }] = await Promise.all([
-    supabase
-      .from("companies")
-      .select("offline_enabled, offline_max_hours, offline_max_sales")
-      .eq("id", companyId)
-      .maybeSingle(),
+  const [{ data: authResp, error: authErr }, { data: prods }, { data: custs }] = await Promise.all([
+    supabase.functions.invoke("nexapdv-offline-auth", {
+      body: { terminal_id: info.terminalId },
+    }),
     supabase.from("products").select("*").eq("company_id", companyId).eq("active", true),
     supabase.from("customers").select("*").eq("company_id", companyId),
   ]);
@@ -211,46 +310,39 @@ export async function refreshOfflineLicenseAndCatalog(): Promise<void> {
   const nowIso = new Date().toISOString();
   localStorage.setItem(MONOTONIC_CLOCK_KEY, String(Date.now()));
 
-  const enabled = (comp as any)?.offline_enabled ?? true;
-  const maxHours = Number((comp as any)?.offline_max_hours ?? 72);
-  const maxSales = Number((comp as any)?.offline_max_sales ?? 500);
-  const sig = await computePolicyIntegrityHash(companyId, enabled, maxHours, maxSales, nowIso);
-
-  const policy: OfflineLicensePolicy = {
-    company_id: companyId,
-    offline_enabled: enabled,
-    offline_max_hours: maxHours,
-    offline_max_sales: maxSales,
-    reserved_stock_buffer: 2,
-    last_online_at: nowIso,
-    policy_signature: sig,
-  };
+  if (!authErr && authResp?.ok && authResp?.token && authResp?.public_key?.jwk) {
+    const isValid = await verifySignedOfflineToken(authResp.token, authResp.public_key.jwk);
+    if (isValid) {
+      const payload = authResp.token.payload as SignedOfflineTokenPayload;
+      const policy: OfflineLicensePolicy = {
+        company_id: payload.company_id,
+        user_id: payload.user_id,
+        terminal_id: payload.terminal_id,
+        offline_enabled: payload.offline_enabled,
+        offline_max_hours: payload.limits.max_offline_hours,
+        offline_max_sales: payload.limits.max_offline_sales,
+        reserved_stock_buffer: payload.limits.reserved_stock_buffer,
+        last_online_at: payload.issued_at,
+        expires_at: payload.expires_at,
+        signed_token: authResp.token,
+        public_key: authResp.public_key,
+      };
+      if (window.nexaOffline?.isElectron) {
+        await window.nexaOffline.setMeta(`license_${companyId}`, policy);
+      } else {
+        await idbSet(`license_${companyId}`, policy);
+      }
+    }
+  }
 
   if (window.nexaOffline?.isElectron) {
-    await window.nexaOffline.setMeta(`license_${companyId}`, policy);
     await window.nexaOffline.cacheCatalog(companyId, prods || [], custs || []);
   } else {
-    await idbSet(`license_${companyId}`, policy);
     await idbSet(`catalog_${companyId}`, {
       products: prods || [],
       customers: custs || [],
       lastSyncAt: nowIso,
     });
-  }
-
-  try {
-    await supabase.from("offline_terminals").upsert(
-      {
-        company_id: companyId,
-        terminal_id: info.terminalId,
-        local_schema_version: info.schemaVersion || 2,
-        last_online_at: nowIso,
-        status: "active",
-      },
-      { onConflict: "company_id,terminal_id" },
-    );
-  } catch {
-    // Ignora falha não bloqueante ao registrar heartbeat do terminal
   }
 }
 
@@ -274,7 +366,10 @@ export async function listOfflineQueue(): Promise<OfflineQueueItem[]> {
   return idbGet<OfflineQueueItem[]>(`queue_${companyId}`, []);
 }
 
-export async function validateOfflineAllowance(): Promise<{
+export async function validateOfflineAllowance(operationContext?: {
+  saleAmount?: number;
+  discountPercent?: number;
+}): Promise<{
   allowed: boolean;
   reason?: string;
   policy?: OfflineLicensePolicy;
@@ -282,61 +377,115 @@ export async function validateOfflineAllowance(): Promise<{
   const companyId = await resolveOfflineCompanyId();
   if (!companyId) return { allowed: false, reason: "Empresa não identificada." };
 
+  const activeUserId = await resolveOfflineUserId();
+  if (!activeUserId) {
+    return { allowed: false, reason: "Operador não identificado. Autentique-se online antes de operar offline." };
+  }
+
   try {
     assertClockNotRolledBack();
   } catch (err: any) {
     return { allowed: false, reason: err.message };
   }
 
+  const info = await getOfflineEngineInfo();
   const policy: OfflineLicensePolicy | null = window.nexaOffline?.isElectron
     ? await window.nexaOffline.getMeta(`license_${companyId}`)
     : await idbGet<OfflineLicensePolicy | null>(`license_${companyId}`, null);
 
-  if (!policy || policy.company_id !== companyId) {
+  if (!policy?.signed_token || !policy?.public_key?.jwk) {
     return {
       allowed: false,
-      reason: "Provisionamento inicial online obrigatório. Conecte-se à internet ao menos uma vez.",
+      reason: "Autorização offline assinada pelo servidor ausente. Conecte-se à internet para provisionar este terminal.",
     };
   }
 
-  const expectedSig = await computePolicyIntegrityHash(
-    policy.company_id,
-    policy.offline_enabled,
-    policy.offline_max_hours,
-    policy.offline_max_sales,
-    policy.last_online_at,
-  );
-  if (policy.policy_signature && policy.policy_signature !== expectedSig) {
+  const validSig = await verifySignedOfflineToken(policy.signed_token, policy.public_key.jwk);
+  if (!validSig) {
     return {
       allowed: false,
-      reason: "Assinatura da licença offline inválida ou adulterada. Revalide online.",
+      reason: "Assinatura criptográfica da autorização offline inválida ou adulterada. Revalide online.",
     };
   }
 
-  if (!policy.offline_enabled) {
+  const payload = policy.signed_token.payload;
+
+  if (payload.company_id !== companyId) {
+    return { allowed: false, reason: "Autorização offline pertence a outra empresa." };
+  }
+  if (payload.user_id !== activeUserId) {
     return {
       allowed: false,
-      reason: "O modo offline não está habilitado no plano desta empresa.",
+      reason: "Autorização offline emitida para outro operador. Conecte-se à internet para emitir autorização para seu usuário.",
+    };
+  }
+  if (payload.terminal_id !== info.terminalId) {
+    return {
+      allowed: false,
+      reason: "Autorização offline vinculada a outro terminal. Revalide este equipamento online.",
     };
   }
 
-  const hoursOffline = (Date.now() - new Date(policy.last_online_at).getTime()) / (1000 * 60 * 60);
-  if (hoursOffline > policy.offline_max_hours) {
+  if (!payload.offline_enabled || !payload.permissions?.can_sell) {
     return {
       allowed: false,
-      reason: `Prazo máximo de ${policy.offline_max_hours}h offline expirado. Vendas já registradas permanecem preservadas; conecte-se para renovar.`,
+      reason: "Seu usuário ou plano não possui permissão para operar vendas offline.",
+    };
+  }
+
+  const nowMs = Date.now();
+  const issuedMs = Date.parse(payload.issued_at);
+  const expiresMs = Date.parse(payload.expires_at);
+  if (!Number.isFinite(issuedMs) || !Number.isFinite(expiresMs) || expiresMs <= issuedMs) {
+    return { allowed: false, reason: "Janela temporal da autorização offline inválida." };
+  }
+  const tokenSpanHours = (expiresMs - issuedMs) / 3600_000;
+  const elapsedHours = (nowMs - issuedMs) / 3600_000;
+  if (nowMs > expiresMs || tokenSpanHours > HARD_MAX_OFFLINE_RISK_HOURS + 0.05 || elapsedHours > HARD_MAX_OFFLINE_RISK_HOURS) {
+    return {
+      allowed: false,
+      reason: `Prazo máximo de autorização offline (${HARD_MAX_OFFLINE_RISK_HOURS}h) expirado. Conecte-se à internet para renovar a autorização.`,
     };
   }
 
   const queue = await listOfflineQueue();
-  const pendingCount = queue.filter((q) =>
-    ["pending", "temp_failure", "error"].includes(q.status),
-  ).length;
-  if (pendingCount >= policy.offline_max_sales) {
+  const pendingItems = queue.filter((q) => ["pending", "temp_failure", "error"].includes(q.status));
+  if (pendingItems.length >= payload.limits.max_offline_sales) {
     return {
       allowed: false,
-      reason: `Limite de ${policy.offline_max_sales} operações offline pendentes atingido.`,
+      reason: `Limite de ${payload.limits.max_offline_sales} operações offline pendentes atingido.`,
     };
+  }
+
+  if (operationContext?.discountPercent !== undefined && operationContext.discountPercent > 0) {
+    if (!payload.permissions.can_apply_discount) {
+      return { allowed: false, reason: "Seu perfil não possui permissão offline para aplicar descontos." };
+    }
+    if (operationContext.discountPercent > payload.permissions.max_discount_percent) {
+      return {
+        allowed: false,
+        reason: `Desconto de ${operationContext.discountPercent}% excede o limite offline autorizado (${payload.permissions.max_discount_percent}%).`,
+      };
+    }
+  }
+
+  if (operationContext?.saleAmount !== undefined) {
+    if (operationContext.saleAmount > payload.limits.max_single_sale_amount) {
+      return {
+        allowed: false,
+        reason: `Valor da venda excede o limite unitário offline autorizado (R$ ${payload.limits.max_single_sale_amount.toFixed(2)}).`,
+      };
+    }
+    const currentCumulative = pendingItems.reduce(
+      (acc, item) => acc + Number(item.payload?.total || 0),
+      0,
+    );
+    if (currentCumulative + operationContext.saleAmount > payload.limits.max_cumulative_offline_amount) {
+      return {
+        allowed: false,
+        reason: `Volume acumulado offline excede o limite autorizado (R$ ${payload.limits.max_cumulative_offline_amount.toFixed(2)}). Conecte-se para sincronizar.`,
+      };
+    }
   }
 
   return { allowed: true, policy };
@@ -349,12 +498,20 @@ export async function enqueueOfflineSale(salePayload: any): Promise<{
   const companyId = await resolveOfflineCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
 
-  const allowance = await validateOfflineAllowance();
-  if (!allowance.allowed) {
+  const saleTotal = Number(salePayload.total || 0);
+  const subtotal = Number(salePayload.subtotal || saleTotal + Number(salePayload.discount || 0));
+  const discountPct = subtotal > 0 && Number(salePayload.discount || 0) > 0
+    ? (Number(salePayload.discount) / subtotal) * 100
+    : 0;
+
+  const allowance = await validateOfflineAllowance({
+    saleAmount: saleTotal,
+    discountPercent: discountPct,
+  });
+  if (!allowance.allowed || !allowance.policy) {
     throw new Error(allowance.reason || "Operação offline bloqueada pela política da empresa.");
   }
 
-  // Bloqueia confirmação automática de Pix ou emissão fiscal sem contingência no modo offline
   const rawMethod = String(salePayload.payment_method || "").toLowerCase();
   if (rawMethod === "pix_auto" || salePayload.auto_confirm_pix === true) {
     assertOperationAllowedOffline("pix_auto_confirm");
@@ -363,13 +520,15 @@ export async function enqueueOfflineSale(salePayload: any): Promise<{
     assertOperationAllowedOffline("fiscal_emission_no_contingency");
   }
 
-  // Identificador permanente gerado antes da primeira tentativa
   const clientOperationId = salePayload.client_operation_id || crypto.randomUUID();
   const info = await getOfflineEngineInfo();
+  const authJti = allowance.policy.signed_token.payload.jti;
   const enrichedPayload = {
     ...salePayload,
     company_id: companyId,
     terminal_id: info.terminalId,
+    operator_id: allowance.policy.user_id,
+    offline_auth_jti: authJti,
     client_operation_id: clientOperationId,
     offline_created_at: salePayload.offline_created_at || new Date().toISOString(),
   };
@@ -390,6 +549,8 @@ export async function enqueueOfflineSale(salePayload: any): Promise<{
       client_operation_id: clientOperationId,
       company_id: companyId,
       terminal_id: info.terminalId,
+      operator_id: allowance.policy.user_id,
+      offline_auth_jti: authJti,
       operation_type: "sale",
       payload: enrichedPayload,
       status: "pending",
