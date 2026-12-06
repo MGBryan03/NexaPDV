@@ -124,7 +124,7 @@ export async function upsertCustomer(
     delivery_notes: payload.delivery_notes?.trim() || null,
     preferences: payload.preferences?.trim() || null,
     credit_limit: Number(payload.credit_limit || 0),
-    consent_marketing: payload.consent_marketing ?? true,
+    consent_marketing: payload.consent_marketing ?? false,
     updated_at: new Date().toISOString(),
   };
 
@@ -302,29 +302,32 @@ export async function toggleCouponStatus(id: string, active: boolean) {
   if (error) throw error;
 }
 
-export async function anonymizeCustomerData(customerId: string) {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
-
-  const { error } = await supabase
-    .from("customers")
-    .update({
-      full_name: `Cliente Anonimizado #${customerId.slice(0, 6)}`,
-      phone: null,
-      email: null,
-      document: null,
-      birth_date: null,
-      address: null,
-      neighborhood: null,
-      city: null,
-      delivery_notes: null,
-      preferences: null,
-      consent_marketing: false,
-      anonymized_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", customerId)
-    .eq("company_id", companyId);
-
+export async function exportCustomerPersonalData(customerId: string, reason: string) {
+  const { data, error } = await (supabase.rpc as any)("export_customer_personal_data", {
+    p_customer_id: customerId,
+    p_reason: reason,
+  });
   if (error) throw error;
+  return data;
+}
+
+export async function anonymizeCustomerData(
+  customerId: string,
+  reason = "Solicitação de exclusão/anonimização pelo titular (LGPD Art. 18, VI)",
+) {
+  const { data, error } = await (supabase.rpc as any)("process_customer_lgpd_erasure", {
+    p_customer_id: customerId,
+    p_reason: reason,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function recoverCustomerSnapshot(snapshotId: string, reason: string) {
+  const { data, error } = await (supabase.rpc as any)("recover_customer_snapshot", {
+    p_snapshot_id: snapshotId,
+    p_reason: reason,
+  });
+  if (error) throw error;
+  return data;
 }

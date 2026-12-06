@@ -57,7 +57,7 @@ const EMPTY_FORM = {
   delivery_notes: "",
   preferences: "",
   credit_limit: "0",
-  consent_marketing: true,
+  consent_marketing: false,
 };
 
 function CustomersCrmPage() {
