@@ -185,7 +185,7 @@ export async function listFinancialEntries(): Promise<FinancialEntryRecord[]> {
     source: "manual",
   }));
 
-  const supplierItems: FinancialEntryRecord[] = (payablesRes.data || []).map((p: any) => ({
+  const supplierItems: FinancialEntryRecord[] = (payablesRes.data || []).map((p) => ({
     id: `sp_${p.id}`,
     company_id: p.company_id,
     kind: "expense",
@@ -207,9 +207,9 @@ export async function listFinancialEntries(): Promise<FinancialEntryRecord[]> {
     source: "supplier_payable",
   }));
 
-  const fiadoItems: FinancialEntryRecord[] = (fiadoRes.data || []).map((s: any) => ({
+  const fiadoItems: FinancialEntryRecord[] = (fiadoRes.data || []).map((s) => ({
     id: `fiado_${s.id}`,
-    company_id: s.company_id,
+    company_id: s.company_id as string,
     kind: "income",
     expense_type: "variable",
     category: "Recebimento Fiado / Crediário",
@@ -295,10 +295,7 @@ export async function markEntryAsPaid(entry: FinancialEntryRecord, bankAccountId
     if (error) throw error;
   } else if (entry.source === "customer_fiado") {
     const rawId = entry.id.replace("fiado_", "");
-    const { error } = await supabase
-      .from("sales")
-      .update({ status: "completed" })
-      .eq("id", rawId);
+    const { error } = await supabase.from("sales").update({ status: "completed" }).eq("id", rawId);
     if (error) throw error;
   } else {
     const { error } = await supabase
@@ -443,11 +440,24 @@ export async function buildDreReport(
       .lt("created_at", endIso),
   ]);
 
-  const sales = (salesRes.data || []).filter((s: any) => s.payment_status !== "cancelled");
-  const grossRevenue = sales.reduce((acc: number, s: any) => acc + Number(s.total_amount || 0), 0);
+  // discount_amount/payment_status (sales) e created_at (sale_items) não
+  // constam nos tipos gerados; a query é mantida como está e as linhas são
+  // tipadas localmente com os campos consumidos abaixo.
+  const sales = (
+    (salesRes.data || []) as unknown as Array<{
+      payment_status: string;
+      total_amount: number;
+    }>
+  ).filter((s) => s.payment_status !== "cancelled");
+  const grossRevenue = sales.reduce((acc: number, s) => acc + Number(s.total_amount || 0), 0);
 
-  const cmv = (saleItemsRes.data || []).reduce(
-    (acc: number, item: any) => acc + Number(item.quantity || 0) * Number(item.cost_price || 0),
+  const cmv = (
+    (saleItemsRes.data || []) as unknown as Array<{
+      quantity: number;
+      cost_price: number | null;
+    }>
+  ).reduce(
+    (acc: number, item) => acc + Number(item.quantity || 0) * Number(item.cost_price || 0),
     0,
   );
 

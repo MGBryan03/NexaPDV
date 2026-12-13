@@ -1,18 +1,18 @@
-import { execSync } from 'node:child_process';
+import { execSync } from "node:child_process";
 
 function getDbContainer(): string {
   const out = execSync('docker ps --filter "name=supabase_db_" --format "{{.Names}}"', {
-    encoding: 'utf8',
+    encoding: "utf8",
   }).trim();
   const container = out.split(/\r?\n/)[0];
-  if (!container) throw new Error('Container supabase_db_* não encontrado.');
+  if (!container) throw new Error("Container supabase_db_* não encontrado.");
   return container;
 }
 
 function runPsql(container: string, sql: string): string {
   return execSync(`docker exec -i ${container} psql -U postgres -d postgres -v ON_ERROR_STOP=1`, {
     input: sql,
-    encoding: 'utf8',
+    encoding: "utf8",
   });
 }
 

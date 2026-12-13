@@ -8,27 +8,37 @@ function getDbContainer(): string {
 }
 
 function psql(container: string, sql: string): string {
-  return execSync(`docker exec -i ${container} psql -U postgres -d postgres -v ON_ERROR_STOP=1 -t -A -F "|"`, {
-    input: sql,
-    encoding: "utf8",
-    stdio: ["pipe", "pipe", "pipe"],
-  }).trim();
+  return execSync(
+    `docker exec -i ${container} psql -U postgres -d postgres -v ON_ERROR_STOP=1 -t -A -F "|"`,
+    {
+      input: sql,
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  ).trim();
 }
 
 async function main() {
   console.log("🛡️ Validando Etapa 37.3 — Segregação Granular de Políticas RLS...");
   const container = getDbContainer();
 
-  const legacyCount = Number(psql(container, `
+  const legacyCount = Number(
+    psql(
+      container,
+      `
     SELECT count(*) FROM pg_policies
     WHERE schemaname = 'public'
       AND (policyname IN ('strict_company_isolation', 'auth full access') OR (cmd = 'ALL' AND tablename NOT IN ('rate_limits', 'user_company_memberships')));
-  `));
+  `,
+    ),
+  );
 
   if (legacyCount !== 0) {
     throw new Error(`Ainda existem ${legacyCount} políticas genéricas FOR ALL!`);
   }
-  psql(container, `
+  psql(
+    container,
+    `
     DO $$
     DECLARE
       v_owner uuid := '11111111-3730-3730-3730-111111111111';
@@ -110,7 +120,8 @@ async function main() {
 
       RAISE NOTICE 'RLS_GRANULAR_37_3_OK';
     END $$;
-  `);
+  `,
+  );
 
   execSync("npx supabase db reset", { stdio: "inherit" });
   console.log("✅ Etapa 37.3 comprovada 100% no banco de dados!");

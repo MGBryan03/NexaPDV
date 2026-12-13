@@ -112,7 +112,7 @@ function setMeta(key, value) {
   if (sqliteDb) {
     sqliteDb
       .prepare(
-        "INSERT INTO meta_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+        "INSERT INTO meta_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
       )
       .run(key, serialized);
   } else {
@@ -134,16 +134,22 @@ function cacheCatalog(companyId, products, customers) {
   if (sqliteDb) {
     const delProd = sqliteDb.prepare("DELETE FROM products_cache WHERE company_id = ?");
     const insProd = sqliteDb.prepare(
-      "INSERT INTO products_cache (id, company_id, payload, stock_qty, updated_at) VALUES (?, ?, ?, ?, ?)"
+      "INSERT INTO products_cache (id, company_id, payload, stock_qty, updated_at) VALUES (?, ?, ?, ?, ?)",
     );
     delProd.run(companyId);
     for (const p of products || []) {
-      insProd.run(String(p.id), companyId, JSON.stringify(p), Number(p.stock_quantity ?? p.stock ?? 0), now);
+      insProd.run(
+        String(p.id),
+        companyId,
+        JSON.stringify(p),
+        Number(p.stock_quantity ?? p.stock ?? 0),
+        now,
+      );
     }
 
     const delCust = sqliteDb.prepare("DELETE FROM customers_cache WHERE company_id = ?");
     const insCust = sqliteDb.prepare(
-      "INSERT INTO customers_cache (id, company_id, payload, updated_at) VALUES (?, ?, ?, ?)"
+      "INSERT INTO customers_cache (id, company_id, payload, updated_at) VALUES (?, ?, ?, ?)",
     );
     delCust.run(companyId);
     for (const c of customers || []) {
@@ -194,7 +200,7 @@ function enqueueOperation(op) {
       .prepare(
         `INSERT OR IGNORE INTO sync_queue
          (client_operation_id, company_id, terminal_id, operation_type, payload, status, attempts, created_at)
-         VALUES (?, ?, ?, ?, ?, 'pending', 0, ?)`
+         VALUES (?, ?, ?, ?, ?, 'pending', 0, ?)`,
       )
       .run(
         op.client_operation_id,
@@ -202,13 +208,13 @@ function enqueueOperation(op) {
         terminalId,
         op.operation_type || "sale",
         JSON.stringify(op.payload),
-        now
+        now,
       );
 
     // Baixa preventiva no estoque local para evitar venda duplicada no mesmo caixa offline
     if (op.operation_type === "sale" && Array.isArray(op.payload?.items)) {
       const updStock = sqliteDb.prepare(
-        "UPDATE products_cache SET stock_qty = MAX(0, stock_qty - ?) WHERE id = ? AND company_id = ?"
+        "UPDATE products_cache SET stock_qty = MAX(0, stock_qty - ?) WHERE id = ? AND company_id = ?",
       );
       for (const item of op.payload.items) {
         if (item.product_id) {
@@ -217,7 +223,9 @@ function enqueueOperation(op) {
       }
     }
   } else {
-    const exists = jsonState.sync_queue.some((q) => q.client_operation_id === op.client_operation_id);
+    const exists = jsonState.sync_queue.some(
+      (q) => q.client_operation_id === op.client_operation_id,
+    );
     if (!exists) {
       jsonState.sync_queue.push({
         client_operation_id: op.client_operation_id,
@@ -234,7 +242,7 @@ function enqueueOperation(op) {
       if (op.operation_type === "sale" && Array.isArray(op.payload?.items)) {
         for (const item of op.payload.items) {
           const prod = jsonState.products_cache.find(
-            (p) => String(p.id) === String(item.product_id) && p.company_id === op.company_id
+            (p) => String(p.id) === String(item.product_id) && p.company_id === op.company_id,
           );
           if (prod && typeof prod.stock_quantity === "number") {
             prod.stock_quantity = Math.max(0, prod.stock_quantity - Number(item.quantity || 1));
@@ -268,7 +276,7 @@ function updateQueueStatus(clientOperationId, status, lastError = null) {
              attempts = attempts + 1,
              last_error = ?,
              synced_at = CASE WHEN ? IN ('synced', 'duplicate_ignored') THEN ? ELSE synced_at END
-         WHERE client_operation_id = ?`
+         WHERE client_operation_id = ?`,
       )
       .run(status, lastError, status, now, clientOperationId);
   } else {

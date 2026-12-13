@@ -5,11 +5,22 @@ const ROOT = process.cwd();
 const INVENTORY_PATH = path.join(ROOT, "docs/inventory/supabase-dev-inventory.json");
 const REPORT_PATH = path.join(ROOT, "docs/PHASE36-4-RPC-AUDIT.md");
 
-const inventory = fs.existsSync(INVENTORY_PATH)
+interface RemoteFunction {
+  name?: string;
+  arguments?: string;
+  return_type?: string;
+  security_definer?: boolean;
+}
+
+interface RpcInventory {
+  functions_and_rpcs?: RemoteFunction[];
+}
+
+const inventory: RpcInventory = fs.existsSync(INVENTORY_PATH)
   ? JSON.parse(fs.readFileSync(INVENTORY_PATH, "utf-8"))
   : { functions_and_rpcs: [] };
 
-const remoteFuncsMap = new Map<string, any[]>();
+const remoteFuncsMap = new Map<string, RemoteFunction[]>();
 for (const fn of inventory.functions_and_rpcs || []) {
   const name = String(fn.name).toLowerCase();
   if (!remoteFuncsMap.has(name)) remoteFuncsMap.set(name, []);
@@ -73,7 +84,10 @@ for (const fnName of sortedRpcNames) {
   const lower = fnName.toLowerCase();
   const remoteDefs = remoteFuncsMap.get(lower) || [];
   const inRemote = remoteDefs.length > 0;
-  const inMigrations = new RegExp(`create\\s+(?:or\\s+replace\\s+)?function\\s+(?:public\\.)?${lower}\\s*\\(`, "i").test(allMigrationsSql);
+  const inMigrations = new RegExp(
+    `create\\s+(?:or\\s+replace\\s+)?function\\s+(?:public\\.)?${lower}\\s*\\(`,
+    "i",
+  ).test(allMigrationsSql);
 
   if (!inMigrations) missingInMigrations.push(fnName);
   if (!inRemote) missingInRemote.push(fnName);
@@ -96,9 +110,7 @@ for (const fnName of sortedRpcNames) {
 }
 
 // Funções no remoto que NÃO são chamadas diretamente via .rpc() (podem ser triggers, helpers ou funções antigas substituídas)
-const unusedRemoteFuncs = [...remoteFuncsMap.keys()]
-  .filter((fn) => !rpcCalls.has(fn))
-  .sort();
+const unusedRemoteFuncs = [...remoteFuncsMap.keys()].filter((fn) => !rpcCalls.has(fn)).sort();
 
 md += `## Funções no Remoto não chamadas via \`.rpc()\` (Triggers, Helpers ou Legadas Substituídas)\n\n`;
 for (const fn of unusedRemoteFuncs) {
@@ -111,5 +123,9 @@ fs.writeFileSync(REPORT_PATH, md, "utf-8");
 console.log("✅ Auditoria de RPCs da Etapa 36.4 concluída!");
 console.log(`📄 Relatório gerado em: ${path.relative(ROOT, REPORT_PATH)}`);
 console.log(`Total de RPCs chamadas no código: ${sortedRpcNames.length}`);
-console.log(`Ausentes nas migrations (${missingInMigrations.length}): ${missingInMigrations.join(", ") || "Nenhuma"}`);
-console.log(`Ausentes no remoto (${missingInRemote.length}): ${missingInRemote.join(", ") || "Nenhuma"}`);
+console.log(
+  `Ausentes nas migrations (${missingInMigrations.length}): ${missingInMigrations.join(", ") || "Nenhuma"}`,
+);
+console.log(
+  `Ausentes no remoto (${missingInRemote.length}): ${missingInRemote.join(", ") || "Nenhuma"}`,
+);

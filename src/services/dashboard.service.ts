@@ -19,7 +19,14 @@ export interface DashboardMetrics {
   chartSeries: { label: string; fullLabel: string; value: number; count: number }[];
   paymentBreakdown: { method: string; label: string; total: number; pct: number; color: string }[];
   topProducts: { id: string; name: string; qty: number; revenue: number; profit: number }[];
-  stagnantProducts: { id: string; name: string; stock: number; cost: number; totalCost: number; daysSinceLastSale: number | null }[];
+  stagnantProducts: {
+    id: string;
+    name: string;
+    stock: number;
+    cost: number;
+    totalCost: number;
+    daysSinceLastSale: number | null;
+  }[];
   operators: { id: string; name: string; salesCount: number; revenue: number; avgTicket: number }[];
   peakHours: { hourLabel: string; count: number; revenue: number }[];
 }
@@ -35,7 +42,12 @@ const PAYMENT_COLORS: Record<string, string> = {
   multiplo: "#06b6d4",
 };
 
-function getPeriodBounds(period: DashboardPeriod): { start: Date; end: Date; prevStart: Date; prevEnd: Date } {
+function getPeriodBounds(period: DashboardPeriod): {
+  start: Date;
+  end: Date;
+  prevStart: Date;
+  prevEnd: Date;
+} {
   const now = new Date();
   const end = new Date(now);
   const start = new Date(now);
@@ -94,7 +106,9 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
   const [salesRes, productsRes, profilesRes, cashMovesRes] = await Promise.all([
     supabase
       .from("sales")
-      .select("id, total, subtotal, discount, payment_method, status, created_at, user_id, sale_items(product_id, product_name, quantity, unit_price)")
+      .select(
+        "id, total, subtotal, discount, payment_method, status, created_at, user_id, sale_items(product_id, product_name, quantity, unit_price)",
+      )
       .eq("company_id", companyId)
       .eq("status", "completed")
       .gte("created_at", fetchSince.toISOString())
@@ -104,10 +118,7 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
       .select("id, name, stock, cost, price, active")
       .eq("company_id", companyId)
       .eq("active", true),
-    supabase
-      .from("user_profiles")
-      .select("id, full_name, email")
-      .eq("company_id", companyId),
+    supabase.from("user_profiles").select("id, full_name, email").eq("company_id", companyId),
     supabase
       .from("cash_movements")
       .select("kind, amount, created_at, cash_sessions!inner(company_id)")
@@ -215,7 +226,10 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
         return sd.getFullYear() === y && sd.getMonth() === m && sd.getDate() === day;
       });
       const val = daySales.reduce((acc, s) => acc + Number(s.total || 0), 0);
-      const shortLabel = period === "7d" ? dayNames[d.getDay()] : `${String(day).padStart(2, "0")}/${String(m + 1).padStart(2, "0")}`;
+      const shortLabel =
+        period === "7d"
+          ? dayNames[d.getDay()]
+          : `${String(day).padStart(2, "0")}/${String(m + 1).padStart(2, "0")}`;
       chartSeries.push({
         label: shortLabel,
         fullLabel: `${dayNames[d.getDay()]}, ${String(day).padStart(2, "0")}/${String(m + 1).padStart(2, "0")}`,
@@ -239,7 +253,10 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
     }))
     .sort((a, b) => b.total - a.total);
 
-  const prodAgg = new Map<string, { id: string; name: string; qty: number; revenue: number; profit: number }>();
+  const prodAgg = new Map<
+    string,
+    { id: string; name: string; qty: number; revenue: number; profit: number }
+  >();
   const lastSaleDateMap = new Map<string, Date>();
 
   for (const s of allSales) {
@@ -277,7 +294,9 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
     .filter((p) => Number(p.stock || 0) > 0)
     .map((p) => {
       const lastDate = lastSaleDateMap.get(p.id);
-      const days = lastDate ? Math.floor((nowMs - lastDate.getTime()) / (1000 * 60 * 60 * 24)) : null;
+      const days = lastDate
+        ? Math.floor((nowMs - lastDate.getTime()) / (1000 * 60 * 60 * 24))
+        : null;
       return {
         id: p.id,
         name: p.name,
@@ -291,7 +310,10 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
     .sort((a, b) => b.totalCost - a.totalCost)
     .slice(0, 6);
 
-  const opAgg = new Map<string, { id: string; name: string; salesCount: number; revenue: number }>();
+  const opAgg = new Map<
+    string,
+    { id: string; name: string; salesCount: number; revenue: number }
+  >();
   for (const s of currentSales) {
     const uid = s.user_id || "operador";
     const existing = opAgg.get(uid) || {

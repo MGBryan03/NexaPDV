@@ -136,10 +136,7 @@ export async function listPurchaseOrders(): Promise<PurchaseOrderRecord[]> {
       .select("*")
       .eq("company_id", companyId)
       .order("created_at", { ascending: false }),
-    supabase
-      .from("purchase_order_items")
-      .select("*")
-      .eq("company_id", companyId),
+    supabase.from("purchase_order_items").select("*").eq("company_id", companyId),
   ]);
 
   if (ordersRes.error) throw ordersRes.error;
@@ -237,7 +234,9 @@ export async function receivePurchaseOrder(params: {
       const newStock = oldStock + inQty;
       // Cálculo do Custo Médio Ponderado
       const avgCost =
-        newStock > 0 ? Number(((oldStock * oldCost + inQty * inCost) / newStock).toFixed(2)) : inCost;
+        newStock > 0
+          ? Number(((oldStock * oldCost + inQty * inCost) / newStock).toFixed(2))
+          : inCost;
 
       await supabase
         .from("products")
@@ -301,7 +300,9 @@ export async function registerPurchaseReturn(params: {
   if (!companyId) throw new Error("Empresa não identificada.");
 
   const qty = Number(params.returnQty || 0);
-  const maxReturnable = Number(params.item.received_quantity || params.item.quantity) - Number(params.item.returned_quantity || 0);
+  const maxReturnable =
+    Number(params.item.received_quantity || params.item.quantity) -
+    Number(params.item.returned_quantity || 0);
   if (qty <= 0 || qty > maxReturnable) {
     throw new Error(`Quantidade inválida para devolução (máximo disponível: ${maxReturnable}).`);
   }
@@ -322,7 +323,7 @@ export async function registerPurchaseReturn(params: {
       .eq("company_id", companyId);
 
     await supabase.from("stock_movements").insert({
-        product_id: prod.id,
+      product_id: prod.id,
       kind: "out",
       quantity: qty,
       reason: `Devolução Compra #${params.order.order_number} (${params.order.supplier_name}): ${params.reason}`,
@@ -403,7 +404,10 @@ export async function fetchCostComparisonAndSuggestions(): Promise<{
       .eq("company_id", companyId)
       .eq("active", true),
     supabase.from("purchase_order_items").select("*").eq("company_id", companyId),
-    supabase.from("purchase_orders").select("id, supplier_name, created_at").eq("company_id", companyId),
+    supabase
+      .from("purchase_orders")
+      .select("id, supplier_name, created_at")
+      .eq("company_id", companyId),
     supabase
       .from("sales")
       .select("sale_items(product_id, quantity)")
@@ -415,7 +419,10 @@ export async function fetchCostComparisonAndSuggestions(): Promise<{
   const orderSupplierMap = new Map<string, string>();
   (ordersRes.data || []).forEach((o) => orderSupplierMap.set(o.id, o.supplier_name));
 
-  const prodMap = new Map<string, { name: string; category: string; stock: number; min_stock: number; cost: number }>();
+  const prodMap = new Map<
+    string,
+    { name: string; category: string; stock: number; min_stock: number; cost: number }
+  >();
   (prodsRes.data || []).forEach((p) =>
     prodMap.set(p.id, {
       name: p.name,
@@ -423,7 +430,7 @@ export async function fetchCostComparisonAndSuggestions(): Promise<{
       stock: Number(p.stock || 0),
       min_stock: Number(p.min_stock || 0),
       cost: Number(p.cost || 0),
-    })
+    }),
   );
 
   // Comparação de custos históricos por produto

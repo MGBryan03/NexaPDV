@@ -18,7 +18,10 @@ export function addMoney(...values: Array<number | string | null | undefined>): 
   return fromCents(sumCents);
 }
 
-export function subMoney(a: number | string | null | undefined, b: number | string | null | undefined): number {
+export function subMoney(
+  a: number | string | null | undefined,
+  b: number | string | null | undefined,
+): number {
   return fromCents(toCents(a) - toCents(b));
 }
 
@@ -28,7 +31,10 @@ export function calcLineTotal(unitPrice: number, quantity: number): number {
   return fromCents(Math.round((priceCents * qtyMilli) / 1000));
 }
 
-export function allocateDiscountCents(lineTotalsCents: number[], totalDiscountCents: number): number[] {
+export function allocateDiscountCents(
+  lineTotalsCents: number[],
+  totalDiscountCents: number,
+): number[] {
   const subtotal = lineTotalsCents.reduce((a, b) => a + b, 0);
   if (subtotal <= 0 || totalDiscountCents <= 0 || lineTotalsCents.length === 0) {
     return lineTotalsCents.map(() => 0);

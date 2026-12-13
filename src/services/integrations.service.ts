@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import type { Json } from "@/integrations/supabase/types";
 
 export interface ApiKeyRecord {
   id: string;
@@ -24,6 +25,15 @@ export interface WebhookEndpointRecord {
   created_at: string;
 }
 
+export type IntegrationConnectionConfig = {
+  store_url?: string;
+  webhook_secret?: string;
+  erp_name?: string;
+  api_token?: string;
+  phone?: string;
+  webhook_url?: string;
+};
+
 export interface IntegrationConnectionRecord {
   id?: string;
   company_id: string;
@@ -36,7 +46,7 @@ export interface IntegrationConnectionRecord {
     | "delivery_hub";
   category: "ecommerce" | "erp" | "payment" | "messaging" | "delivery";
   display_name: string;
-  config: Record<string, any>;
+  config: IntegrationConnectionConfig;
   active: boolean;
   last_sync_at?: string | null;
   last_sync_status?: string | null;
@@ -58,7 +68,7 @@ function randomToken(bytes = 24): string {
 }
 
 export async function listApiKeys(companyId: string): Promise<ApiKeyRecord[]> {
-  const { data, error } = await (supabase as any)
+  const { data, error } = await supabase
     .from("api_keys")
     .select("id, company_id, name, key_prefix, scopes, active, last_used_at, created_at")
     .eq("company_id", companyId)
@@ -70,13 +80,13 @@ export async function listApiKeys(companyId: string): Promise<ApiKeyRecord[]> {
 export async function createApiKey(
   companyId: string,
   name: string,
-  scopes: string[]
+  scopes: string[],
 ): Promise<{ rawKey: string; record: ApiKeyRecord }> {
   const rawKey = `nxp_live_${randomToken(20)}`;
   const keyPrefix = rawKey.slice(0, 16) + "...";
   const keyHash = await sha256Hex(rawKey);
 
-  const { data, error } = await (supabase as any)
+  const { data, error } = await supabase
     .from("api_keys")
     .insert({
       company_id: companyId,
@@ -94,15 +104,12 @@ export async function createApiKey(
 }
 
 export async function revokeApiKey(id: string): Promise<void> {
-  const { error } = await (supabase as any)
-    .from("api_keys")
-    .update({ active: false })
-    .eq("id", id);
+  const { error } = await supabase.from("api_keys").update({ active: false }).eq("id", id);
   if (error) throw error;
 }
 
 export async function listWebhookEndpoints(companyId: string): Promise<WebhookEndpointRecord[]> {
-  const { data, error } = await (supabase as any)
+  const { data, error } = await supabase
     .from("webhook_endpoints")
     .select("*")
     .eq("company_id", companyId)
@@ -113,10 +120,10 @@ export async function listWebhookEndpoints(companyId: string): Promise<WebhookEn
 
 export async function createWebhookEndpoint(
   companyId: string,
-  input: { name: string; url: string; events: string[] }
+  input: { name: string; url: string; events: string[] },
 ): Promise<WebhookEndpointRecord> {
   const secret = `whsec_${randomToken(18)}`;
-  const { data, error } = await (supabase as any)
+  const { data, error } = await supabase
     .from("webhook_endpoints")
     .insert({
       company_id: companyId,
@@ -133,19 +140,16 @@ export async function createWebhookEndpoint(
 }
 
 export async function toggleWebhookEndpoint(id: string, active: boolean): Promise<void> {
-  const { error } = await (supabase as any)
-    .from("webhook_endpoints")
-    .update({ active })
-    .eq("id", id);
+  const { error } = await supabase.from("webhook_endpoints").update({ active }).eq("id", id);
   if (error) throw error;
 }
 
 export async function dispatchOutgoingWebhook(
   companyId: string,
   eventType: string,
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
 ): Promise<void> {
-  const { data: endpoints } = await (supabase as any)
+  const { data: endpoints } = await supabase
     .from("webhook_endpoints")
     .select("*")
     .eq("company_id", companyId)
@@ -183,17 +187,17 @@ export async function dispatchOutgoingWebhook(
       respText = err instanceof Error ? err.message : "Erro de rede";
     }
 
-    await (supabase as any).from("webhook_deliveries").insert({
+    await supabase.from("webhook_deliveries").insert({
       company_id: companyId,
       endpoint_id: ep.id,
       event_type: eventType,
-      payload,
+      payload: payload as unknown as NonNullable<Json>,
       response_status: status || null,
       response_body: respText,
       success,
     });
 
-    await (supabase as any)
+    await supabase
       .from("webhook_endpoints")
       .update({
         last_triggered_at: new Date().toISOString(),
@@ -204,32 +208,28 @@ export async function dispatchOutgoingWebhook(
 }
 
 export async function listIntegrationConnections(
-  companyId: string
+  companyId: string,
 ): Promise<IntegrationConnectionRecord[]> {
-  const { data, error } = await (supabase as any)
+  const { data, error } = await supabase
     .from("integration_connections")
     .select("*")
     .eq("company_id", companyId);
   if (error) throw error;
-  return data || [];
+  return (data || []) as unknown as IntegrationConnectionRecord[];
 }
 
-export async function saveIntegrationConnection(
-  conn: IntegrationConnectionRecord
-): Promise<void> {
-  const { error } = await (supabase as any)
-    .from("integration_connections")
-    .upsert(
-      {
-        company_id: conn.company_id,
-        provider: conn.provider,
-        category: conn.category,
-        display_name: conn.display_name,
-        config: conn.config,
-        active: conn.active,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "company_id,provider" }
-    );
+export async function saveIntegrationConnection(conn: IntegrationConnectionRecord): Promise<void> {
+  const { error } = await supabase.from("integration_connections").upsert(
+    {
+      company_id: conn.company_id,
+      provider: conn.provider,
+      category: conn.category,
+      display_name: conn.display_name,
+      config: conn.config,
+      active: conn.active,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "company_id,provider" },
+  );
   if (error) throw error;
 }

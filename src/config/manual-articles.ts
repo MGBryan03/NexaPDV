@@ -26,7 +26,7 @@ export function canUserReadArticle(
     planCode: string;
     hasSegmentOps: boolean;
     fiscalIncluded: boolean;
-  }
+  },
 ): boolean {
   if (userContext.isSuperadmin) return true;
   if (article.superadminOnly) return false;
@@ -110,7 +110,8 @@ export const NEXAPDV_MANUAL_ARTICLES: ManualArticle[] = [
     id: "assinatura-1",
     category: "Minha Assinatura",
     title: "Como renovar mensalidade ou fazer upgrade de plano via PIX",
-    summary: "Geração de QR Code PIX Copia e Cola, aplicação de cupons e acompanhamento de licença.",
+    summary:
+      "Geração de QR Code PIX Copia e Cola, aplicação de cupons e acompanhamento de licença.",
     steps: [
       "Acesse Minha Assinatura no menu lateral.",
       "Se possuir um cupom promocional, digite o código e clique em Aplicar antes de gerar a fatura.",
@@ -124,7 +125,8 @@ export const NEXAPDV_MANUAL_ARTICLES: ManualArticle[] = [
     id: "pdv-pro-1",
     category: "PDV 2.0 & Operação Avançada",
     title: "Pagamentos divididos, vendas pausadas (em espera) e personalização",
-    summary: "Divida a conta em múltiplos meios de pagamento ou pause um atendimento sem perder o carrinho.",
+    summary:
+      "Divida a conta em múltiplos meios de pagamento ou pause um atendimento sem perder o carrinho.",
     steps: [
       "Na tela de finalização (F2), adicione mais de uma forma de pagamento (ex: parte em PIX e parte em Dinheiro ou Cartão).",
       "Se o cliente esquecer algo na prateleira, clique em Pausar (F4) para colocar a venda Em Espera e atender o próximo da fila.",
@@ -225,7 +227,8 @@ export const NEXAPDV_MANUAL_ARTICLES: ManualArticle[] = [
     id: "sa-1",
     category: "Manual Executivo SuperAdmin",
     title: "1. Gestão de Empresas, Licenças, Ficha Contratual e Troca de Segmento",
-    summary: "Como ativar novas lojas, suspender inadimplentes, editar dados de contrato e mudar o ramo de um cliente.",
+    summary:
+      "Como ativar novas lojas, suspender inadimplentes, editar dados de contrato e mudar o ramo de um cliente.",
     steps: [
       "Acesse Superadmin > Empresas & Licenças.",
       "Clique em Gerenciar / Auditar na empresa desejada.",
@@ -239,7 +242,8 @@ export const NEXAPDV_MANUAL_ARTICLES: ManualArticle[] = [
     id: "sa-2",
     category: "Manual Executivo SuperAdmin",
     title: "2. Sincronização de Planos Comerciais (Site, Assinatura e SuperAdmin)",
-    summary: "Como alterar preços, taxas de implantação, selos e lista de funções em todo o sistema de uma só vez.",
+    summary:
+      "Como alterar preços, taxas de implantação, selos e lista de funções em todo o sistema de uma só vez.",
     steps: [
       "Acesse Superadmin > Planos.",
       "Clique em Editar no plano desejado (Essencial, Pro, Business ou Enterprise).",

@@ -6,7 +6,7 @@ async function inspect() {
     headers: {
       apikey: key,
       Authorization: `Bearer ${key}`,
-      Accept: 'application/openapi+json',
+      Accept: "application/openapi+json",
     },
   });
   const spec = await res.json();
@@ -14,7 +14,7 @@ async function inspect() {
   const tables = Object.keys(schemas);
 
   if (tables.length === 0) {
-    console.log('Resposta bruta:', JSON.stringify(spec).slice(0, 500));
+    console.log("Resposta bruta:", JSON.stringify(spec).slice(0, 500));
     return;
   }
 
@@ -23,8 +23,8 @@ async function inspect() {
     const cols = Object.keys(def.properties || {});
     const req = def.required || [];
     console.log(`\n📋 ${t}:`);
-    console.log(`   Colunas: ${cols.join(', ')}`);
-    if (req.length) console.log(`   Obrigatórias: ${req.join(', ')}`);
+    console.log(`   Colunas: ${cols.join(", ")}`);
+    if (req.length) console.log(`   Obrigatórias: ${req.join(", ")}`);
   }
 }
 

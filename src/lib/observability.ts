@@ -92,7 +92,10 @@ export function recordSystemEvent(
   }
 
   if (level === "critical" || level === "error") {
-    console.error(`[NexaPDV ${event.version}] [${event.trace_id}] [${domain}] ${event.message}`, event.meta || "");
+    console.error(
+      `[NexaPDV ${event.version}] [${event.trace_id}] [${domain}] ${event.message}`,
+      event.meta || "",
+    );
   }
   return event;
 }

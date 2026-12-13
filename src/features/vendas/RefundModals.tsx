@@ -3,7 +3,13 @@ import { toast } from "sonner";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { requestSaleRefund } from "@/services/sales.service";
 import { brl, dateTime, errMsg } from "@/utils/format";
 import type { SaleRefund, SaleWithSummary } from "@/types/database";
@@ -16,7 +22,12 @@ interface RefundDetailsModalProps {
 
 export function RefundDetailsModal({ sale, onClose, onPrintVoucher }: RefundDetailsModalProps) {
   return (
-    <Dialog open={!!sale} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog
+      open={!!sale}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="text-2xl uppercase">
@@ -59,7 +70,8 @@ export function RefundDetailsModal({ sale, onClose, onPrintVoucher }: RefundDeta
                         <span>
                           {ri.quantity}x {ri.products?.name || "Produto"}{" "}
                           <span className="text-muted-foreground">
-                            ({ri.returned_to_stock ? "voltou ao estoque" : "sem retorno ao estoque"})
+                            ({ri.returned_to_stock ? "voltou ao estoque" : "sem retorno ao estoque"}
+                            )
                           </span>
                         </span>
                         <span className="font-mono">{brl(ri.subtotal)}</span>
@@ -139,7 +151,7 @@ export function NewRefundModal({ sale, onClose, onSuccess }: NewRefundModalProps
       toast.success(
         refundMode === "integral"
           ? "Estorno integral registrado com sucesso!"
-          : "Estorno parcial registrado com sucesso!"
+          : "Estorno parcial registrado com sucesso!",
       );
       onSuccess();
       onClose();
@@ -152,7 +164,12 @@ export function NewRefundModal({ sale, onClose, onSuccess }: NewRefundModalProps
   }
 
   return (
-    <Dialog open={!!sale} onOpenChange={(open) => { if (!busy && !open) onClose(); }}>
+    <Dialog
+      open={!!sale}
+      onOpenChange={(open) => {
+        if (!busy && !open) onClose();
+      }}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="text-2xl uppercase">
@@ -179,7 +196,9 @@ export function NewRefundModal({ sale, onClose, onSuccess }: NewRefundModalProps
 
         {refundMode === "parcial" && sale && (
           <div className="space-y-2 rounded-lg border bg-muted/40 p-3">
-            <div className="text-xs font-bold uppercase text-muted-foreground">Selecione os itens para devolver:</div>
+            <div className="text-xs font-bold uppercase text-muted-foreground">
+              Selecione os itens para devolver:
+            </div>
             {(sale.sale_items || []).map((si) => {
               const available = Math.max((si.quantity || 0) - (si.refunded_qty || 0), 0);
               if (available <= 0) return null;
@@ -187,14 +206,17 @@ export function NewRefundModal({ sale, onClose, onSuccess }: NewRefundModalProps
               return (
                 <div key={si.id} className="flex items-center justify-between gap-2 text-sm">
                   <span className="flex-1 truncate">
-                    {si.products?.name || "Produto"} <span className="text-xs text-muted-foreground">(restam {available})</span>
+                    {si.products?.name || "Produto"}{" "}
+                    <span className="text-xs text-muted-foreground">(restam {available})</span>
                   </span>
                   <div className="flex items-center gap-1">
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() => setSelectedQtys((prev) => ({ ...prev, [si.id]: Math.max(current - 1, 0) }))}
+                      onClick={() =>
+                        setSelectedQtys((prev) => ({ ...prev, [si.id]: Math.max(current - 1, 0) }))
+                      }
                     >
                       -
                     </Button>
@@ -203,7 +225,12 @@ export function NewRefundModal({ sale, onClose, onSuccess }: NewRefundModalProps
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() => setSelectedQtys((prev) => ({ ...prev, [si.id]: Math.min(current + 1, available) }))}
+                      onClick={() =>
+                        setSelectedQtys((prev) => ({
+                          ...prev,
+                          [si.id]: Math.min(current + 1, available),
+                        }))
+                      }
                     >
                       +
                     </Button>
@@ -216,7 +243,9 @@ export function NewRefundModal({ sale, onClose, onSuccess }: NewRefundModalProps
 
         <div className="space-y-3">
           <div className="space-y-1">
-            <label className="text-xs font-semibold uppercase text-muted-foreground">Motivo do cancelamento *</label>
+            <label className="text-xs font-semibold uppercase text-muted-foreground">
+              Motivo do cancelamento *
+            </label>
             <Input
               value={reason}
               onChange={(e) => setReason(e.target.value)}
@@ -225,7 +254,9 @@ export function NewRefundModal({ sale, onClose, onSuccess }: NewRefundModalProps
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-semibold uppercase text-muted-foreground">PIN do Gerente *</label>
+            <label className="text-xs font-semibold uppercase text-muted-foreground">
+              PIN do Gerente *
+            </label>
             <Input
               type="password"
               inputMode="numeric"
@@ -247,7 +278,13 @@ export function NewRefundModal({ sale, onClose, onSuccess }: NewRefundModalProps
         </div>
 
         <DialogFooter>
-          <Button size="lg" variant="destructive" className="w-full" disabled={busy} onClick={handleConfirm}>
+          <Button
+            size="lg"
+            variant="destructive"
+            className="w-full"
+            disabled={busy}
+            onClick={handleConfirm}
+          >
             {busy ? "Processando estorno..." : "Confirmar Estorno"}
           </Button>
         </DialogFooter>

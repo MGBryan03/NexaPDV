@@ -10,7 +10,13 @@ import {
   Gift,
   Wallet,
 } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,13 +43,13 @@ const METHOD_CARDS: {
   shortcut: string;
   icon: typeof Banknote;
 }[] = [
-    { id: "dinheiro", label: "Dinheiro", shortcut: "F1", icon: Banknote },
-    { id: "pix", label: "PIX", shortcut: "F2", icon: QrCode },
-    { id: "debito", label: "Débito", shortcut: "F3", icon: CreditCard },
-    { id: "credito", label: "Crédito", shortcut: "F4", icon: CreditCard },
-    { id: "vale_presente", label: "Vale-Presente", shortcut: "F5", icon: Gift },
-    { id: "credito_cliente", label: "Crédito Cliente", shortcut: "F6", icon: Wallet },
-  ];
+  { id: "dinheiro", label: "Dinheiro", shortcut: "F1", icon: Banknote },
+  { id: "pix", label: "PIX", shortcut: "F2", icon: QrCode },
+  { id: "debito", label: "Débito", shortcut: "F3", icon: CreditCard },
+  { id: "credito", label: "Crédito", shortcut: "F4", icon: CreditCard },
+  { id: "vale_presente", label: "Vale-Presente", shortcut: "F5", icon: Gift },
+  { id: "credito_cliente", label: "Crédito Cliente", shortcut: "F6", icon: Wallet },
+];
 
 export function PaymentModal({
   open,
@@ -92,37 +98,48 @@ export function PaymentModal({
     });
   }, [hasPlanPro, hasPlanBusiness]);
 
-  const surcharge = useMemo(() => Math.max(0, Number(surchargeStr.replace(",", ".")) || 0), [surchargeStr]);
-  const deliveryFee = useMemo(() => Math.max(0, Number(deliveryStr.replace(",", ".")) || 0), [deliveryStr]);
+  const surcharge = useMemo(
+    () => Math.max(0, Number(surchargeStr.replace(",", ".")) || 0),
+    [surchargeStr],
+  );
+  const deliveryFee = useMemo(
+    () => Math.max(0, Number(deliveryStr.replace(",", ".")) || 0),
+    [deliveryStr],
+  );
 
   const baseAfterDiscount = Math.max(0, subtotal - discount);
   const serviceFee = useMemo(
     () => (serviceTip10 ? Number((baseAfterDiscount * 0.1).toFixed(2)) : 0),
-    [serviceTip10, baseAfterDiscount]
+    [serviceTip10, baseAfterDiscount],
   );
 
   const grandTotal = useMemo(
     () => Number((baseAfterDiscount + surcharge + deliveryFee + serviceFee).toFixed(2)),
-    [baseAfterDiscount, surcharge, deliveryFee, serviceFee]
+    [baseAfterDiscount, surcharge, deliveryFee, serviceFee],
   );
 
   const totalPaid = useMemo(
     () => Number(payments.reduce((acc, p) => acc + p.amount, 0).toFixed(2)),
-    [payments]
+    [payments],
   );
 
-  const remaining = useMemo(() => Math.max(0, Number((grandTotal - totalPaid).toFixed(2))), [grandTotal, totalPaid]);
+  const remaining = useMemo(
+    () => Math.max(0, Number((grandTotal - totalPaid).toFixed(2))),
+    [grandTotal, totalPaid],
+  );
 
   const change = useMemo(() => {
     if (totalPaid <= grandTotal) return 0;
-    const cashPaid = payments.filter((p) => p.method === "dinheiro").reduce((acc, p) => acc + p.amount, 0);
+    const cashPaid = payments
+      .filter((p) => p.method === "dinheiro")
+      .reduce((acc, p) => acc + p.amount, 0);
     if (cashPaid <= 0) return 0;
     return Number(Math.min(cashPaid, totalPaid - grandTotal).toFixed(2));
   }, [payments, totalPaid, grandTotal]);
 
   const perPerson = useMemo(
     () => (splitPeople > 1 ? Number((grandTotal / splitPeople).toFixed(2)) : grandTotal),
-    [grandTotal, splitPeople]
+    [grandTotal, splitPeople],
   );
 
   useEffect(() => {
@@ -167,7 +184,7 @@ export function PaymentModal({
       const existing = prev.find((p) => p.method === selectedMethod);
       if (existing) {
         return prev.map((p) =>
-          p.method === selectedMethod ? { ...p, amount: Number((p.amount + val).toFixed(2)) } : p
+          p.method === selectedMethod ? { ...p, amount: Number((p.amount + val).toFixed(2)) } : p,
         );
       }
       return [...prev, { method: selectedMethod, amount: Number(val.toFixed(2)) }];
@@ -191,8 +208,13 @@ export function PaymentModal({
 
     const paidSum = Number(finalPayments.reduce((acc, p) => acc + p.amount, 0).toFixed(2));
     const rem = Math.max(0, Number((grandTotal - paidSum).toFixed(2)));
-    const cashSum = finalPayments.filter((p) => p.method === "dinheiro").reduce((acc, p) => acc + p.amount, 0);
-    const calcChange = paidSum > grandTotal && cashSum > 0 ? Number(Math.min(cashSum, paidSum - grandTotal).toFixed(2)) : 0;
+    const cashSum = finalPayments
+      .filter((p) => p.method === "dinheiro")
+      .reduce((acc, p) => acc + p.amount, 0);
+    const calcChange =
+      paidSum > grandTotal && cashSum > 0
+        ? Number(Math.min(cashSum, paidSum - grandTotal).toFixed(2))
+        : 0;
 
     if (!allowPartial && paidSum + 0.009 < grandTotal) return;
 
@@ -242,7 +264,9 @@ export function PaymentModal({
           {/* Painel superior de Total / Saldo Restante / Troco */}
           <div className="grid grid-cols-2 gap-3 rounded-xl border bg-muted/30 p-3.5">
             <div>
-              <div className="text-[11px] font-semibold uppercase text-muted-foreground">Total da Venda</div>
+              <div className="text-[11px] font-semibold uppercase text-muted-foreground">
+                Total da Venda
+              </div>
               <div className="font-display text-3xl font-bold text-primary">{brl(grandTotal)}</div>
             </div>
             <div className="text-right">
@@ -250,12 +274,13 @@ export function PaymentModal({
                 {effectiveChange > 0 ? "Troco" : "Saldo Restante"}
               </div>
               <div
-                className={`font-display text-3xl font-bold ${effectiveChange > 0
-                  ? "text-emerald-400"
-                  : effectiveRemaining > 0
-                    ? "text-destructive"
-                    : "text-emerald-400"
-                  }`}
+                className={`font-display text-3xl font-bold ${
+                  effectiveChange > 0
+                    ? "text-emerald-400"
+                    : effectiveRemaining > 0
+                      ? "text-destructive"
+                      : "text-emerald-400"
+                }`}
               >
                 {effectiveChange > 0 ? brl(effectiveChange) : brl(effectiveRemaining)}
               </div>
@@ -323,10 +348,11 @@ export function PaymentModal({
                       key={n}
                       type="button"
                       onClick={() => setSplitPeople(n)}
-                      className={`h-7 w-7 rounded text-xs font-bold transition ${splitPeople === n
+                      className={`h-7 w-7 rounded text-xs font-bold transition ${
+                        splitPeople === n
                           ? "bg-primary text-primary-foreground"
                           : "bg-muted text-muted-foreground hover:text-foreground"
-                        }`}
+                      }`}
                     >
                       {n}x
                     </button>
@@ -347,121 +373,131 @@ export function PaymentModal({
               Adicionar Forma de Pagamento
             </Label>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-
-                {availableMethods.map((card) => {
-                  const Icon = card.icon;
-                  const active = selectedMethod === card.id;
-                  return (
-                    <button
-                      key={card.id}
-                      type="button"
-                      onClick={() => setSelectedMethod(card.id)}
-                      className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border py-3.5 px-2 transition cursor-pointer ${active
+              {availableMethods.map((card) => {
+                const Icon = card.icon;
+                const active = selectedMethod === card.id;
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => setSelectedMethod(card.id)}
+                    className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border py-3.5 px-2 transition cursor-pointer ${
+                      active
                         ? "border-primary bg-primary text-primary-foreground shadow-md"
                         : "border-border bg-muted/40 text-foreground hover:border-primary/60 hover:bg-muted/70"
-                        }`}
+                    }`}
+                  >
+                    <Icon
+                      className={`h-5 w-5 ${active ? "text-primary-foreground" : "text-muted-foreground"}`}
+                    />
+                    <span className="text-sm font-bold leading-tight">{card.label}</span>
+                    <span
+                      className={`text-[11px] font-mono ${
+                        active ? "text-primary-foreground/80" : "text-muted-foreground"
+                      }`}
                     >
-                      <Icon className={`h-5 w-5 ${active ? "text-primary-foreground" : "text-muted-foreground"}`} />
-                      <span className="text-sm font-bold leading-tight">{card.label}</span>
-                      <span
-                        className={`text-[11px] font-mono ${active ? "text-primary-foreground/80" : "text-muted-foreground"
-                          }`}
-                      >
-                        {card.shortcut}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                      {card.shortcut}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
+          </div>
 
-            {/* Campo de valor + botão Adicionar */}
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Valor desta forma (R$)</Label>
-              <div className="flex gap-2">
-                <Input
-                  inputMode="decimal"
-                  value={amountInput}
-                  onChange={(e) => setAmountInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddPayment();
-                    }
-                  }}
-                  placeholder="0,00"
-                  className="h-11 text-lg font-mono font-bold"
-                />
+          {/* Campo de valor + botão Adicionar */}
+          <div className="space-y-1.5">
+            <Label className="text-xs text-muted-foreground">Valor desta forma (R$)</Label>
+            <div className="flex gap-2">
+              <Input
+                inputMode="decimal"
+                value={amountInput}
+                onChange={(e) => setAmountInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddPayment();
+                  }
+                }}
+                placeholder="0,00"
+                className="h-11 text-lg font-mono font-bold"
+              />
               {hasPlanPro && (
-                <Button type="button" variant="secondary" onClick={handleAddPayment} className="h-11 px-4">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={handleAddPayment}
+                  className="h-11 px-4"
+                >
                   <Plus className="h-4 w-4 mr-1" /> Adicionar
                 </Button>
               )}
-              </div>
             </div>
+          </div>
 
-            {/* Lista de pagamentos já adicionados (pagamento misto) */}
-            {payments.length > 0 && (
-              <div className="space-y-1.5 rounded-xl border bg-muted/20 p-2.5">
-                <div className="text-[11px] font-semibold uppercase text-muted-foreground">
-                  Pagamentos Lançados ({payments.length})
-                </div>
-                {payments.map((p, idx) => {
-                  const meta = METHOD_CARDS.find((c) => c.id === p.method);
-                  const Icon = meta?.icon || Banknote;
-                  return (
-                    <div
-                      key={`${p.method}-${idx}`}
-                      className="flex items-center justify-between rounded-lg bg-background/80 px-3 py-2 text-sm"
-                    >
-                      <div className="flex items-center gap-2 font-medium">
-                        <Icon className="h-4 w-4 text-primary" />
-                        <span>{meta?.label || p.method}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-primary">{brl(p.amount)}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemovePayment(idx)}
-                          className="text-destructive hover:opacity-80"
-                          title="Remover forma de pagamento"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
+          {/* Lista de pagamentos já adicionados (pagamento misto) */}
+          {payments.length > 0 && (
+            <div className="space-y-1.5 rounded-xl border bg-muted/20 p-2.5">
+              <div className="text-[11px] font-semibold uppercase text-muted-foreground">
+                Pagamentos Lançados ({payments.length})
+              </div>
+              {payments.map((p, idx) => {
+                const meta = METHOD_CARDS.find((c) => c.id === p.method);
+                const Icon = meta?.icon || Banknote;
+                return (
+                  <div
+                    key={`${p.method}-${idx}`}
+                    className="flex items-center justify-between rounded-lg bg-background/80 px-3 py-2 text-sm"
+                  >
+                    <div className="flex items-center gap-2 font-medium">
+                      <Icon className="h-4 w-4 text-primary" />
+                      <span>{meta?.label || p.method}</span>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Dados opcionais do cliente / entrega */}
-            <div className="grid gap-2 sm:grid-cols-3">
-              <Input
-                value={customerName}
-                onChange={(e) => onCustomerNameChange(e.target.value)}
-                placeholder="Nome do cliente (opcional)"
-                className="h-9 text-xs"
-              />
-              <Input
-                value={customerPhone}
-                onChange={(e) => onCustomerPhoneChange(e.target.value)}
-                placeholder="Telefone / WhatsApp"
-                className="h-9 text-xs"
-              />
-              <Input
-                value={customerAddress}
-                onChange={(e) => onCustomerAddressChange(e.target.value)}
-                placeholder="Endereço entrega"
-                className="h-9 text-xs"
-              />
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-primary">{brl(p.amount)}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemovePayment(idx)}
+                        className="text-destructive hover:opacity-80"
+                        title="Remover forma de pagamento"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
+          )}
+
+          {/* Dados opcionais do cliente / entrega */}
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Input
+              value={customerName}
+              onChange={(e) => onCustomerNameChange(e.target.value)}
+              placeholder="Nome do cliente (opcional)"
+              className="h-9 text-xs"
+            />
+            <Input
+              value={customerPhone}
+              onChange={(e) => onCustomerPhoneChange(e.target.value)}
+              placeholder="Telefone / WhatsApp"
+              className="h-9 text-xs"
+            />
+            <Input
+              value={customerAddress}
+              onChange={(e) => onCustomerAddressChange(e.target.value)}
+              placeholder="Endereço entrega"
+              className="h-9 text-xs"
+            />
+          </div>
 
           {/* Opção de pagamento parcial (Plano Business+) */}
           {hasPlanBusiness && (
             <label className="flex items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3 cursor-pointer">
               <div>
-                <div className="text-xs font-semibold">Permitir pagamento parcial (saldo pendente)</div>
+                <div className="text-xs font-semibold">
+                  Permitir pagamento parcial (saldo pendente)
+                </div>
                 <div className="text-[11px] text-muted-foreground">
                   Permite concluir a venda registrando o saldo restante em aberto para o cliente.
                 </div>

@@ -21,7 +21,7 @@ export function calculateCartTotals(
   cart: CartItem[],
   rawDiscount: string,
   method: PaymentMethod,
-  rawPaid: string
+  rawPaid: string,
 ) {
   const subtotal = roundMoney(cart.reduce((acc, item) => acc + item.price * item.qty, 0));
   const parsedDiscount = parseCurrencyInput(rawDiscount);
@@ -57,7 +57,11 @@ export function addProductToCart(cart: CartItem[], product: Product): CartItem[]
   ];
 }
 
-export function updateCartItemQty(cart: CartItem[], productId: string, nextQty: number): CartItem[] {
+export function updateCartItemQty(
+  cart: CartItem[],
+  productId: string,
+  nextQty: number,
+): CartItem[] {
   return cart.flatMap((item) => {
     if (item.id !== productId) return [item];
     if (nextQty <= 0) return [];

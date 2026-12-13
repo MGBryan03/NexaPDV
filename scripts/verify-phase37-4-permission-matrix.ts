@@ -8,18 +8,23 @@ function getDbContainer(): string {
 }
 
 function psql(container: string, sql: string): string {
-  return execSync(`docker exec -i ${container} psql -U postgres -d postgres -v ON_ERROR_STOP=1 -t -A -F "|"`, {
-    input: sql,
-    encoding: "utf8",
-    stdio: ["pipe", "pipe", "pipe"],
-  }).trim();
+  return execSync(
+    `docker exec -i ${container} psql -U postgres -d postgres -v ON_ERROR_STOP=1 -t -A -F "|"`,
+    {
+      input: sql,
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  ).trim();
 }
 
 async function main() {
   console.log("🛡️ Validando Etapa 37.4 — Matriz Definitiva de Permissões (5 Cargos Canônicos)...");
   const container = getDbContainer();
 
-  psql(container, `
+  psql(
+    container,
+    `
     DO $$
     DECLARE
       v_comp uuid := 'bbbbbbbb-3740-3740-3740-bbbbbbbbbbbb';
@@ -95,7 +100,8 @@ async function main() {
 
       RAISE NOTICE 'MATRIX_37_4_VERIFIED_OK';
     END $$;
-  `);
+  `,
+  );
 
   execSync("npx supabase db reset", { stdio: "inherit" });
   console.log("✅ Etapa 37.4 comprovada 100% no banco de dados!");

@@ -1,4 +1,6 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import type { Json, Tables } from "@/integrations/supabase/types";
+import type { AdvancedPaymentMethod, PaymentSplitItem } from "@/repositories/payments.repository";
 import { checkoutSaleV2 } from "@/services/payments.service";
 
 const CACHED_COMPANY_KEY = "nexapdv_cached_company_id";
@@ -105,6 +107,51 @@ export type OfflineQueueStatus =
   | "conflict_stock"
   | "error";
 
+export interface OfflineSaleItemPayload {
+  product_id: string;
+  name?: string;
+  quantity?: number;
+  unit_price?: number;
+  subtotal?: number;
+}
+
+export interface OfflineSalePayload {
+  client_operation_id?: string;
+  company_id?: string;
+  terminal_id?: string;
+  operator_id?: string;
+  offline_auth_jti?: string;
+  offline_created_at?: string;
+  total?: number;
+  subtotal?: number;
+  discount?: number;
+  surcharge?: number;
+  delivery_fee?: number;
+  service_fee?: number;
+  payment_method?: string;
+  payments?: PaymentSplitItem[];
+  customer_name?: string | null;
+  customer_address?: string | null;
+  customer_phone?: string | null;
+  notes?: string;
+  auto_confirm_pix?: boolean;
+  emit_fiscal?: boolean;
+  items?: OfflineSaleItemPayload[];
+}
+
+export interface OfflineCachedCatalog {
+  products: Tables<"products">[];
+  customers: Tables<"customers">[];
+  lastSyncAt: string | null;
+}
+
+export interface OfflineEnqueueOperation {
+  client_operation_id: string;
+  company_id: string;
+  operation_type: "sale";
+  payload: OfflineSalePayload;
+}
+
 export interface OfflineQueueItem {
   client_operation_id: string;
   company_id: string;
@@ -112,7 +159,7 @@ export interface OfflineQueueItem {
   operator_id?: string | null;
   offline_auth_jti?: string | null;
   operation_type: "sale";
-  payload: any;
+  payload: OfflineSalePayload;
   status: OfflineQueueStatus;
   attempts: number;
   next_retry_at?: string | null;
@@ -139,10 +186,8 @@ export function assertOperationAllowedOffline(op: OfflineRestrictedOperation): v
       "Emissão de NFC-e/NF-e bloqueada sem internet. Emita comprovante não fiscal e transmita o documento fiscal após reconexão.",
     admin_sensitive_change:
       "Alterações administrativas e fiscais exigem conexão autenticada com o servidor.",
-    license_activation:
-      "Ativação ou renovação de licença exige conexão online.",
-    external_integration:
-      "Integrações externas estão suspensas durante o modo offline.",
+    license_activation: "Ativação ou renovação de licença exige conexão online.",
+    external_integration: "Integrações externas estão suspensas durante o modo offline.",
   };
   throw new Error(messages[op] || "Operação não permitida em modo offline.");
 }
@@ -179,7 +224,7 @@ export async function verifySignedOfflineToken(
 ): Promise<boolean> {
   try {
     if (!token?.payload || !token?.signature || !publicKeyJwk) return false;
-    if (publicKeyJwk.kty !== "EC" || publicKeyJwk.crv !== "P-256" || (publicKeyJwk as any).d) {
+    if (publicKeyJwk.kty !== "EC" || publicKeyJwk.crv !== "P-256" || publicKeyJwk.d) {
       return false;
     }
     const cryptoKey = await crypto.subtle.importKey(
@@ -222,15 +267,17 @@ declare global {
     nexaOffline?: {
       isElectron: boolean;
       getStatus: () => Promise<{ engine: string; terminalId: string; schemaVersion?: number }>;
-      setMeta: (key: string, value: any) => Promise<void>;
-      getMeta: (key: string) => Promise<any>;
-      cacheCatalog: (companyId: string, products: any[], customers: any[]) => Promise<any>;
-      getCachedCatalog: (companyId: string) => Promise<{
-        products: any[];
-        customers: any[];
-        lastSyncAt: string | null;
-      }>;
-      enqueueOperation: (operation: any) => Promise<{ ok: boolean; terminalId: string }>;
+      setMeta: (key: string, value: unknown) => Promise<void>;
+      getMeta: <T = unknown>(key: string) => Promise<T>;
+      cacheCatalog: (
+        companyId: string,
+        products: Tables<"products">[],
+        customers: Tables<"customers">[],
+      ) => Promise<unknown>;
+      getCachedCatalog: (companyId: string) => Promise<OfflineCachedCatalog>;
+      enqueueOperation: (
+        operation: OfflineEnqueueOperation,
+      ) => Promise<{ ok: boolean; terminalId: string }>;
       listQueue: (companyId: string) => Promise<OfflineQueueItem[]>;
       updateQueueStatus: (
         clientOperationId: string,
@@ -267,7 +314,7 @@ async function idbGet<T>(key: string, fallback: T): Promise<T> {
   });
 }
 
-async function idbSet(key: string, val: any): Promise<void> {
+async function idbSet(key: string, val: unknown): Promise<void> {
   const db = await openWebIdb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, "readwrite");
@@ -353,7 +400,11 @@ export async function getCachedOfflineCatalog() {
   if (window.nexaOffline?.isElectron) {
     return window.nexaOffline.getCachedCatalog(companyId);
   }
-  return idbGet(`catalog_${companyId}`, { products: [], customers: [], lastSyncAt: null });
+  return idbGet<OfflineCachedCatalog>(`catalog_${companyId}`, {
+    products: [],
+    customers: [],
+    lastSyncAt: null,
+  });
 }
 
 export async function listOfflineQueue(): Promise<OfflineQueueItem[]> {
@@ -379,24 +430,28 @@ export async function validateOfflineAllowance(operationContext?: {
 
   const activeUserId = await resolveOfflineUserId();
   if (!activeUserId) {
-    return { allowed: false, reason: "Operador não identificado. Autentique-se online antes de operar offline." };
+    return {
+      allowed: false,
+      reason: "Operador não identificado. Autentique-se online antes de operar offline.",
+    };
   }
 
   try {
     assertClockNotRolledBack();
-  } catch (err: any) {
-    return { allowed: false, reason: err.message };
+  } catch (err) {
+    return { allowed: false, reason: (err as { message?: string }).message };
   }
 
   const info = await getOfflineEngineInfo();
   const policy: OfflineLicensePolicy | null = window.nexaOffline?.isElectron
-    ? await window.nexaOffline.getMeta(`license_${companyId}`)
+    ? await window.nexaOffline.getMeta<OfflineLicensePolicy | null>(`license_${companyId}`)
     : await idbGet<OfflineLicensePolicy | null>(`license_${companyId}`, null);
 
   if (!policy?.signed_token || !policy?.public_key?.jwk) {
     return {
       allowed: false,
-      reason: "Autorização offline assinada pelo servidor ausente. Conecte-se à internet para provisionar este terminal.",
+      reason:
+        "Autorização offline assinada pelo servidor ausente. Conecte-se à internet para provisionar este terminal.",
     };
   }
 
@@ -404,7 +459,8 @@ export async function validateOfflineAllowance(operationContext?: {
   if (!validSig) {
     return {
       allowed: false,
-      reason: "Assinatura criptográfica da autorização offline inválida ou adulterada. Revalide online.",
+      reason:
+        "Assinatura criptográfica da autorização offline inválida ou adulterada. Revalide online.",
     };
   }
 
@@ -416,7 +472,8 @@ export async function validateOfflineAllowance(operationContext?: {
   if (payload.user_id !== activeUserId) {
     return {
       allowed: false,
-      reason: "Autorização offline emitida para outro operador. Conecte-se à internet para emitir autorização para seu usuário.",
+      reason:
+        "Autorização offline emitida para outro operador. Conecte-se à internet para emitir autorização para seu usuário.",
     };
   }
   if (payload.terminal_id !== info.terminalId) {
@@ -441,7 +498,11 @@ export async function validateOfflineAllowance(operationContext?: {
   }
   const tokenSpanHours = (expiresMs - issuedMs) / 3600_000;
   const elapsedHours = (nowMs - issuedMs) / 3600_000;
-  if (nowMs > expiresMs || tokenSpanHours > HARD_MAX_OFFLINE_RISK_HOURS + 0.05 || elapsedHours > HARD_MAX_OFFLINE_RISK_HOURS) {
+  if (
+    nowMs > expiresMs ||
+    tokenSpanHours > HARD_MAX_OFFLINE_RISK_HOURS + 0.05 ||
+    elapsedHours > HARD_MAX_OFFLINE_RISK_HOURS
+  ) {
     return {
       allowed: false,
       reason: `Prazo máximo de autorização offline (${HARD_MAX_OFFLINE_RISK_HOURS}h) expirado. Conecte-se à internet para renovar a autorização.`,
@@ -459,7 +520,10 @@ export async function validateOfflineAllowance(operationContext?: {
 
   if (operationContext?.discountPercent !== undefined && operationContext.discountPercent > 0) {
     if (!payload.permissions.can_apply_discount) {
-      return { allowed: false, reason: "Seu perfil não possui permissão offline para aplicar descontos." };
+      return {
+        allowed: false,
+        reason: "Seu perfil não possui permissão offline para aplicar descontos.",
+      };
     }
     if (operationContext.discountPercent > payload.permissions.max_discount_percent) {
       return {
@@ -480,7 +544,10 @@ export async function validateOfflineAllowance(operationContext?: {
       (acc, item) => acc + Number(item.payload?.total || 0),
       0,
     );
-    if (currentCumulative + operationContext.saleAmount > payload.limits.max_cumulative_offline_amount) {
+    if (
+      currentCumulative + operationContext.saleAmount >
+      payload.limits.max_cumulative_offline_amount
+    ) {
       return {
         allowed: false,
         reason: `Volume acumulado offline excede o limite autorizado (R$ ${payload.limits.max_cumulative_offline_amount.toFixed(2)}). Conecte-se para sincronizar.`,
@@ -491,7 +558,7 @@ export async function validateOfflineAllowance(operationContext?: {
   return { allowed: true, policy };
 }
 
-export async function enqueueOfflineSale(salePayload: any): Promise<{
+export async function enqueueOfflineSale(salePayload: OfflineSalePayload): Promise<{
   clientOperationId: string;
   terminalId: string;
 }> {
@@ -500,9 +567,10 @@ export async function enqueueOfflineSale(salePayload: any): Promise<{
 
   const saleTotal = Number(salePayload.total || 0);
   const subtotal = Number(salePayload.subtotal || saleTotal + Number(salePayload.discount || 0));
-  const discountPct = subtotal > 0 && Number(salePayload.discount || 0) > 0
-    ? (Number(salePayload.discount) / subtotal) * 100
-    : 0;
+  const discountPct =
+    subtotal > 0 && Number(salePayload.discount || 0) > 0
+      ? (Number(salePayload.discount) / subtotal) * 100
+      : 0;
 
   const allowance = await validateOfflineAllowance({
     saleAmount: saleTotal,
@@ -647,7 +715,7 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
         }
 
         // 2. Avalia divergência de estoque sem sobrescrever o estoque central com dado antigo
-        const items: any[] = op.payload?.items || [];
+        const items: OfflineSaleItemPayload[] = op.payload?.items || [];
         const conflictItems: Array<{
           product_id: string;
           product_name: string;
@@ -663,7 +731,7 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
             .eq("id", item.product_id)
             .maybeSingle();
 
-          const centralStock = Number((prod as any)?.stock ?? 0);
+          const centralStock = Number(prod?.stock ?? 0);
           const soldQty = Number(item.quantity || 1);
           if (prod && centralStock < soldQty) {
             conflictItems.push({
@@ -681,7 +749,7 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
             ? op.payload.payments
             : [
                 {
-                  method: op.payload.payment_method || "dinheiro",
+                  method: (op.payload.payment_method || "dinheiro") as AdvancedPaymentMethod,
                   amount: Number(op.payload.total || 0),
                 },
               ];
@@ -712,7 +780,7 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
               synced_from_offline: true,
               offline_terminal_id: op.terminal_id,
               offline_created_at: op.payload.offline_created_at || op.created_at,
-            } as any)
+            })
             .eq("id", saleId);
         }
 
@@ -735,7 +803,9 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
         const finalStatus: OfflineQueueStatus = hasConflict ? "conflict" : "synced";
         const conflictSummary = hasConflict
           ? conflictItems
-              .map((c) => `${c.product_name}: central (${c.central_stock}) < vendido (${c.sold_qty})`)
+              .map(
+                (c) => `${c.product_name}: central (${c.central_stock}) < vendido (${c.sold_qty})`,
+              )
               .join(" | ")
           : null;
 
@@ -745,7 +815,7 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
           client_operation_id: op.client_operation_id,
           operation_type: "sale",
           status: hasConflict ? "conflict_stock" : "synced",
-          payload: op.payload,
+          payload: op.payload as unknown as NonNullable<Json>,
           conflict_details: conflictSummary,
           resolution_status: hasConflict ? "pending_review" : "resolved",
         });
@@ -754,14 +824,14 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
         await markQueueItem(companyId, op.client_operation_id, finalStatus, conflictSummary);
         if (hasConflict) conflicts++;
         else synced++;
-      } catch (err: any) {
+      } catch (err) {
         const nextAttempts = op.attempts + 1;
         const status: OfflineQueueStatus = nextAttempts >= 8 ? "manual_review" : "temp_failure";
         await markQueueItem(
           companyId,
           op.client_operation_id,
           status,
-          err?.message || "Falha temporária de rede",
+          (err as { message?: string } | null)?.message || "Falha temporária de rede",
         );
         failed++;
       }

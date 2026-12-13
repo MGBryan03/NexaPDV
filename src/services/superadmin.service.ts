@@ -1,10 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 
-export type SubscriptionStatus =
-  | "pending_activation"
-  | "active"
-  | "past_due"
-  | "suspended";
+export type SubscriptionStatus = "pending_activation" | "active" | "past_due" | "suspended";
 
 export interface SaasCompanyRow {
   id: string;
@@ -165,10 +161,7 @@ export async function createSaasAnnouncement(params: {
 }
 
 export async function toggleAnnouncementActive(id: string, active: boolean): Promise<void> {
-  const { error } = await supabase
-    .from("saas_announcements")
-    .update({ active })
-    .eq("id", id);
+  const { error } = await supabase.from("saas_announcements").update({ active }).eq("id", id);
   if (error) throw new Error(error.message);
 }
 
@@ -187,9 +180,7 @@ export async function saveSaasPlan(plan: {
   fiscal_included: boolean;
   active: boolean;
 }): Promise<void> {
-  const { error } = await supabase
-    .from("saas_plans")
-    .upsert(plan, { onConflict: "code" });
+  const { error } = await supabase.from("saas_plans").upsert(plan, { onConflict: "code" });
   if (error) throw new Error(error.message);
 }
 
@@ -202,9 +193,9 @@ export async function fetchActiveSaasPlans(): Promise<SaasPlanRow[]> {
     .order("monthly_price", { ascending: true });
 
   if (error) throw new Error(error.message);
-  return (data || []).map((row: any) => ({
+  return (data || []).map((row) => ({
     ...row,
-    features: Array.isArray(row.features) ? row.features : [],
+    features: Array.isArray(row.features) ? (row.features as string[]) : [],
   }));
 }
 
@@ -216,16 +207,29 @@ export async function resolveSystemLog(logId: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+export interface InspectedCompanyData {
+  company: { id?: string; created_at?: string; [key: string]: unknown };
+  members: Array<{ user_id?: string; role?: string; [key: string]: unknown }>;
+}
+
+export interface SuperAdminAccessContext {
+  platform_role: PlatformRole;
+  aal: string;
+  mfa_verified: boolean;
+  mfa_enforced: boolean;
+  has_tenant_binding: boolean;
+}
+
 export async function inspectCompanyWithAudit(params: {
   companyId: string;
   justification: string;
-}): Promise<{ company: Record<string, any>; members: Array<Record<string, any>> }> {
+}): Promise<InspectedCompanyData> {
   const { data, error } = await supabase.rpc("superadmin_inspect_company", {
     _company_id: params.companyId,
     _justification: params.justification,
   });
   if (error) throw new Error(error.message);
-  return (data || { company: {}, members: [] }) as any;
+  return (data || { company: {}, members: [] }) as unknown as InspectedCompanyData;
 }
 
 export interface PendingSaasInvoice {
@@ -248,7 +252,8 @@ export interface PendingSaasInvoice {
 export async function listPendingSaasInvoices(): Promise<PendingSaasInvoice[]> {
   const { data, error } = await supabase
     .from("saas_invoices")
-    .select(`
+    .select(
+      `
       id,
       company_id,
       plan_code,
@@ -259,7 +264,8 @@ export async function listPendingSaasInvoices(): Promise<PendingSaasInvoice[]> {
       due_date,
       created_at,
       companies ( name, document, email )
-    `)
+    `,
+    )
     .in("status", ["pending", "overdue", "awaiting_approval"])
     .order("created_at", { ascending: false });
 
@@ -277,7 +283,7 @@ export async function approveSaasInvoicePayment(invoiceId: string): Promise<void
   if (invErr || !inv) throw new Error(invErr?.message || "Fatura não encontrada.");
 
   const now = new Date();
-const daysToAdd = (inv as { billing_cycle?: string }).billing_cycle === "yearly" ? 365 : 30;
+  const daysToAdd = (inv as { billing_cycle?: string }).billing_cycle === "yearly" ? 365 : 30;
   const newExpiresAt = new Date(now.getTime() + daysToAdd * 24 * 60 * 60 * 1000).toISOString();
 
   // 1. Marca a fatura como paga
@@ -305,19 +311,12 @@ const daysToAdd = (inv as { billing_cycle?: string }).billing_cycle === "yearly"
   if (updateSubErr) throw new Error(updateSubErr.message);
 }
 
-
-export async function verifySuperAdminAccess(recordAudit = true): Promise<{
-  platform_role: PlatformRole;
-  aal: string;
-  mfa_verified: boolean;
-  mfa_enforced: boolean;
-  has_tenant_binding: boolean;
-}> {
+export async function verifySuperAdminAccess(recordAudit = true): Promise<SuperAdminAccessContext> {
   const { data, error } = await supabase.rpc("superadmin_verify_access", {
     _record_audit: recordAudit,
   });
   if (error) throw new Error(error.message);
-  return data as any;
+  return data as unknown as SuperAdminAccessContext;
 }
 
 export async function requestSupportAccessSession(params: {

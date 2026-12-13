@@ -63,7 +63,7 @@ function MinhaAssinaturaPage() {
     refetchOnWindowFocus: false,
   });
 
-    const { data: dbPlans } = useQuery({
+  const { data: dbPlans } = useQuery({
     queryKey: ["public-saas-plans"],
     queryFn: fetchActiveSaasPlans,
     staleTime: 30_000,
@@ -142,7 +142,8 @@ function MinhaAssinaturaPage() {
         monthlyPrice: 349.9,
         priceSuffix: "/mês, a partir de",
         setupFeeLabel: "Implantação: a partir de R$ 1.800,00",
-        idealFor: "Ideal para empresas maiores com múltiplas filiais, API e operação fiscal avançada.",
+        idealFor:
+          "Ideal para empresas maiores com múltiplas filiais, API e operação fiscal avançada.",
         highlights: [
           "Tudo do plano Business",
           "Múltiplas filiais",
@@ -169,7 +170,9 @@ function MinhaAssinaturaPage() {
       priceSuffix: p.price_suffix || "/mês",
       setupFeeLabel:
         p.setup_fee_label ||
-        `Implantação: R$ ${Number(p.setup_fee || 0).toFixed(2).replace(".", ",")}`,
+        `Implantação: R$ ${Number(p.setup_fee || 0)
+          .toFixed(2)
+          .replace(".", ",")}`,
       badge: p.badge_label || undefined,
       idealFor: p.ideal_for || "",
       highlights: p.features && p.features.length > 0 ? p.features : [],
@@ -177,11 +180,15 @@ function MinhaAssinaturaPage() {
   }, [dbPlans]);
 
   const pendingInvoice = useMemo(
-    () => invoices.find((inv) => inv.status === "pending" || inv.status === ("awaiting_approval" as string)) || null,
-    [invoices]
+    () =>
+      invoices.find(
+        (inv) => inv.status === "pending" || inv.status === ("awaiting_approval" as string),
+      ) || null,
+    [invoices],
   );
 
-  const hasPendingPayment = sub?.status === ("pending_payment" as string) || Boolean(pendingInvoice);
+  const hasPendingPayment =
+    sub?.status === ("pending_payment" as string) || Boolean(pendingInvoice);
 
   const daysRemaining = useMemo(() => {
     if (!sub?.expires_at) return null;
@@ -279,8 +286,8 @@ function MinhaAssinaturaPage() {
         <div className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-3.5 flex items-center gap-2.5 text-xs text-sky-300">
           <Sparkles className="h-4 w-4 shrink-0" />
           <span>
-            <strong>Período de Avaliação Ativo:</strong> você está testando o NexaPDV gratuitamente até{" "}
-            <strong>{new Date(sub.trial_ends_at!).toLocaleDateString("pt-BR")}</strong>.
+            <strong>Período de Avaliação Ativo:</strong> você está testando o NexaPDV gratuitamente
+            até <strong>{new Date(sub.trial_ends_at!).toLocaleDateString("pt-BR")}</strong>.
           </span>
         </div>
       )}
@@ -289,7 +296,8 @@ function MinhaAssinaturaPage() {
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 flex items-center gap-2.5 text-xs text-amber-300">
           <Clock className="h-4 w-4 shrink-0" />
           <span>
-            <strong>Aviso de Vencimento:</strong> sua licença vence em <strong>{daysRemaining} dia(s)</strong> (
+            <strong>Aviso de Vencimento:</strong> sua licença vence em{" "}
+            <strong>{daysRemaining} dia(s)</strong> (
             {new Date(sub.expires_at!).toLocaleDateString("pt-BR")}).
           </span>
         </div>
@@ -300,7 +308,10 @@ function MinhaAssinaturaPage() {
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>
             <strong>Período de Tolerância Ativo:</strong> regularize sua fatura pendente até{" "}
-            <strong>{sub.grace_until ? new Date(sub.grace_until).toLocaleDateString("pt-BR") : "breve"}</strong> para evitar suspensão automática.
+            <strong>
+              {sub.grace_until ? new Date(sub.grace_until).toLocaleDateString("pt-BR") : "breve"}
+            </strong>{" "}
+            para evitar suspensão automática.
           </span>
         </div>
       )}
@@ -324,7 +335,9 @@ function MinhaAssinaturaPage() {
           <p className="text-xs text-muted-foreground mt-1">
             Plano atual: <strong className="uppercase">{sub.plan_code}</strong> • Ciclo:{" "}
             <strong>{sub.billing_cycle === "yearly" ? "Anual" : "Mensal"}</strong>
-            {sub.expires_at ? ` • Próximo vencimento: ${new Date(sub.expires_at).toLocaleDateString("pt-BR")}` : ""}
+            {sub.expires_at
+              ? ` • Próximo vencimento: ${new Date(sub.expires_at).toLocaleDateString("pt-BR")}`
+              : ""}
           </p>
         </div>
 
@@ -335,7 +348,9 @@ function MinhaAssinaturaPage() {
             onChange={async (e) => {
               await toggleAutoRenew(data.companyId, e.target.checked);
               toast.success(
-                e.target.checked ? "Renovação automática ativada." : "Renovação automática desativada."
+                e.target.checked
+                  ? "Renovação automática ativada."
+                  : "Renovação automática desativada.",
               );
               qc.invalidateQueries({ queryKey: ["my-subscription-dashboard"] });
             }}
@@ -366,7 +381,7 @@ function MinhaAssinaturaPage() {
             <select
               className="rounded-md border bg-background px-2.5 py-1.5 text-xs"
               value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as any)}
+              onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)}
             >
               <option value="pix">PIX (Liberação imediata)</option>
               <option value="credit_card">Cartão de Crédito</option>
@@ -503,7 +518,11 @@ function MinhaAssinaturaPage() {
                     receiverName: saasBilling.receiver_name || "NEXAPDV",
                     receiverCity: saasBilling.receiver_city || "SAO PAULO",
                     amount: Number(inv.final_amount || 0),
-                    txId: `NEXA${String(inv.id || "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 16) || "PLAN"}`,
+                    txId: `NEXA${
+                      String(inv.id || "")
+                        .replace(/[^a-zA-Z0-9]/g, "")
+                        .slice(0, 16) || "PLAN"
+                    }`,
                   })
                 : "";
 

@@ -54,7 +54,8 @@ export const Route = createFileRoute("/_authenticated/superadmin")({
   component: SuperAdminPage,
 });
 
-type AdminTab = "companies" | "plans" | "billing" | "tickets" | "announcements" | "monitoring" | "audit";
+type AdminTab =
+  "companies" | "plans" | "billing" | "tickets" | "announcements" | "monitoring" | "audit";
 
 const STATUS_BADGE: Record<
   SubscriptionStatus,
@@ -72,7 +73,11 @@ function SuperAdminPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
-  const { data: overview, isLoading, error } = useQuery({
+  const {
+    data: overview,
+    isLoading,
+    error,
+  } = useQuery({
     queryKey: ["superadmin-overview"],
     queryFn: fetchSuperAdminOverview,
     staleTime: 60_000,
@@ -114,7 +119,7 @@ function SuperAdminPage() {
     staleTime: 30_000,
   });
 
-    const { data: allTickets = [], refetch: refetchAllTickets } = useQuery({
+  const { data: allTickets = [], refetch: refetchAllTickets } = useQuery({
     queryKey: ["superadmin-all-tickets"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -174,7 +179,7 @@ function SuperAdminPage() {
   }
 
   const companies = overview?.companies || [];
-  const plans = livePlans && livePlans.length > 0 ? livePlans : (overview?.plans || []);
+  const plans = livePlans && livePlans.length > 0 ? livePlans : overview?.plans || [];
   const announcements = overview?.announcements || [];
   const logs = overview?.logs || [];
   const audits = overview?.audits || [];
@@ -185,7 +190,7 @@ function SuperAdminPage() {
       active: companies.filter((c) => c.status === "active").length,
       pending: companies.filter((c) => c.status === "pending_activation").length,
       suspendedOrPastDue: companies.filter(
-        (c) => c.status === "suspended" || c.status === "past_due"
+        (c) => c.status === "suspended" || c.status === "past_due",
       ).length,
     };
   }, [companies]);
@@ -224,13 +229,21 @@ function SuperAdminPage() {
     has_tenant_binding: boolean;
   } | null>(null);
   const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
-  const [mfaEnrollData, setMfaEnrollData] = useState<{ factorId: string; qrCode: string; secret: string } | null>(null);
+  const [mfaEnrollData, setMfaEnrollData] = useState<{
+    factorId: string;
+    qrCode: string;
+    secret: string;
+  } | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const [showMfaBox, setShowMfaBox] = useState(false);
 
   const [supportReason, setSupportReason] = useState("");
   const [supportDuration, setSupportDuration] = useState(30);
-  const [supportPerms, setSupportPerms] = useState<string[]>(["diagnostics", "view_pii", "view_members"]);
+  const [supportPerms, setSupportPerms] = useState<string[]>([
+    "diagnostics",
+    "view_pii",
+    "view_members",
+  ]);
 
   useEffect(() => {
     let mounted = true;
@@ -245,17 +258,21 @@ function SuperAdminPage() {
         if (mounted) toast.error((err as Error).message);
       }
     })();
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   async function handleEnableOrVerifyMfa() {
     setActionBusy(true);
     try {
       if (mfaFactorId && !mfaEnrollData) {
-        if (!mfaCode.trim()) return toast.error("Digite o código de 6 dígitos do seu autenticador.");
+        if (!mfaCode.trim())
+          return toast.error("Digite o código de 6 dígitos do seu autenticador.");
         await verifyAdminTotpCode(mfaFactorId, mfaCode);
       } else if (mfaEnrollData) {
-        if (!mfaCode.trim()) return toast.error("Digite o código de 6 dígitos gerado pelo aplicativo autenticador.");
+        if (!mfaCode.trim())
+          return toast.error("Digite o código de 6 dígitos gerado pelo aplicativo autenticador.");
         await verifyAdminTotpCode(mfaEnrollData.factorId, mfaCode);
       } else {
         const enrolled = await startAdminTotpEnrollment();
@@ -313,21 +330,27 @@ function SuperAdminPage() {
   }
 
   function toggleSupportPerm(perm: string) {
-    setSupportPerms((prev) => prev.includes(perm) ? prev.filter((p) => p !== perm) : [...prev, perm]);
+    setSupportPerms((prev) =>
+      prev.includes(perm) ? prev.filter((p) => p !== perm) : [...prev, perm],
+    );
   }
 
-  const isPlatformAdmin = (securityCtx?.platform_role || overview?.platform_role || "nexa_admin") === "nexa_admin";
+  const isPlatformAdmin =
+    (securityCtx?.platform_role || overview?.platform_role || "nexa_admin") === "nexa_admin";
 
   const [inspectedData, setInspectedData] = useState<{
-    company: Record<string, any>;
-    members: Array<Record<string, any>>;
+    company: { id?: string; created_at?: string };
+    members: Array<{ user_id?: string; role?: string }>;
   } | null>(null);
 
   function openManageCompany(c: SaasCompanyRow) {
     setSelectedCompany(c);
     setEditStatus(c.status);
     setEditPlan(c.plan_code || "essencial");
-    setEditSegment(((c as any).business_segment as BusinessSegmentId) || "general_retail");
+    setEditSegment(
+      (c as SaasCompanyRow & { business_segment?: BusinessSegmentId }).business_segment ||
+        "general_retail",
+    );
     setEditExpiresAt(c.expires_at ? c.expires_at.slice(0, 10) : "");
     setEditNotes(c.notes || "");
     setEditOwnerName(c.owner_name || "");
@@ -438,7 +461,11 @@ function SuperAdminPage() {
         name: planName.trim(),
         monthly_price: Number(planPrice) || 0,
         setup_fee: Number(planSetupFee) || 0,
-        setup_fee_label: planSetupLabel.trim() || `Implantação: R$ ${Number(planSetupFee || 0).toFixed(2).replace(".", ",")}`,
+        setup_fee_label:
+          planSetupLabel.trim() ||
+          `Implantação: R$ ${Number(planSetupFee || 0)
+            .toFixed(2)
+            .replace(".", ",")}`,
         price_suffix: planPriceSuffix.trim() || "/mês",
         badge_label: planBadge.trim() || null,
         ideal_for: planIdealFor.trim() || null,
@@ -447,7 +474,7 @@ function SuperAdminPage() {
         max_users: Number(planUsers) || 3,
         fiscal_included: planFiscal,
         active: true,
-      } as any);
+      });
 
       toast.success("Plano comercial atualizado em todo o sistema!");
       qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
@@ -484,13 +511,20 @@ function SuperAdminPage() {
 
   const activeSupportSessionForSelected = useMemo(() => {
     if (!selectedCompany) return null;
-    return (overview?.support_sessions || []).find(
-      (s) => s.company_id === selectedCompany.id && !s.revoked_at && new Date(s.expires_at).getTime() > Date.now()
-    ) || null;
+    return (
+      (overview?.support_sessions || []).find(
+        (s) =>
+          s.company_id === selectedCompany.id &&
+          !s.revoked_at &&
+          new Date(s.expires_at).getTime() > Date.now(),
+      ) || null
+    );
   }, [overview?.support_sessions, selectedCompany]);
 
   if (isLoading) {
-    return <div className="p-6 text-sm text-muted-foreground">Carregando Painel Super Admin...</div>;
+    return (
+      <div className="p-6 text-sm text-muted-foreground">Carregando Painel Super Admin...</div>
+    );
   }
 
   if (error) {
@@ -538,10 +572,18 @@ function SuperAdminPage() {
           </div>
           {mfaEnrollData && (
             <div className="flex flex-wrap items-center gap-4">
-              <img src={mfaEnrollData.qrCode} alt="QR Code 2FA" className="h-32 w-32 rounded bg-white p-1" />
+              <img
+                src={mfaEnrollData.qrCode}
+                alt="QR Code 2FA"
+                className="h-32 w-32 rounded bg-white p-1"
+              />
               <div className="space-y-1">
-                <div>Escaneie o QR Code no Google Authenticator / Authy ou use a chave secreta:</div>
-                <code className="block rounded bg-background px-2 py-1 font-mono text-[11px]">{mfaEnrollData.secret}</code>
+                <div>
+                  Escaneie o QR Code no Google Authenticator / Authy ou use a chave secreta:
+                </div>
+                <code className="block rounded bg-background px-2 py-1 font-mono text-[11px]">
+                  {mfaEnrollData.secret}
+                </code>
               </div>
             </div>
           )}
@@ -583,30 +625,58 @@ function SuperAdminPage() {
 
       {/* Navegação por Abas */}
       <div className="flex flex-wrap gap-2 border-b pb-3">
-        <Button size="sm" variant={tab === "companies" ? "default" : "outline"} onClick={() => setTab("companies")}>
+        <Button
+          size="sm"
+          variant={tab === "companies" ? "default" : "outline"}
+          onClick={() => setTab("companies")}
+        >
           <Building2 className="h-4 w-4 mr-1.5" />
           Empresas & Licenças
         </Button>
-        <Button size="sm" variant={tab === "plans" ? "default" : "outline"} onClick={() => setTab("plans")}>
+        <Button
+          size="sm"
+          variant={tab === "plans" ? "default" : "outline"}
+          onClick={() => setTab("plans")}
+        >
           <Layers className="h-4 w-4 mr-1.5" />
           Planos ({plans.length})
         </Button>
-        <Button size="sm" variant={tab === "billing" ? "default" : "outline"} onClick={() => setTab("billing")}>
+        <Button
+          size="sm"
+          variant={tab === "billing" ? "default" : "outline"}
+          onClick={() => setTab("billing")}
+        >
           Dados Bancários & PIX ({pendingInvoices.length})
         </Button>
-        <Button size="sm" variant={tab === "tickets" ? "default" : "outline"} onClick={() => setTab("tickets")}>
+        <Button
+          size="sm"
+          variant={tab === "tickets" ? "default" : "outline"}
+          onClick={() => setTab("tickets")}
+        >
           <MessageSquare className="h-4 w-4 mr-1.5" />
-          Chamados ({allTickets.filter((t: any) => t.status !== "resolvido").length})
+          Chamados ({allTickets.filter((t) => t.status !== "resolvido").length})
         </Button>
-        <Button size="sm" variant={tab === "announcements" ? "default" : "outline"} onClick={() => setTab("announcements")}>
+        <Button
+          size="sm"
+          variant={tab === "announcements" ? "default" : "outline"}
+          onClick={() => setTab("announcements")}
+        >
           <Megaphone className="h-4 w-4 mr-1.5" />
           Comunicados ({announcements.length})
         </Button>
-        <Button size="sm" variant={tab === "monitoring" ? "default" : "outline"} onClick={() => setTab("monitoring")}>
+        <Button
+          size="sm"
+          variant={tab === "monitoring" ? "default" : "outline"}
+          onClick={() => setTab("monitoring")}
+        >
           <Activity className="h-4 w-4 mr-1.5" />
           Versões & Erros ({logs.filter((l) => !l.resolved).length})
         </Button>
-        <Button size="sm" variant={tab === "audit" ? "default" : "outline"} onClick={() => setTab("audit")}>
+        <Button
+          size="sm"
+          variant={tab === "audit" ? "default" : "outline"}
+          onClick={() => setTab("audit")}
+        >
           <History className="h-4 w-4 mr-1.5" />
           Auditoria ({audits.length})
         </Button>
@@ -691,20 +761,20 @@ function SuperAdminPage() {
 
                 <div>
                   <label className="block mb-1 font-medium">Segmento / Ramo</label>
-                <div>
-                  <label className="block mb-1 font-medium">Segmento / Ramo</label>
-                  <select
-                    className="w-full rounded-md border bg-background px-2.5 py-2 text-xs"
-                    value={editSegment}
-                    onChange={(e) => setEditSegment(e.target.value as BusinessSegmentId)}
-                  >
-                    {BUSINESS_SEGMENT_LIST.map((seg) => (
-                      <option key={seg.id} value={seg.id}>
-                        {seg.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                  <div>
+                    <label className="block mb-1 font-medium">Segmento / Ramo</label>
+                    <select
+                      className="w-full rounded-md border bg-background px-2.5 py-2 text-xs"
+                      value={editSegment}
+                      onChange={(e) => setEditSegment(e.target.value as BusinessSegmentId)}
+                    >
+                      {BUSINESS_SEGMENT_LIST.map((seg) => (
+                        <option key={seg.id} value={seg.id}>
+                          {seg.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               </div>
 
@@ -714,27 +784,56 @@ function SuperAdminPage() {
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     <div>
                       <label className="block mb-1 font-medium">Nome Completo do Responsável</label>
-                      <Input value={editOwnerName} onChange={(e) => setEditOwnerName(e.target.value)} placeholder="Ex: João da Silva" className="h-8 text-xs" />
+                      <Input
+                        value={editOwnerName}
+                        onChange={(e) => setEditOwnerName(e.target.value)}
+                        placeholder="Ex: João da Silva"
+                        className="h-8 text-xs"
+                      />
                     </div>
                     <div>
                       <label className="block mb-1 font-medium">CPF ou CNPJ</label>
-                      <Input value={editOwnerDocument} onChange={(e) => setEditOwnerDocument(e.target.value)} placeholder="000.000.000-00 ou 00.000.000/0001-00" className="h-8 text-xs" />
+                      <Input
+                        value={editOwnerDocument}
+                        onChange={(e) => setEditOwnerDocument(e.target.value)}
+                        placeholder="000.000.000-00 ou 00.000.000/0001-00"
+                        className="h-8 text-xs"
+                      />
                     </div>
                     <div>
                       <label className="block mb-1 font-medium">WhatsApp / Telefone</label>
-                      <Input value={editOwnerPhone} onChange={(e) => setEditOwnerPhone(e.target.value)} placeholder="(11) 99999-9999" className="h-8 text-xs" />
+                      <Input
+                        value={editOwnerPhone}
+                        onChange={(e) => setEditOwnerPhone(e.target.value)}
+                        placeholder="(11) 99999-9999"
+                        className="h-8 text-xs"
+                      />
                     </div>
                     <div>
-                      <label className="block mb-1 font-medium">E-mail de Contrato / Cobrança</label>
-                      <Input value={editOwnerEmail} onChange={(e) => setEditOwnerEmail(e.target.value)} placeholder="cliente@empresa.com.br" className="h-8 text-xs" />
+                      <label className="block mb-1 font-medium">
+                        E-mail de Contrato / Cobrança
+                      </label>
+                      <Input
+                        value={editOwnerEmail}
+                        onChange={(e) => setEditOwnerEmail(e.target.value)}
+                        placeholder="cliente@empresa.com.br"
+                        className="h-8 text-xs"
+                      />
                     </div>
                   </div>
                   <div>
                     <label className="block mb-1 font-medium">Endereço Comercial Completo</label>
-                    <Input value={editContractAddress} onChange={(e) => setEditContractAddress(e.target.value)} placeholder="Rua, Número, Bairro, Cidade - UF, CEP" className="h-8 text-xs" />
+                    <Input
+                      value={editContractAddress}
+                      onChange={(e) => setEditContractAddress(e.target.value)}
+                      placeholder="Rua, Número, Bairro, Cidade - UF, CEP"
+                      className="h-8 text-xs"
+                    />
                   </div>
                 </div>
-                <label className="block mb-1 font-medium">Observações Internas (Suporte / Cobrança)</label>
+                <label className="block mb-1 font-medium">
+                  Observações Internas (Suporte / Cobrança)
+                </label>
                 <Input
                   value={editNotes}
                   onChange={(e) => setEditNotes(e.target.value)}
@@ -763,13 +862,18 @@ function SuperAdminPage() {
                   {activeSupportSessionForSelected ? (
                     <div className="flex items-center gap-2">
                       <Badge variant="default">
-                        Ativa até {new Date(activeSupportSessionForSelected.expires_at).toLocaleTimeString("pt-BR")}
+                        Ativa até{" "}
+                        {new Date(activeSupportSessionForSelected.expires_at).toLocaleTimeString(
+                          "pt-BR",
+                        )}
                       </Badge>
                       <Button
                         size="sm"
                         variant="destructive"
                         disabled={actionBusy}
-                        onClick={() => handleRevokeSupportSession(activeSupportSessionForSelected.id)}
+                        onClick={() =>
+                          handleRevokeSupportSession(activeSupportSessionForSelected.id)
+                        }
                       >
                         Encerrar Sessão
                       </Button>
@@ -818,7 +922,12 @@ function SuperAdminPage() {
                       ))}
                     </div>
 
-                    <Button size="sm" variant="outline" disabled={actionBusy} onClick={handleStartSupportSession}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={actionBusy}
+                      onClick={handleStartSupportSession}
+                    >
                       Iniciar Acesso Temporário Auditado
                     </Button>
                   </div>
@@ -833,7 +942,8 @@ function SuperAdminPage() {
                   </Button>
                 ) : (
                   <span className="text-[11px] text-amber-400">
-                    Perfil Suporte Nexa: alterações de plano/suspensão restritas ao Administrador Nexa
+                    Perfil Suporte Nexa: alterações de plano/suspensão restritas ao Administrador
+                    Nexa
                   </span>
                 )}
                 <Button
@@ -849,9 +959,11 @@ function SuperAdminPage() {
 
               {inspectedData && (
                 <div className="rounded-lg border bg-background p-3 space-y-1 font-mono text-[11px]">
-                  <div>ID: {inspectedData.company?.id} • Criada em: {inspectedData.company?.created_at}</div>
+                  <div>
+                    ID: {inspectedData.company?.id} • Criada em: {inspectedData.company?.created_at}
+                  </div>
                   <div>Membros vinculados: {inspectedData.members?.length || 0}</div>
-                  {inspectedData.members?.map((m: any, i: number) => (
+                  {inspectedData.members?.map((m, i) => (
                     <div key={i} className="text-muted-foreground">
                       • Usuário {m.user_id} — Cargo: {m.role}
                     </div>
@@ -874,7 +986,8 @@ function SuperAdminPage() {
                       <Badge variant={badge.variant}>{badge.label}</Badge>
                     </div>
                     <div className="text-muted-foreground mt-0.5">
-                      Plano: <strong>{c.plan_name}</strong> • Usuários: {c.members_count} • Vendas: {c.sales_count} • Versão: {c.app_version}
+                      Plano: <strong>{c.plan_name}</strong> • Usuários: {c.members_count} • Vendas:{" "}
+                      {c.sales_count} • Versão: {c.app_version}
                       {(c.owner_name || c.owner_phone || c.owner_document) && (
                         <div className="text-muted-foreground mt-0.5">
                           Responsável: <strong>{c.owner_name || "Não informado"}</strong>
@@ -901,68 +1014,134 @@ function SuperAdminPage() {
       {tab === "plans" && (
         <div className="space-y-4 text-xs">
           <div className="rounded-xl border bg-card p-4 space-y-3">
-            <div className="font-bold text-sm">Criar / Editar Plano Comercial (Sincronizado com Site e Assinaturas)</div>
+            <div className="font-bold text-sm">
+              Criar / Editar Plano Comercial (Sincronizado com Site e Assinaturas)
+            </div>
             <div className="grid gap-3 sm:grid-cols-5">
               <div>
                 <label className="block mb-1 text-muted-foreground">Código</label>
-                <Input value={planCode} onChange={(e) => setPlanCode(e.target.value)} placeholder="ex: pro" className="h-9 text-xs" />
+                <Input
+                  value={planCode}
+                  onChange={(e) => setPlanCode(e.target.value)}
+                  placeholder="ex: pro"
+                  className="h-9 text-xs"
+                />
               </div>
               <div>
                 <label className="block mb-1 text-muted-foreground">Nome do Plano</label>
-                <Input value={planName} onChange={(e) => setPlanName(e.target.value)} placeholder="ex: NexaPDV Pro" className="h-9 text-xs" />
+                <Input
+                  value={planName}
+                  onChange={(e) => setPlanName(e.target.value)}
+                  placeholder="ex: NexaPDV Pro"
+                  className="h-9 text-xs"
+                />
               </div>
               <div>
                 <label className="block mb-1 text-muted-foreground">Mensalidade (R$)</label>
-                <Input type="number" step="0.01" value={planPrice} onChange={(e) => setPlanPrice(e.target.value)} className="h-9 text-xs" />
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={planPrice}
+                  onChange={(e) => setPlanPrice(e.target.value)}
+                  className="h-9 text-xs"
+                />
               </div>
               <div>
                 <label className="block mb-1 text-muted-foreground">Implantação (R$)</label>
-                <Input type="number" step="0.01" value={planSetupFee} onChange={(e) => setPlanSetupFee(e.target.value)} className="h-9 text-xs" />
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={planSetupFee}
+                  onChange={(e) => setPlanSetupFee(e.target.value)}
+                  className="h-9 text-xs"
+                />
               </div>
               <div>
-                <label className="block mb-1 text-muted-foreground">Selo (ex: Principal oferta)</label>
-                <Input value={planBadge} onChange={(e) => setPlanBadge(e.target.value)} placeholder="Opcional" className="h-9 text-xs" />
+                <label className="block mb-1 text-muted-foreground">
+                  Selo (ex: Principal oferta)
+                </label>
+                <Input
+                  value={planBadge}
+                  onChange={(e) => setPlanBadge(e.target.value)}
+                  placeholder="Opcional"
+                  className="h-9 text-xs"
+                />
               </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-4">
               <div>
                 <label className="block mb-1 text-muted-foreground">Texto Implantação</label>
-                <Input value={planSetupLabel} onChange={(e) => setPlanSetupLabel(e.target.value)} placeholder="Implantação: R$ 700,00" className="h-9 text-xs" />
+                <Input
+                  value={planSetupLabel}
+                  onChange={(e) => setPlanSetupLabel(e.target.value)}
+                  placeholder="Implantação: R$ 700,00"
+                  className="h-9 text-xs"
+                />
               </div>
               <div>
                 <label className="block mb-1 text-muted-foreground">Sufixo Preço</label>
-                <Input value={planPriceSuffix} onChange={(e) => setPlanPriceSuffix(e.target.value)} placeholder="/mês" className="h-9 text-xs" />
+                <Input
+                  value={planPriceSuffix}
+                  onChange={(e) => setPlanPriceSuffix(e.target.value)}
+                  placeholder="/mês"
+                  className="h-9 text-xs"
+                />
               </div>
               <div>
                 <label className="block mb-1 text-muted-foreground">Máx. Caixas</label>
-                <Input type="number" value={planRegisters} onChange={(e) => setPlanRegisters(e.target.value)} className="h-9 text-xs" />
+                <Input
+                  type="number"
+                  value={planRegisters}
+                  onChange={(e) => setPlanRegisters(e.target.value)}
+                  className="h-9 text-xs"
+                />
               </div>
               <div>
                 <label className="block mb-1 text-muted-foreground">Máx. Usuários</label>
-                <Input type="number" value={planUsers} onChange={(e) => setPlanUsers(e.target.value)} className="h-9 text-xs" />
+                <Input
+                  type="number"
+                  value={planUsers}
+                  onChange={(e) => setPlanUsers(e.target.value)}
+                  className="h-9 text-xs"
+                />
               </div>
             </div>
 
             <div>
-              <label className="block mb-1 text-muted-foreground">Frase Ideal Para (rodapé do card)</label>
-              <Input value={planIdealFor} onChange={(e) => setPlanIdealFor(e.target.value)} placeholder="Ideal para estabelecimentos..." className="h-9 text-xs" />
+              <label className="block mb-1 text-muted-foreground">
+                Frase Ideal Para (rodapé do card)
+              </label>
+              <Input
+                value={planIdealFor}
+                onChange={(e) => setPlanIdealFor(e.target.value)}
+                placeholder="Ideal para estabelecimentos..."
+                className="h-9 text-xs"
+              />
             </div>
 
             <div>
-              <label className="block mb-1 text-muted-foreground">Funcionalidades do Plano (1 item por linha)</label>
+              <label className="block mb-1 text-muted-foreground">
+                Funcionalidades do Plano (1 item por linha)
+              </label>
               <textarea
                 rows={6}
                 value={planFeaturesText}
                 onChange={(e) => setPlanFeaturesText(e.target.value)}
-                placeholder={"1 terminal de caixa\nFrente de caixa completa\nCadastro de produtos..."}
+                placeholder={
+                  "1 terminal de caixa\nFrente de caixa completa\nCadastro de produtos..."
+                }
                 className="w-full rounded-md border bg-background p-2.5 text-xs font-mono"
               />
             </div>
 
             <div className="flex items-center justify-between pt-1">
               <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" checked={planFiscal} onChange={(e) => setPlanFiscal(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={planFiscal}
+                  onChange={(e) => setPlanFiscal(e.target.checked)}
+                />
                 Inclui Módulo Fiscal (NFC-e / NF-e)
               </label>
               <Button size="sm" disabled={actionBusy} onClick={handleSavePlanForm}>
@@ -972,7 +1151,7 @@ function SuperAdminPage() {
           </div>
 
           <div className="rounded-xl border bg-card divide-y">
-            {plans.map((p: any) => (
+            {plans.map((p) => (
               <div key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="font-bold text-sm flex items-center gap-2">
@@ -980,9 +1159,14 @@ function SuperAdminPage() {
                     {p.badge_label && <Badge variant="secondary">{p.badge_label}</Badge>}
                   </div>
                   <div className="text-muted-foreground">
-                    R$ {Number(p.monthly_price).toFixed(2).replace(".", ",")}{p.price_suffix || "/mês"} •{" "}
-                    {p.setup_fee_label || `Implantação: R$ ${Number(p.setup_fee || 0).toFixed(2).replace(".", ",")}`} •{" "}
-                    {Array.isArray(p.features) ? `${p.features.length} funções` : ""} • Fiscal: {p.fiscal_included ? "Sim" : "Não"}
+                    R$ {Number(p.monthly_price).toFixed(2).replace(".", ",")}
+                    {p.price_suffix || "/mês"} •{" "}
+                    {p.setup_fee_label ||
+                      `Implantação: R$ ${Number(p.setup_fee || 0)
+                        .toFixed(2)
+                        .replace(".", ",")}`}{" "}
+                    • {Array.isArray(p.features) ? `${p.features.length} funções` : ""} • Fiscal:{" "}
+                    {p.fiscal_included ? "Sim" : "Não"}
                   </div>
                 </div>
                 <Button
@@ -993,7 +1177,12 @@ function SuperAdminPage() {
                     setPlanName(p.name);
                     setPlanPrice(String(p.monthly_price));
                     setPlanSetupFee(String(p.setup_fee ?? 0));
-                    setPlanSetupLabel(p.setup_fee_label || `Implantação: R$ ${Number(p.setup_fee || 0).toFixed(2).replace(".", ",")}`);
+                    setPlanSetupLabel(
+                      p.setup_fee_label ||
+                        `Implantação: R$ ${Number(p.setup_fee || 0)
+                          .toFixed(2)
+                          .replace(".", ",")}`,
+                    );
                     setPlanPriceSuffix(p.price_suffix || "/mês");
                     setPlanBadge(p.badge_label || "");
                     setPlanIdealFor(p.ideal_for || "");
@@ -1069,10 +1258,14 @@ function SuperAdminPage() {
             <div className="font-bold text-sm">Conta de Recebimento do NexaPDV (PIX & Gateway)</div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="block mb-1 font-medium">Nome do Titular / Empresa Recebedora</label>
+                <label className="block mb-1 font-medium">
+                  Nome do Titular / Empresa Recebedora
+                </label>
                 <Input
                   value={currentBilling.receiver_name}
-                  onChange={(e) => setBillingDraft({ ...currentBilling, receiver_name: e.target.value })}
+                  onChange={(e) =>
+                    setBillingDraft({ ...currentBilling, receiver_name: e.target.value })
+                  }
                   placeholder="Ex: NEXAPDV TECNOLOGIA LTDA"
                   className="h-9 text-xs"
                 />
@@ -1081,7 +1274,9 @@ function SuperAdminPage() {
                 <label className="block mb-1 font-medium">Cidade do Recebedor (sem acentos)</label>
                 <Input
                   value={currentBilling.receiver_city}
-                  onChange={(e) => setBillingDraft({ ...currentBilling, receiver_city: e.target.value })}
+                  onChange={(e) =>
+                    setBillingDraft({ ...currentBilling, receiver_city: e.target.value })
+                  }
                   placeholder="Ex: SAO PAULO"
                   className="h-9 text-xs"
                 />
@@ -1090,7 +1285,9 @@ function SuperAdminPage() {
                 <label className="block mb-1 font-medium">Banco / Instituição</label>
                 <Input
                   value={currentBilling.bank_name}
-                  onChange={(e) => setBillingDraft({ ...currentBilling, bank_name: e.target.value })}
+                  onChange={(e) =>
+                    setBillingDraft({ ...currentBilling, bank_name: e.target.value })
+                  }
                   placeholder="Ex: Nubank, Inter, Itaú, Mercado Pago..."
                   className="h-9 text-xs"
                 />
@@ -1100,7 +1297,9 @@ function SuperAdminPage() {
                 <select
                   className="w-full rounded-md border bg-background px-2.5 py-2 text-xs"
                   value={currentBilling.pix_key_type}
-                  onChange={(e) => setBillingDraft({ ...currentBilling, pix_key_type: e.target.value })}
+                  onChange={(e) =>
+                    setBillingDraft({ ...currentBilling, pix_key_type: e.target.value })
+                  }
                 >
                   <option value="cnpj">CNPJ</option>
                   <option value="cpf">CPF</option>
@@ -1122,7 +1321,9 @@ function SuperAdminPage() {
                 <label className="block mb-1 font-medium">WhatsApp de Suporte / Comprovantes</label>
                 <Input
                   value={currentBilling.support_whatsapp}
-                  onChange={(e) => setBillingDraft({ ...currentBilling, support_whatsapp: e.target.value })}
+                  onChange={(e) =>
+                    setBillingDraft({ ...currentBilling, support_whatsapp: e.target.value })
+                  }
                   placeholder="Ex: 5511999999999"
                   className="h-9 text-xs"
                 />
@@ -1135,18 +1336,20 @@ function SuperAdminPage() {
           </div>
         </div>
       )}
-            {/* ABA: CHAMADOS DE SUPORTE DOS CLIENTES */}
+      {/* ABA: CHAMADOS DE SUPORTE DOS CLIENTES */}
       {tab === "tickets" && (
         <div className="space-y-4 text-xs">
           <div className="rounded-xl border bg-card p-4 flex items-center justify-between">
             <div>
-              <div className="font-bold text-sm">Central de Atendimento ao Cliente (SuperAdmin)</div>
+              <div className="font-bold text-sm">
+                Central de Atendimento ao Cliente (SuperAdmin)
+              </div>
               <div className="text-muted-foreground">
                 Visualize de qual estabelecimento veio cada chamado e envie sua resposta oficial.
               </div>
             </div>
             <Badge variant="outline">
-              {allTickets.filter((t: any) => t.status !== "resolvido").length} em aberto
+              {allTickets.filter((t) => t.status !== "resolvido").length} em aberto
             </Badge>
           </div>
 
@@ -1156,7 +1359,7 @@ function SuperAdminPage() {
             </div>
           ) : (
             <div className="space-y-3">
-              {allTickets.map((t: any) => (
+              {allTickets.map((t) => (
                 <div key={t.id} className="rounded-xl border bg-card p-4 space-y-3">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="space-y-1">
@@ -1224,20 +1427,40 @@ function SuperAdminPage() {
           <div className="rounded-xl border bg-card p-4 space-y-3">
             <div className="font-bold text-sm">Enviar Comunicado aos Clientes</div>
             <div className="grid gap-3 sm:grid-cols-3">
-              <Input value={annTitle} onChange={(e) => setAnnTitle(e.target.value)} placeholder="Título do comunicado..." className="h-9 text-xs" />
-              <select className="rounded-md border bg-background px-2.5 py-2 text-xs" value={annSeverity} onChange={(e) => setAnnSeverity(e.target.value as any)}>
+              <Input
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                placeholder="Título do comunicado..."
+                className="h-9 text-xs"
+              />
+              <select
+                className="rounded-md border bg-background px-2.5 py-2 text-xs"
+                value={annSeverity}
+                onChange={(e) => setAnnSeverity(e.target.value as "info" | "warning" | "critical")}
+              >
                 <option value="info">Informativo (Atualização)</option>
                 <option value="warning">Aviso Importante</option>
                 <option value="critical">Urgente / Manutenção</option>
               </select>
-              <select className="rounded-md border bg-background px-2.5 py-2 text-xs" value={annTargetCompanyId} onChange={(e) => setAnnTargetCompanyId(e.target.value)}>
+              <select
+                className="rounded-md border bg-background px-2.5 py-2 text-xs"
+                value={annTargetCompanyId}
+                onChange={(e) => setAnnTargetCompanyId(e.target.value)}
+              >
                 <option value="">Todas as empresas (Global)</option>
                 {companies.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
                 ))}
               </select>
             </div>
-            <Input value={annMessage} onChange={(e) => setAnnMessage(e.target.value)} placeholder="Mensagem detalhada para aparecer no painel do cliente..." className="h-9 text-xs" />
+            <Input
+              value={annMessage}
+              onChange={(e) => setAnnMessage(e.target.value)}
+              placeholder="Mensagem detalhada para aparecer no painel do cliente..."
+              className="h-9 text-xs"
+            />
             <Button size="sm" disabled={actionBusy} onClick={handlePublishAnnouncement}>
               Publicar Comunicado
             </Button>
@@ -1252,7 +1475,9 @@ function SuperAdminPage() {
                   <div>
                     <div className="font-bold flex items-center gap-2">
                       {a.title}
-                      <Badge variant={a.active ? "default" : "secondary"}>{a.active ? "Ativo" : "Encerrado"}</Badge>
+                      <Badge variant={a.active ? "default" : "secondary"}>
+                        {a.active ? "Ativo" : "Encerrado"}
+                      </Badge>
                     </div>
                     <div className="text-muted-foreground mt-0.5">{a.message}</div>
                   </div>
@@ -1278,7 +1503,8 @@ function SuperAdminPage() {
         <div className="rounded-xl border bg-card divide-y text-xs">
           {logs.length === 0 ? (
             <div className="p-6 text-center text-muted-foreground">
-              Nenhum erro registrado pelos terminais até o momento. Versão atual do sistema: <strong>v2.3.0</strong>.
+              Nenhum erro registrado pelos terminais até o momento. Versão atual do sistema:{" "}
+              <strong>v2.3.0</strong>.
             </div>
           ) : (
             logs.map((l) => (

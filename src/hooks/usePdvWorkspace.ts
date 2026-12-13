@@ -71,7 +71,7 @@ function readJson<T>(key: string, fallback: T): T {
 export function usePdvWorkspace() {
   const [cart, setCart] = useState<CartItem[]>(() => readJson<CartItem[]>(CART_KEY, []));
   const [suspendedSales, setSuspendedSales] = useState<SuspendedSale[]>(() =>
-    readJson<SuspendedSale[]>(SUSPENDED_KEY, [])
+    readJson<SuspendedSale[]>(SUSPENDED_KEY, []),
   );
   const [shortcuts, setShortcuts] = useState<PdvShortcutsMap>(() => ({
     ...DEFAULT_PDV_SHORTCUTS,
@@ -128,7 +128,7 @@ export function usePdvWorkspace() {
       setCart([]);
       return true;
     },
-    [cart, suspendedSales.length]
+    [cart, suspendedSales.length],
   );
 
   const resumeSuspendedSale = useCallback(
@@ -139,7 +139,7 @@ export function usePdvWorkspace() {
       setCart(target.cart);
       return target;
     },
-    [suspendedSales]
+    [suspendedSales],
   );
 
   const deleteSuspendedSale = useCallback((id: string) => {

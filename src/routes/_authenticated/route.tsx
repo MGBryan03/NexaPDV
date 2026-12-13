@@ -112,7 +112,9 @@ function AuthenticatedLayout() {
 
     async function initSessionGuard() {
       await enforceActiveSession();
-      const { data: { user } } = await supabase.auth.getUser();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
       if (!active || !user) return;
 
       profileChannel = supabase
@@ -135,7 +137,7 @@ function AuthenticatedLayout() {
             qc.invalidateQueries({ queryKey: ["my-permissions"] });
             qc.invalidateQueries({ queryKey: ["current-company"] });
             toast.info("Suas permissões de acesso foram atualizadas.");
-          }
+          },
         )
         .subscribe();
     }
@@ -191,7 +193,7 @@ function AuthenticatedLayout() {
         .eq("id", session.user.id)
         .maybeSingle();
 
-      setIsSuperadmin(Boolean((profile as any)?.is_superadmin));
+      setIsSuperadmin(Boolean(profile?.is_superadmin));
 
       if (!profile?.company_id) return null;
 
@@ -203,9 +205,9 @@ function AuthenticatedLayout() {
 
       if (comp) {
         if (!newName) setNewName(comp.name);
-        const segDef = getSegmentDefinition((comp as any).business_segment);
+        const segDef = getSegmentDefinition(comp.business_segment);
         setSelectedSegment(segDef.id);
-        const mods = (comp as any).enabled_modules;
+        const mods = comp.enabled_modules as unknown as SystemModuleId[] | undefined;
         setEnabledModules(Array.isArray(mods) && mods.length > 0 ? mods : segDef.defaultModules);
       }
       return comp;
@@ -339,7 +341,7 @@ function AuthenticatedLayout() {
       icon: Receipt,
       visible: hasModule("sales") && (effectiveSuperadmin || canSell || cancelSaleMode !== "none"),
     },
-     {
+    {
       title: "Clientes & CRM",
       url: "/clientes",
       shortcut: "Alt+6",
@@ -429,7 +431,7 @@ function AuthenticatedLayout() {
   const currentPath = typeof window !== "undefined" ? window.location.pathname : "";
   const isRouteAllowed =
     currentPath === "/" ||
-    currentPath === "/superadmin" && effectiveSuperadmin ||
+    (currentPath === "/superadmin" && effectiveSuperadmin) ||
     menuItems.some((item) => currentPath === item.url || currentPath.startsWith(`${item.url}/`));
 
   useEffect(() => {
@@ -455,8 +457,9 @@ function AuthenticatedLayout() {
   const isDark = theme === "dark";
   return (
     <div
-      className={`flex min-h-screen w-full transition-colors duration-150 ${isDark ? "bg-[#0a192f] text-slate-100" : "bg-slate-100 text-slate-900"
-        }`}
+      className={`flex min-h-screen w-full transition-colors duration-150 ${
+        isDark ? "bg-[#0a192f] text-slate-100" : "bg-slate-100 text-slate-900"
+      }`}
     >
       {/* Overlay mobile / tablet */}
       {mobileMenuOpen && (
@@ -470,16 +473,19 @@ function AuthenticatedLayout() {
       {/* Sidebar Recolhível (Desktop) & Drawer Tátil (Tablet/Mobile) */}
       <aside
         aria-label="Menu principal"
-        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r transition-all duration-200 lg:static ${isDark
-          ? "border-slate-800 bg-[#0d1e3d] text-white"
-          : "border-slate-200 bg-white text-slate-900 shadow-sm"
-          } ${sidebarCollapsed ? "lg:w-[76px]" : "lg:w-64"} w-72 ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
-          }`}
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r transition-all duration-200 lg:static ${
+          isDark
+            ? "border-slate-800 bg-[#0d1e3d] text-white"
+            : "border-slate-200 bg-white text-slate-900 shadow-sm"
+        } ${sidebarCollapsed ? "lg:w-[76px]" : "lg:w-64"} w-72 ${
+          mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+        }`}
       >
         {/* Cabeçalho da Loja + Botão Recolher */}
         <div
-          className={`p-3.5 border-b flex items-center justify-between gap-2 ${isDark ? "border-slate-800 bg-[#0b1a36]" : "border-slate-200 bg-slate-50"
-            }`}
+          className={`p-3.5 border-b flex items-center justify-between gap-2 ${
+            isDark ? "border-slate-800 bg-[#0b1a36]" : "border-slate-200 bg-slate-50"
+          }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <Store className="h-6 w-6 text-[#10b981] shrink-0" />
@@ -500,10 +506,11 @@ function AuthenticatedLayout() {
             onClick={toggleSidebar}
             title={sidebarCollapsed ? "Expandir menu (Alt+B)" : "Recolher menu (Alt+B)"}
             aria-label={sidebarCollapsed ? "Expandir menu" : "Recolher menu"}
-            className={`hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition cursor-pointer ${isDark
-              ? "text-slate-400 hover:bg-[#112240] hover:text-white"
-              : "text-slate-500 hover:bg-slate-200 hover:text-slate-900"
-              }`}
+            className={`hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition cursor-pointer ${
+              isDark
+                ? "text-slate-400 hover:bg-[#112240] hover:text-white"
+                : "text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+            }`}
           >
             {sidebarCollapsed ? (
               <PanelLeftOpen className="h-4 w-4" />
@@ -536,11 +543,13 @@ function AuthenticatedLayout() {
               to={item.url}
               onClick={() => setMobileMenuOpen(false)}
               title={`${item.title} (${item.shortcut})`}
-              className={`flex items-center gap-3 rounded-xl px-3 min-h-[46px] text-sm font-medium transition-colors ${sidebarCollapsed ? "lg:justify-center lg:px-0" : "justify-between"
-                } ${isDark
+              className={`flex items-center gap-3 rounded-xl px-3 min-h-[46px] text-sm font-medium transition-colors ${
+                sidebarCollapsed ? "lg:justify-center lg:px-0" : "justify-between"
+              } ${
+                isDark
                   ? "text-slate-300 hover:bg-[#112240] hover:text-white"
                   : "text-slate-700 hover:bg-slate-100 hover:text-slate-950"
-                }`}
+              }`}
               activeProps={{
                 className: "!bg-[#10b981] !text-white font-semibold shadow-sm",
               }}
@@ -561,11 +570,13 @@ function AuthenticatedLayout() {
         <Link
           to="/site"
           title="Ver Site Comercial"
-          className={`flex items-center w-full min-h-[42px] rounded-md px-3 font-medium text-sm transition-colors ${sidebarCollapsed ? "lg:justify-center lg:px-0" : "justify-start"
-            } ${isDark
+          className={`flex items-center w-full min-h-[42px] rounded-md px-3 font-medium text-sm transition-colors ${
+            sidebarCollapsed ? "lg:justify-center lg:px-0" : "justify-start"
+          } ${
+            isDark
               ? "text-slate-300 hover:text-white hover:bg-[#112240]"
               : "text-slate-700 hover:text-slate-950 hover:bg-slate-200"
-            }`}
+          }`}
         >
           <Globe
             className={`h-4 w-4 text-[#10b981] shrink-0 ${sidebarCollapsed ? "" : "mr-2.5"}`}
@@ -575,19 +586,22 @@ function AuthenticatedLayout() {
 
         {/* Rodapé da Sidebar: Tema Claro/Escuro, Configurar Empresa e Sair */}
         <div
-          className={`p-3 border-t space-y-1.5 ${isDark ? "border-slate-800 bg-[#0b1a36]" : "border-slate-200 bg-slate-50"
-            }`}
+          className={`p-3 border-t space-y-1.5 ${
+            isDark ? "border-slate-800 bg-[#0b1a36]" : "border-slate-200 bg-slate-50"
+          }`}
         >
           <Button
             type="button"
             variant="ghost"
             onClick={toggleTheme}
             title={isDark ? "Alternar para Tema Claro" : "Alternar para Tema Escuro"}
-            className={`w-full min-h-[42px] font-medium text-sm ${sidebarCollapsed ? "lg:justify-center lg:px-0" : "justify-start"
-              } ${isDark
+            className={`w-full min-h-[42px] font-medium text-sm ${
+              sidebarCollapsed ? "lg:justify-center lg:px-0" : "justify-start"
+            } ${
+              isDark
                 ? "text-slate-300 hover:text-white hover:bg-[#112240]"
                 : "text-slate-700 hover:text-slate-950 hover:bg-slate-200"
-              }`}
+            }`}
           >
             {isDark ? (
               <Sun
@@ -606,11 +620,13 @@ function AuthenticatedLayout() {
               type="button"
               variant="ghost"
               title="Configurar Empresa"
-              className={`w-full min-h-[42px] font-medium text-sm ${sidebarCollapsed ? "lg:justify-center lg:px-0" : "justify-start"
-                } ${isDark
+              className={`w-full min-h-[42px] font-medium text-sm ${
+                sidebarCollapsed ? "lg:justify-center lg:px-0" : "justify-start"
+              } ${
+                isDark
                   ? "text-slate-300 hover:text-white hover:bg-[#112240]"
                   : "text-slate-700 hover:text-slate-950 hover:bg-slate-200"
-                }`}
+              }`}
               onClick={() => {
                 setNewPin("");
                 setConfirmPassword("");
@@ -628,8 +644,9 @@ function AuthenticatedLayout() {
             type="button"
             variant="ghost"
             title="Sair do Sistema"
-            className={`w-full min-h-[42px] text-slate-400 hover:text-destructive hover:bg-destructive/10 font-medium text-sm ${sidebarCollapsed ? "lg:justify-center lg:px-0" : "justify-start"
-              }`}
+            className={`w-full min-h-[42px] text-slate-400 hover:text-destructive hover:bg-destructive/10 font-medium text-sm ${
+              sidebarCollapsed ? "lg:justify-center lg:px-0" : "justify-start"
+            }`}
             onClick={handleLogout}
           >
             <LogOut className={`h-4 w-4 shrink-0 ${sidebarCollapsed ? "" : "mr-2.5"}`} />
@@ -641,10 +658,11 @@ function AuthenticatedLayout() {
       <div className="flex-1 flex flex-col min-w-0">
         {/* Barra Superior de Status (Tablet/Mobile + Indicador de Conexão) */}
         <header
-          className={`sticky top-0 z-30 flex items-center justify-between gap-3 border-b px-4 py-2.5 lg:px-6 ${isDark
-            ? "border-slate-800/80 bg-[#0a192f]/95 backdrop-blur-xs"
-            : "border-slate-200 bg-white/95 backdrop-blur-xs"
-            }`}
+          className={`sticky top-0 z-30 flex items-center justify-between gap-3 border-b px-4 py-2.5 lg:px-6 ${
+            isDark
+              ? "border-slate-800/80 bg-[#0a192f]/95 backdrop-blur-xs"
+              : "border-slate-200 bg-white/95 backdrop-blur-xs"
+          }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <Button
@@ -679,7 +697,9 @@ function AuthenticatedLayout() {
                 Recurso não disponível para seu plano ou cargo
               </h2>
               <p className="text-sm text-slate-400">
-                Seu plano atual (<span className="uppercase font-semibold text-emerald-400">{planCode}</span>) ou seu perfil de acesso não inclui esta tela.
+                Seu plano atual (
+                <span className="uppercase font-semibold text-emerald-400">{planCode}</span>) ou seu
+                perfil de acesso não inclui esta tela.
               </p>
               <div className="flex justify-center gap-3 pt-2">
                 <Button

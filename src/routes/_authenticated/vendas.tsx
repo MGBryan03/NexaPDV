@@ -114,7 +114,9 @@ function VendasPage() {
 
   async function handleSaleFiscalAction(s: SaleRow) {
     if (!hasPlanBusiness || !fiscalIncluded) {
-      return toast.error("Emissão de NFC-e disponível a partir do Plano Business com Módulo Fiscal.");
+      return toast.error(
+        "Emissão de NFC-e disponível a partir do Plano Business com Módulo Fiscal.",
+      );
     }
     setFiscalBusyId(s.id);
     try {

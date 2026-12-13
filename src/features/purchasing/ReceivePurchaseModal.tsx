@@ -103,7 +103,9 @@ export function ReceivePurchaseModal({
                   <th className="px-3 py-2 text-right">Devolvido</th>
                   <th className="px-3 py-2 text-right">Custo Unit.</th>
                   <th className="px-3 py-2 text-right">Total</th>
-                  {order.status === "received" && <th className="px-3 py-2 text-right">Devolução</th>}
+                  {order.status === "received" && (
+                    <th className="px-3 py-2 text-right">Devolução</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -111,9 +113,13 @@ export function ReceivePurchaseModal({
                   <tr key={it.id}>
                     <td className="px-3 py-2 font-medium">{it.product_name}</td>
                     <td className="px-3 py-2 text-right">{it.quantity}</td>
-                    <td className="px-3 py-2 text-right text-rose-500">{it.returned_quantity || 0}</td>
+                    <td className="px-3 py-2 text-right text-rose-500">
+                      {it.returned_quantity || 0}
+                    </td>
                     <td className="px-3 py-2 text-right">{brl(it.unit_cost)}</td>
-                    <td className="px-3 py-2 text-right font-bold">{brl(it.quantity * it.unit_cost)}</td>
+                    <td className="px-3 py-2 text-right font-bold">
+                      {brl(it.quantity * it.unit_cost)}
+                    </td>
                     {order.status === "received" && (
                       <td className="px-3 py-2 text-right">
                         <Button
@@ -139,7 +145,10 @@ export function ReceivePurchaseModal({
 
           {/* Formulário de Devolução (se acionado) */}
           {returnItem && (
-            <form onSubmit={handleConfirmReturn} className="rounded-xl border border-rose-500/40 bg-rose-500/5 p-3.5 space-y-2.5">
+            <form
+              onSubmit={handleConfirmReturn}
+              className="rounded-xl border border-rose-500/40 bg-rose-500/5 p-3.5 space-y-2.5"
+            >
               <div className="text-xs font-bold text-rose-500">
                 Registrar Devolução ao Fornecedor: {returnItem.product_name}
               </div>
@@ -156,7 +165,13 @@ export function ReceivePurchaseModal({
                   placeholder="Motivo da devolução"
                   className="h-9 text-xs sm:col-span-2"
                 />
-                <Button type="submit" variant="destructive" size="sm" disabled={processing} className="h-9">
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  size="sm"
+                  disabled={processing}
+                  className="h-9"
+                >
                   Confirmar Devolução
                 </Button>
               </div>
@@ -171,7 +186,9 @@ export function ReceivePurchaseModal({
               </div>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <div>
-                  <label className="text-[11px] text-muted-foreground">Nº Nota Fiscal / Recibo</label>
+                  <label className="text-[11px] text-muted-foreground">
+                    Nº Nota Fiscal / Recibo
+                  </label>
                   <Input
                     value={invoiceNumber}
                     onChange={(e) => setInvoiceNumber(e.target.value)}
@@ -205,7 +222,8 @@ export function ReceivePurchaseModal({
                   checked={createPayable}
                   onChange={(e) => setCreatePayable(e.target.checked)}
                 />
-                Lançar automaticamente <strong>{brl(order.total_amount)}</strong> em <strong>Contas a Pagar</strong>.
+                Lançar automaticamente <strong>{brl(order.total_amount)}</strong> em{" "}
+                <strong>Contas a Pagar</strong>.
               </label>
 
               <Button

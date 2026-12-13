@@ -23,7 +23,7 @@ export const DEFAULT_HARDWARE_PROFILE: Omit<HardwareProfile, "company_id"> = {
 };
 
 export async function getHardwareProfile(companyId: string): Promise<HardwareProfile> {
-  const { data } = await (supabase as any)
+  const { data } = await supabase
     .from("hardware_profiles")
     .select("*")
     .eq("company_id", companyId)
@@ -32,17 +32,17 @@ export async function getHardwareProfile(companyId: string): Promise<HardwarePro
   return {
     company_id: companyId,
     ...DEFAULT_HARDWARE_PROFILE,
-    ...(data || {}),
+    ...((data || {}) as Partial<HardwareProfile>),
   };
 }
 
 export async function saveHardwareProfile(profile: HardwareProfile): Promise<void> {
-  const { error } = await (supabase as any).from("hardware_profiles").upsert(
+  const { error } = await supabase.from("hardware_profiles").upsert(
     {
       ...profile,
       updated_at: new Date().toISOString(),
     },
-    { onConflict: "company_id" }
+    { onConflict: "company_id" },
   );
   if (error) throw error;
 }
@@ -54,7 +54,7 @@ export async function saveHardwareProfile(profile: HardwareProfile): Promise<voi
  */
 export function parseScaleBarcode(
   rawCode: string,
-  mode: "weight" | "price" = "weight"
+  mode: "weight" | "price" = "weight",
 ): { isScaleBarcode: boolean; productCode?: string; weightKg?: number; totalPrice?: number } {
   const digits = rawCode.replace(/\D/g, "");
   if (digits.length !== 13 || !digits.startsWith("2")) {
@@ -85,8 +85,20 @@ export function parseScaleBarcode(
 /**
  * Leitura direta de peso da balança via Web Serial API (Chrome/Edge/Electron)
  */
+interface SerialPortLike {
+  readable: ReadableStream<Uint8Array>;
+  open: (options: { baudRate: number }) => Promise<void>;
+  close: () => Promise<void>;
+}
+
+interface NavigatorWithSerial {
+  serial?: {
+    requestPort: () => Promise<SerialPortLike>;
+  };
+}
+
 export async function readScaleWeightSerial(baudRate = 9600): Promise<number> {
-  const nav = navigator as any;
+  const nav = navigator as unknown as NavigatorWithSerial;
   if (!nav.serial) {
     throw new Error("Seu navegador/terminal não suporta leitura serial direta.");
   }

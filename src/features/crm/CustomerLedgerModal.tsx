@@ -96,7 +96,9 @@ export function CustomerLedgerModal({
           </div>
           <div className="rounded-xl border bg-muted/30 p-3">
             <div className="text-[11px] text-muted-foreground">Cashback Disponível</div>
-            <div className="text-base font-bold text-emerald-500">{brl(customer.cashback_balance)}</div>
+            <div className="text-base font-bold text-emerald-500">
+              {brl(customer.cashback_balance)}
+            </div>
           </div>
           <div className="rounded-xl border bg-muted/30 p-3">
             <div className="text-[11px] text-muted-foreground">Pontos Fidelidade</div>
@@ -172,7 +174,10 @@ export function CustomerLedgerModal({
             ) : (
               <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                 {data.ledger.map((item) => (
-                  <div key={item.id} className="flex items-center justify-between border-b pb-2 text-xs">
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between border-b pb-2 text-xs"
+                  >
                     <div>
                       <div className={`font-semibold ${KIND_LABELS[item.kind]?.color || ""}`}>
                         {KIND_LABELS[item.kind]?.label || item.kind}
@@ -180,7 +185,9 @@ export function CustomerLedgerModal({
                       <div className="text-muted-foreground">{item.description || "—"}</div>
                       <div className="text-[10px] text-muted-foreground">
                         {dateTime(item.created_at)}
-                        {item.due_date ? ` · Venc: ${item.due_date.split("-").reverse().join("/")}` : ""}
+                        {item.due_date
+                          ? ` · Venc: ${item.due_date.split("-").reverse().join("/")}`
+                          : ""}
                       </div>
                     </div>
                     <div className="font-bold">
@@ -199,21 +206,30 @@ export function CustomerLedgerModal({
             {isLoading ? (
               <p className="text-xs text-muted-foreground py-4">Carregando compras...</p>
             ) : !data?.sales.length ? (
-              <p className="text-xs text-muted-foreground py-4">Nenhuma compra vinculada a este nome.</p>
+              <p className="text-xs text-muted-foreground py-4">
+                Nenhuma compra vinculada a este nome.
+              </p>
             ) : (
               <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                 {data.sales.map((s) => (
-                  <div key={s.id} className="flex items-center justify-between border-b pb-2 text-xs">
+                  <div
+                    key={s.id}
+                    className="flex items-center justify-between border-b pb-2 text-xs"
+                  >
                     <div>
                       <div className="font-semibold">Cupom #{s.number ?? "-"}</div>
                       <div className="text-muted-foreground">
                         {dateTime(s.created_at)} ·{" "}
-                        {(PAYMENT_LABEL as Record<string, string>)[s.payment_method] || s.payment_method}
+                        {(PAYMENT_LABEL as Record<string, string>)[s.payment_method] ||
+                          s.payment_method}
                       </div>
                     </div>
                     <div className="text-right">
                       <div className="font-bold text-primary">{brl(s.total)}</div>
-                      <Badge variant={s.status === "completed" ? "secondary" : "destructive"} className="text-[10px]">
+                      <Badge
+                        variant={s.status === "completed" ? "secondary" : "destructive"}
+                        className="text-[10px]"
+                      >
                         {s.status === "completed" ? "Concluída" : "Cancelada"}
                       </Badge>
                     </div>

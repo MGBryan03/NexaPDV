@@ -55,11 +55,10 @@ async function getOrCreateSigningKey(supabase: ReturnType<typeof createClient>) 
     };
   }
 
-  const keyPair = await crypto.subtle.generateKey(
-    { name: "ECDSA", namedCurve: "P-256" },
-    true,
-    ["sign", "verify"],
-  );
+  const keyPair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+    "sign",
+    "verify",
+  ]);
   const privateJwk = await crypto.subtle.exportKey("jwk", keyPair.privateKey);
   const publicJwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
   const kid = `${DEFAULT_KEY_ID}-${Date.now()}`;
@@ -179,10 +178,17 @@ Deno.serve(async (req: Request) => {
   }
 
   let roleSlug = sanitizeString(profile.role || "operador", 48);
-  let canSell = Boolean(profile.is_superadmin || ["proprietario", "gerente", "caixa", "vendedor"].includes(roleSlug));
-  let canApplyDiscount = Boolean(profile.is_superadmin || ["proprietario", "gerente"].includes(roleSlug));
-  let maxDiscountPercent = profile.is_superadmin || roleSlug === "proprietario" ? 100 : roleSlug === "gerente" ? 20 : 5;
-  let canViewCosts = Boolean(profile.is_superadmin || ["proprietario", "gerente"].includes(roleSlug));
+  let canSell = Boolean(
+    profile.is_superadmin || ["proprietario", "gerente", "caixa", "vendedor"].includes(roleSlug),
+  );
+  let canApplyDiscount = Boolean(
+    profile.is_superadmin || ["proprietario", "gerente"].includes(roleSlug),
+  );
+  let maxDiscountPercent =
+    profile.is_superadmin || roleSlug === "proprietario" ? 100 : roleSlug === "gerente" ? 20 : 5;
+  let canViewCosts = Boolean(
+    profile.is_superadmin || ["proprietario", "gerente"].includes(roleSlug),
+  );
 
   if (profile.role_id) {
     const { data: roleRow } = await supabase
@@ -206,7 +212,10 @@ Deno.serve(async (req: Request) => {
     return json({ error: "Seu cargo não possui permissão de venda para operar PDV offline." }, 403);
   }
 
-  const configuredHours = Math.max(1, Number(comp?.offline_max_hours ?? HARD_MAX_OFFLINE_RISK_HOURS));
+  const configuredHours = Math.max(
+    1,
+    Number(comp?.offline_max_hours ?? HARD_MAX_OFFLINE_RISK_HOURS),
+  );
   const effectiveHours = Math.min(configuredHours, HARD_MAX_OFFLINE_RISK_HOURS);
 
   const nowMs = Date.now();
@@ -218,12 +227,17 @@ Deno.serve(async (req: Request) => {
     }
   }
   if (expiresAtMs <= nowMs + 60_000) {
-    return json({ error: "Janela restante da licença insuficiente para emitir token offline." }, 403);
+    return json(
+      { error: "Janela restante da licença insuficiente para emitir token offline." },
+      403,
+    );
   }
 
   const maxOfflineSales = Math.min(500, Math.max(1, Number(comp?.offline_max_sales ?? 200)));
-  const maxSingleSaleAmount = roleSlug === "proprietario" || roleSlug === "gerente" ? 50_000 : 5_000;
-  const maxCumulativeOfflineAmount = roleSlug === "proprietario" || roleSlug === "gerente" ? 250_000 : 25_000;
+  const maxSingleSaleAmount =
+    roleSlug === "proprietario" || roleSlug === "gerente" ? 50_000 : 5_000;
+  const maxCumulativeOfflineAmount =
+    roleSlug === "proprietario" || roleSlug === "gerente" ? 250_000 : 25_000;
 
   const jti = crypto.randomUUID();
   const issuedAt = new Date(nowMs).toISOString();

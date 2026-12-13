@@ -62,7 +62,9 @@ function setupWindowHardeningAndRecovery(win) {
     const isLocalDev = targetUrl.startsWith("http://localhost:8181");
     if (!isLocalFile && !isLocalDev) {
       event.preventDefault();
-      writeDesktopLog("warn", "Navegação externa bloqueada pela política de segurança", { targetUrl });
+      writeDesktopLog("warn", "Navegação externa bloqueada pela política de segurança", {
+        targetUrl,
+      });
     }
   });
 
@@ -76,7 +78,11 @@ function setupWindowHardeningAndRecovery(win) {
 
   // 3. Recuperação automática após travamento do processo de renderização
   win.webContents.on("render-process-gone", (_event, details) => {
-    writeDesktopLog("error", "Processo de renderização encerrado inesperadamente; reiniciando janela", details);
+    writeDesktopLog(
+      "error",
+      "Processo de renderização encerrado inesperadamente; reiniciando janela",
+      details,
+    );
     if (!win.isDestroyed()) {
       setTimeout(() => win.reload(), 800);
     }
@@ -110,10 +116,15 @@ function setupAutoUpdater(getMainWindow) {
   });
 
   autoUpdater.on("update-downloaded", (info) => {
-    writeDesktopLog("info", "Atualização baixada e pronta para instalar", { version: info.version });
+    writeDesktopLog("info", "Atualização baixada e pronta para instalar", {
+      version: info.version,
+    });
     const win = getMainWindow();
     if (win && !win.isDestroyed()) {
-      win.webContents.send("desktop:update-status", { status: "downloaded", version: info.version });
+      win.webContents.send("desktop:update-status", {
+        status: "downloaded",
+        version: info.version,
+      });
     }
   });
 
@@ -145,7 +156,9 @@ function registerDesktopIpc(getMainWindow, offlineDb) {
 
   ipcMain.handle("desktop:set-open-at-login", (_e, enabled) => {
     app.setLoginItemSettings({ openAtLogin: Boolean(enabled) });
-    writeDesktopLog("info", "Configuração de inicialização com Windows alterada", { enabled: Boolean(enabled) });
+    writeDesktopLog("info", "Configuração de inicialização com Windows alterada", {
+      enabled: Boolean(enabled),
+    });
     return { ok: true, openAtLogin: app.getLoginItemSettings().openAtLogin };
   });
 
@@ -203,11 +216,13 @@ function registerDesktopIpc(getMainWindow, offlineDb) {
                 failureReason,
               });
             } else {
-              writeDesktopLog("info", "Cupom impresso silenciosamente", { deviceName: targetDevice });
+              writeDesktopLog("info", "Cupom impresso silenciosamente", {
+                deviceName: targetDevice,
+              });
             }
             if (!printWin.isDestroyed()) printWin.close();
             resolve({ ok: success, error: failureReason || null });
-          }
+          },
         );
       });
     });

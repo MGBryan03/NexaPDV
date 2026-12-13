@@ -60,7 +60,7 @@ function buildBarcodeSvg(codeText: string): string {
 
 export function buildThermalReceiptHtml(
   payload: PrintableReceiptPayload,
-  settings: ReceiptSettings
+  settings: ReceiptSettings,
 ): string {
   if (typeof window !== "undefined" && settings.paper_width) {
     try {
@@ -224,7 +224,7 @@ export async function listSystemPrinters(): Promise<string[]> {
 
 export async function executeReceiptPrint(
   payload: PrintableReceiptPayload,
-  settings: ReceiptSettings
+  settings: ReceiptSettings,
 ): Promise<{ ok: boolean; mode: "electron" | "browser"; error?: string }> {
   const html = buildThermalReceiptHtml(payload, settings);
 
@@ -305,7 +305,10 @@ export async function executeReceiptPrint(
   });
 }
 
-export function downloadReceiptPdf(payload: PrintableReceiptPayload, settings: ReceiptSettings): void {
+export function downloadReceiptPdf(
+  payload: PrintableReceiptPayload,
+  settings: ReceiptSettings,
+): void {
   const html = buildThermalReceiptHtml(payload, settings);
   const win = window.open("", "_blank", "width=420,height=720");
   if (!win) return;

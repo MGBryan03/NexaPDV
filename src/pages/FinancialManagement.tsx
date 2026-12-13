@@ -157,8 +157,8 @@ export default function FinancialManagement() {
 
       const dre = await buildDreReport(dreMonth, ents, ccs, cards);
       setDreData(dre);
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao carregar dados financeiros.");
+    } catch (err) {
+      toast.error((err as Error)?.message || "Erro ao carregar dados financeiros.");
     } finally {
       setLoading(false);
     }
@@ -263,8 +263,8 @@ export default function FinancialManagement() {
       setEntryAmount("");
       setEntryPaidNow(false);
       await loadAllData();
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao salvar lançamento.");
+    } catch (err) {
+      toast.error((err as Error)?.message || "Erro ao salvar lançamento.");
     }
   }
 
@@ -286,8 +286,8 @@ export default function FinancialManagement() {
       setBankInstitution("");
       setBankInitialBalance("0");
       await loadAllData();
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao cadastrar conta.");
+    } catch (err) {
+      toast.error((err as Error)?.message || "Erro ao cadastrar conta.");
     }
   }
 
@@ -303,8 +303,8 @@ export default function FinancialManagement() {
       setNewCostCenterOpen(false);
       setCcName("");
       await loadAllData();
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao criar centro de custo.");
+    } catch (err) {
+      toast.error((err as Error)?.message || "Erro ao criar centro de custo.");
     }
   }
 
@@ -327,8 +327,8 @@ export default function FinancialManagement() {
       setNewCardOpen(false);
       setCardGross("");
       await loadAllData();
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao lançar recebível de cartão.");
+    } catch (err) {
+      toast.error((err as Error)?.message || "Erro ao lançar recebível de cartão.");
     }
   }
 
@@ -348,8 +348,8 @@ export default function FinancialManagement() {
       setSettleModal(null);
       setSelectedBankForSettle("");
       await loadAllData();
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao realizar baixa.");
+    } catch (err) {
+      toast.error((err as Error)?.message || "Erro ao realizar baixa.");
     }
   }
 
@@ -362,8 +362,8 @@ export default function FinancialManagement() {
       await toggleReconcileEntry(entry.id, !entry.reconciled);
       toast.success(!entry.reconciled ? "Lançamento conciliado!" : "Conciliação desfeita.");
       await loadAllData();
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao conciliar.");
+    } catch (err) {
+      toast.error((err as Error)?.message || "Erro ao conciliar.");
     }
   }
   return (
@@ -587,7 +587,10 @@ export default function FinancialManagement() {
                     onChange={(e) => setSearchTerm(e.target.value)}
                     className="w-[210px]"
                   />
-                  <Select value={entryFilterKind} onValueChange={(v: any) => setEntryFilterKind(v)}>
+                  <Select
+                    value={entryFilterKind}
+                    onValueChange={(v) => setEntryFilterKind(v as "all" | "expense" | "income")}
+                  >
                     <SelectTrigger className="w-[130px]">
                       <SelectValue />
                     </SelectTrigger>
@@ -600,7 +603,9 @@ export default function FinancialManagement() {
 
                   <Select
                     value={entryFilterStatus}
-                    onValueChange={(v: any) => setEntryFilterStatus(v)}
+                    onValueChange={(v) =>
+                      setEntryFilterStatus(v as "all" | "open" | "paid" | "overdue")
+                    }
                   >
                     <SelectTrigger className="w-[130px]">
                       <SelectValue />
@@ -907,7 +912,10 @@ export default function FinancialManagement() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label>Tipo</Label>
-                <Select value={entryKind} onValueChange={(v: any) => setEntryKind(v)}>
+                <Select
+                  value={entryKind}
+                  onValueChange={(v) => setEntryKind(v as "expense" | "income")}
+                >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -919,7 +927,12 @@ export default function FinancialManagement() {
               </div>
               <div>
                 <Label>Classificação</Label>
-                <Select value={entryExpenseType} onValueChange={(v: any) => setEntryExpenseType(v)}>
+                <Select
+                  value={entryExpenseType}
+                  onValueChange={(v) =>
+                    setEntryExpenseType(v as "fixed" | "variable" | "tax" | "payroll")
+                  }
+                >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -1111,7 +1124,10 @@ export default function FinancialManagement() {
             </div>
             <div>
               <Label>Aplicação</Label>
-              <Select value={ccType} onValueChange={(v: any) => setCcType(v)}>
+              <Select
+                value={ccType}
+                onValueChange={(v) => setCcType(v as "expense" | "revenue" | "both")}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -1146,7 +1162,12 @@ export default function FinancialManagement() {
               </div>
               <div>
                 <Label>Modalidade</Label>
-                <Select value={cardModality} onValueChange={(v: any) => setCardModality(v)}>
+                <Select
+                  value={cardModality}
+                  onValueChange={(v) =>
+                    setCardModality(v as "debit" | "credit" | "credit_installment")
+                  }
+                >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>

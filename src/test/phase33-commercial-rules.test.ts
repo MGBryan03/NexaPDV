@@ -44,7 +44,9 @@ describe("Fase 33 — Suíte de Qualidade das Regras Comerciais Críticas", () =
     const oldCost = 10.0;
     const buyQty = 10;
     const buyCost = 14.0;
-    const avgCost = fromCents(Math.round(((oldStock * oldCost + buyQty * buyCost) / (oldStock + buyQty)) * 100));
+    const avgCost = fromCents(
+      Math.round(((oldStock * oldCost + buyQty * buyCost) / (oldStock + buyQty)) * 100),
+    );
     expect(avgCost).toBe(12.0);
 
     const healthyMargin = calculateItemMargin(30.0, avgCost, 1);
@@ -84,7 +86,10 @@ describe("Fase 33 — Suíte de Qualidade das Regras Comerciais Críticas", () =
     const supplies = 50.0;
     const bleeds = 70.0;
     const cashRefunds = 20.5;
-    const expectedDrawer = subMoney(addMoney(openingBalance, cashSales, supplies), addMoney(bleeds, cashRefunds));
+    const expectedDrawer = subMoney(
+      addMoney(openingBalance, cashSales, supplies),
+      addMoney(bleeds, cashRefunds),
+    );
     const countedDrawer = 378.0;
     const divergence = subMoney(countedDrawer, expectedDrawer);
     expect(expectedDrawer).toBe(380.0);

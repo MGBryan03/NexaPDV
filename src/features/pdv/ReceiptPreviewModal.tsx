@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Printer, FileDown, CheckCircle2, AlertTriangle, RotateCcw } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { ReceiptSettings } from "@/repositories/receipt.repository";
@@ -68,7 +74,7 @@ export function ReceiptPreviewModal({
       toast.success(
         payloadToPrint.isSecondCopy
           ? `2ª via do cupom #${formattedNum} enviada para impressão!`
-          : `Cupom #${formattedNum} enviado para impressão!`
+          : `Cupom #${formattedNum} enviado para impressão!`,
       );
       onPrinted?.(copyCount);
     } finally {
@@ -120,7 +126,9 @@ export function ReceiptPreviewModal({
                   className="mx-auto max-h-10 object-contain mb-1"
                 />
               )}
-              <div className="font-bold text-sm uppercase">{settings.store_name || "SUA EMPRESA"}</div>
+              <div className="font-bold text-sm uppercase">
+                {settings.store_name || "SUA EMPRESA"}
+              </div>
               {settings.phone && <div className="text-[10px]">Tel: {settings.phone}</div>}
               {settings.pix_key && (
                 <div className="text-[10px] font-bold">Pix: {settings.pix_key}</div>
@@ -236,7 +244,9 @@ export function ReceiptPreviewModal({
             <div className="border-t border-dashed border-black my-2" />
 
             <div className="text-center mt-2">
-              <div className="font-bold">{settings.footer_message || "Obrigado e volte sempre!"}</div>
+              <div className="font-bold">
+                {settings.footer_message || "Obrigado e volte sempre!"}
+              </div>
 
               {settings.show_barcode && (
                 <div className="my-2 flex justify-center">

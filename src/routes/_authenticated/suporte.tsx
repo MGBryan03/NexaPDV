@@ -28,6 +28,19 @@ export const Route = createFileRoute("/_authenticated/suporte")({
   component: SuportePage,
 });
 
+// Campos lidos na listagem, incluindo aliases legados que podem vir no registro.
+type SupportTicketView = {
+  id?: string;
+  _id?: string;
+  category?: string;
+  subject?: string;
+  status?: string;
+  description?: string;
+  message?: string;
+  admin_reply?: string | null;
+  adminReply?: string | null;
+};
+
 function SuportePage() {
   const qc = useQueryClient();
 
@@ -75,7 +88,7 @@ function SuportePage() {
         .eq("id", session.user.id)
         .maybeSingle();
 
-      const isSuperadmin = Boolean((profile as any)?.is_superadmin);
+      const isSuperadmin = Boolean(profile?.is_superadmin);
       if (!profile?.company_id) {
         return {
           isSuperadmin,
@@ -91,15 +104,22 @@ function SuportePage() {
         .eq("id", profile.company_id)
         .maybeSingle();
 
-      const mods = Array.isArray((comp as any)?.enabled_modules)
-        ? (comp as any).enabled_modules
+      // plan_code/fiscal_enabled ainda não constam nos tipos gerados de companies.
+      const companyAccess = comp as unknown as {
+        plan_code?: string | null;
+        fiscal_enabled?: boolean | null;
+        enabled_modules?: unknown;
+      } | null;
+
+      const mods: string[] = Array.isArray(companyAccess?.enabled_modules)
+        ? (companyAccess.enabled_modules as string[])
         : [];
 
       return {
         isSuperadmin,
-        planCode: String((comp as any)?.plan_code || "essencial").toLowerCase(),
+        planCode: String(companyAccess?.plan_code || "essencial").toLowerCase(),
         hasSegmentOps: mods.includes("segment_ops"),
-        fiscalIncluded: Boolean((comp as any)?.fiscal_enabled || mods.includes("fiscal")),
+        fiscalIncluded: Boolean(companyAccess?.fiscal_enabled || mods.includes("fiscal")),
       };
     },
   });
@@ -173,7 +193,7 @@ function SuportePage() {
         planCode,
         hasSegmentOps,
         fiscalIncluded,
-      })
+      }),
     );
   }, [isSuperadmin, planCode, hasSegmentOps, fiscalIncluded]);
 
@@ -184,8 +204,7 @@ function SuportePage() {
 
   const filteredArticles = useMemo(() => {
     return allowedArticles.filter((article) => {
-      const matchesCategory =
-        selectedCategory === "TODOS" || article.category === selectedCategory;
+      const matchesCategory = selectedCategory === "TODOS" || article.category === selectedCategory;
       const q = searchTerm.trim().toLowerCase();
       if (!q) return matchesCategory;
       return (
@@ -214,9 +233,7 @@ function SuportePage() {
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <Headphones className="w-6 h-6 text-[#10b981]" />
-            <h1 className="text-2xl font-bold text-white">
-              Central de Ajuda & Suporte
-            </h1>
+            <h1 className="text-2xl font-bold text-white">Central de Ajuda & Suporte</h1>
             {isSuperadmin ? (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">
                 <ShieldCheck className="w-3.5 h-3.5" /> Modo SuperAdmin (Acesso Total)
@@ -228,7 +245,8 @@ function SuportePage() {
             )}
           </div>
           <p className="text-sm text-slate-400">
-            Consulte os manuais passo a passo liberados para o seu plano ou abra um chamado direto com nossa equipe.
+            Consulte os manuais passo a passo liberados para o seu plano ou abra um chamado direto
+            com nossa equipe.
           </p>
         </div>
 
@@ -237,10 +255,11 @@ function SuportePage() {
           <button
             type="button"
             onClick={() => setActiveTab("manuais")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition cursor-pointer ${activeTab === "manuais"
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition cursor-pointer ${
+              activeTab === "manuais"
                 ? "bg-[#10b981] text-white shadow"
                 : "text-slate-400 hover:text-white"
-              }`}
+            }`}
           >
             <BookOpen className="w-4 h-4" />
             Manuais & Tutoriais ({allowedArticles.length})
@@ -248,10 +267,11 @@ function SuportePage() {
           <button
             type="button"
             onClick={() => setActiveTab("chamados")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition cursor-pointer ${activeTab === "chamados"
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition cursor-pointer ${
+              activeTab === "chamados"
                 ? "bg-[#10b981] text-white shadow"
                 : "text-slate-400 hover:text-white"
-              }`}
+            }`}
           >
             <MessageSquarePlus className="w-4 h-4" />
             Meus Chamados ({tickets.length})
@@ -280,10 +300,11 @@ function SuportePage() {
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${selectedCategory === cat
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${
+                  selectedCategory === cat
                     ? "bg-[#10b981]/20 border-[#10b981] text-[#10b981]"
                     : "bg-[#0d1e3d] border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
-                  }`}
+                }`}
               >
                 {cat === "TODOS" ? "Todos os Manuais" : cat}
               </button>
@@ -312,9 +333,7 @@ function SuportePage() {
                   >
                     <button
                       type="button"
-                      onClick={() =>
-                        setOpenArticleId(isOpen ? null : article.id)
-                      }
+                      onClick={() => setOpenArticleId(isOpen ? null : article.id)}
                       className="w-full p-5 text-left flex items-start justify-between gap-4 cursor-pointer"
                     >
                       <div className="space-y-1.5">
@@ -328,12 +347,8 @@ function SuportePage() {
                             </span>
                           )}
                         </div>
-                        <h3 className="text-base font-semibold text-white">
-                          {article.title}
-                        </h3>
-                        <p className="text-sm text-slate-400">
-                          {article.summary}
-                        </p>
+                        <h3 className="text-base font-semibold text-white">{article.title}</h3>
+                        <p className="text-sm text-slate-400">{article.summary}</p>
                       </div>
                       <div className="p-2 rounded-lg bg-[#071329] border border-slate-800 text-slate-400 shrink-0">
                         {isOpen ? (
@@ -351,10 +366,7 @@ function SuportePage() {
                         </p>
                         <ol className="space-y-2.5">
                           {article.steps.map((step, idx) => (
-                            <li
-                              key={idx}
-                              className="flex items-start gap-3 text-sm text-slate-200"
-                            >
+                            <li key={idx} className="flex items-start gap-3 text-sm text-slate-200">
                               <span className="w-6 h-6 rounded-full bg-[#10b981]/20 text-[#10b981] border border-[#10b981]/30 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
                                 {idx + 1}
                               </span>
@@ -385,14 +397,13 @@ function SuportePage() {
                 Abrir Novo Chamado
               </h2>
               <p className="text-xs text-slate-400">
-                Precisa de ajuda técnica, financeiro ou alteração cadastral? Envie para nossa equipe.
+                Precisa de ajuda técnica, financeiro ou alteração cadastral? Envie para nossa
+                equipe.
               </p>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">
-                Categoria
-              </label>
+              <label className="text-xs font-medium text-slate-300">Categoria</label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
@@ -408,9 +419,7 @@ function SuportePage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">
-                Assunto
-              </label>
+              <label className="text-xs font-medium text-slate-300">Assunto</label>
               <input
                 type="text"
                 value={subject}
@@ -421,9 +430,7 @@ function SuportePage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">
-                Descrição detalhada
-              </label>
+              <label className="text-xs font-medium text-slate-300">Descrição detalhada</label>
               <textarea
                 rows={4}
                 value={message}
@@ -460,7 +467,7 @@ function SuportePage() {
                 </p>
               </div>
             ) : (
-              tickets.map((t: any) => {
+              tickets.map((t: SupportTicketView) => {
                 const isResolved = t.status === "resolved" || t.status === "resolvido";
                 return (
                   <div
@@ -472,16 +479,15 @@ function SuportePage() {
                         <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300">
                           {t.category || "Suporte"}
                         </span>
-                        <h3 className="text-base font-semibold text-white">
-                          {t.subject}
-                        </h3>
+                        <h3 className="text-base font-semibold text-white">{t.subject}</h3>
                       </div>
 
                       <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 ${isResolved
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 ${
+                          isResolved
                             ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
                             : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-                          }`}
+                        }`}
                       >
                         {isResolved ? (
                           <>

@@ -17,7 +17,7 @@ export function formatSaleSummary(sale: Sale): SaleWithSummary {
 
   const refunds = sale.sale_refunds || [];
   const totalRefunded = roundMoney(
-    refunds.reduce((acc, r) => acc + (Number(r.refunded_amount) || 0), 0)
+    refunds.reduce((acc, r) => acc + (Number(r.refunded_amount) || 0), 0),
   );
   const totalAmount = roundMoney(Number(sale.total_amount) || 0);
   const netTotal = roundMoney(Math.max(totalAmount - totalRefunded, 0));
@@ -49,7 +49,10 @@ export async function requestSaleRefund(input: {
     managerPin: validated.managerPin,
     items: validated.mode === "parcial" ? validated.items : null,
     returnToStock: validated.returnToStock,
-    idempotencyKey: (validated as { idempotencyKey?: string }).idempotencyKey || input.idempotencyKey || crypto.randomUUID(),
+    idempotencyKey:
+      (validated as { idempotencyKey?: string }).idempotencyKey ||
+      input.idempotencyKey ||
+      crypto.randomUUID(),
   });
 }
 
@@ -57,7 +60,7 @@ export function buildSaleReprintReceipt(s: SaleWithSummary): ReceiptData {
   const items = s.sale_items || [];
   const refunds = s.sale_refunds || [];
   const subtotal = roundMoney(
-    items.reduce((acc, item) => acc + Number(item.price) * item.quantity, 0)
+    items.reduce((acc, item) => acc + Number(item.price) * item.quantity, 0),
   );
   const total = Number(s.total_amount) || 0;
   const refunded = Number(s.total_refunded) || 0;
@@ -99,9 +102,9 @@ export function buildSaleReprintReceipt(s: SaleWithSummary): ReceiptData {
     paid,
     change,
     customer_name: s.customer_name ?? undefined,
-    customer_address: (reasonsText
-      ? `Estorno (${brl(refunded)}): ${reasonsText}`
-      : s.customer_address) ?? undefined,
+    customer_address:
+      (reasonsText ? `Estorno (${brl(refunded)}): ${reasonsText}` : s.customer_address) ??
+      undefined,
     customer_phone: s.customer_phone ?? undefined,
   };
 }

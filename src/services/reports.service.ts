@@ -24,8 +24,18 @@ export interface ReportCatalogItem {
 
 export const REPORT_CATALOG: ReportCatalogItem[] = [
   { id: "vendas", title: "Vendas", description: "Faturamento por período" },
-  { id: "financeiro", title: "Financeiro", description: "Receitas e despesas", requiresCostPermission: true },
-  { id: "lucratividade", title: "Lucratividade", description: "Lucro por produto e categoria", requiresCostPermission: true },
+  {
+    id: "financeiro",
+    title: "Financeiro",
+    description: "Receitas e despesas",
+    requiresCostPermission: true,
+  },
+  {
+    id: "lucratividade",
+    title: "Lucratividade",
+    description: "Lucro por produto e categoria",
+    requiresCostPermission: true,
+  },
   { id: "estoque", title: "Estoque", description: "Quantidades e valores armazenados" },
   { id: "cancelamentos", title: "Cancelamentos", description: "Vendas estornadas e responsáveis" },
   { id: "operadores", title: "Operadores", description: "Desempenho dos funcionários" },
@@ -53,7 +63,7 @@ export async function fetchSmartReport(
   type: ReportType,
   startDate: string,
   endDate: string,
-  canViewCosts: boolean
+  canViewCosts: boolean,
 ): Promise<ReportDataset> {
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
@@ -121,7 +131,14 @@ export async function fetchSmartReport(
         .lte("created_at", endIso),
     ]);
 
-    const entries: { dateRaw: string; data: string; tipo: string; descricao: string; valorNum: number; valor: string }[] = [];
+    const entries: {
+      dateRaw: string;
+      data: string;
+      tipo: string;
+      descricao: string;
+      valorNum: number;
+      valor: string;
+    }[] = [];
     for (const s of salesRes.data || []) {
       entries.push({
         dateRaw: s.created_at,
@@ -147,7 +164,9 @@ export async function fetchSmartReport(
     entries.sort((a, b) => new Date(b.dateRaw).getTime() - new Date(a.dateRaw).getTime());
 
     const receitas = entries.filter((e) => e.valorNum > 0).reduce((a, b) => a + b.valorNum, 0);
-    const despesas = entries.filter((e) => e.valorNum < 0).reduce((a, b) => a + Math.abs(b.valorNum), 0);
+    const despesas = entries
+      .filter((e) => e.valorNum < 0)
+      .reduce((a, b) => a + Math.abs(b.valorNum), 0);
 
     return {
       title: meta.title,
@@ -175,16 +194,18 @@ export async function fetchSmartReport(
         .eq("status", "completed")
         .gte("created_at", startIso)
         .lte("created_at", endIso),
-      supabase
-        .from("products")
-        .select("id, name, category, cost")
-        .eq("company_id", companyId),
+      supabase.from("products").select("id, name, category, cost").eq("company_id", companyId),
     ]);
 
     const prodMap = new Map<string, { category: string; cost: number }>();
-    (prodsRes.data || []).forEach((p) => prodMap.set(p.id, { category: p.category || "Geral", cost: Number(p.cost || 0) }));
+    (prodsRes.data || []).forEach((p) =>
+      prodMap.set(p.id, { category: p.category || "Geral", cost: Number(p.cost || 0) }),
+    );
 
-    const agg = new Map<string, { produto: string; categoria: string; qtd: number; receita: number; custo: number }>();
+    const agg = new Map<
+      string,
+      { produto: string; categoria: string; qtd: number; receita: number; custo: number }
+    >();
     for (const s of salesRes.data || []) {
       const items = Array.isArray(s.sale_items) ? s.sale_items : [];
       for (const it of items) {
@@ -192,7 +213,13 @@ export async function fetchSmartReport(
         const q = Number(it.quantity || 0);
         const r = q * Number(it.unit_price || 0);
         const c = q * info.cost;
-        const cur = agg.get(it.product_id) || { produto: it.product_name, categoria: info.category, qtd: 0, receita: 0, custo: 0 };
+        const cur = agg.get(it.product_id) || {
+          produto: it.product_name,
+          categoria: info.category,
+          qtd: 0,
+          receita: 0,
+          custo: 0,
+        };
         cur.qtd += q;
         cur.receita += r;
         cur.custo += c;
@@ -200,7 +227,9 @@ export async function fetchSmartReport(
       }
     }
 
-    const list = Array.from(agg.values()).sort((a, b) => (b.receita - b.custo) - (a.receita - a.custo));
+    const list = Array.from(agg.values()).sort(
+      (a, b) => b.receita - b.custo - (a.receita - a.custo),
+    );
     const totRec = list.reduce((a, b) => a + b.receita, 0);
     const totCus = list.reduce((a, b) => a + b.custo, 0);
     const totLuc = totRec - totCus;
@@ -212,7 +241,10 @@ export async function fetchSmartReport(
         { label: "Receita Bruta", value: brl(totRec) },
         { label: "Custo Mercadorias", value: canViewCosts ? brl(totCus) : "Restrito" },
         { label: "Lucro Bruto", value: canViewCosts ? brl(totLuc) : "Restrito" },
-        { label: "Margem Média", value: canViewCosts && totRec > 0 ? `${((totLuc / totRec) * 100).toFixed(1)}%` : "—" },
+        {
+          label: "Margem Média",
+          value: canViewCosts && totRec > 0 ? `${((totLuc / totRec) * 100).toFixed(1)}%` : "—",
+        },
       ],
       columns: [
         { key: "produto", label: "Produto" },
@@ -291,10 +323,7 @@ export async function fetchSmartReport(
         .gte("created_at", startIso)
         .lte("created_at", endIso)
         .order("created_at", { ascending: false }),
-      supabase
-        .from("sale_refunds")
-        .select("sale_id, refund_reason")
-        .eq("company_id", companyId),
+      supabase.from("sale_refunds").select("sale_id, refund_reason").eq("company_id", companyId),
       supabase.from("user_profiles").select("id, full_name, email").eq("company_id", companyId),
     ]);
 
@@ -422,21 +451,27 @@ export async function fetchSmartReport(
   }
 
   if (type === "perdas") {
-    const prodRes = await supabase.from("products").select("id, name, cost").eq("company_id", companyId);
+    const prodRes = await supabase
+      .from("products")
+      .select("id, name, cost")
+      .eq("company_id", companyId);
     const prodIds = (prodRes.data || []).map((p) => p.id);
-    const movRes = prodIds.length > 0
-      ? await supabase
-          .from("stock_movements")
-          .select("product_id, quantity, reason, created_at, kind")
-          .in("product_id", prodIds)
-        .in("kind", ["out", "loss", "perda"])
-        .gte("created_at", startIso)
-        .lte("created_at", endIso)
-        .order("created_at", { ascending: false })
-      : { data: [], error: null };
+    const movRes =
+      prodIds.length > 0
+        ? await supabase
+            .from("stock_movements")
+            .select("product_id, quantity, reason, created_at, kind")
+            .in("product_id", prodIds)
+            .in("kind", ["out", "loss", "perda"])
+            .gte("created_at", startIso)
+            .lte("created_at", endIso)
+            .order("created_at", { ascending: false })
+        : { data: [], error: null };
 
     const pMap = new Map<string, { name: string; cost: number }>();
-    (prodRes.data || []).forEach((p) => pMap.set(p.id, { name: p.name, cost: Number(p.cost || 0) }));
+    (prodRes.data || []).forEach((p) =>
+      pMap.set(p.id, { name: p.name, cost: Number(p.cost || 0) }),
+    );
 
     const list = movRes.data || [];
     const totalPrejuizo = list.reduce((a, m) => {
@@ -481,7 +516,10 @@ export async function fetchSmartReport(
       .lte("created_at", endIso);
 
     if (error) throw error;
-    const agg = new Map<string, { nome: string; telefone: string; compras: number; total: number; ultima: string }>();
+    const agg = new Map<
+      string,
+      { nome: string; telefone: string; compras: number; total: number; ultima: string }
+    >();
 
     for (const s of data || []) {
       const name = (s.customer_name || "").trim();
@@ -584,18 +622,22 @@ export async function fetchSmartReport(
   }
 
   // Relatório: Compras / Reposições de Estoque
-  const prodRes = await supabase.from("products").select("id, name, cost").eq("company_id", companyId);
+  const prodRes = await supabase
+    .from("products")
+    .select("id, name, cost")
+    .eq("company_id", companyId);
   const prodIdsIn = (prodRes.data || []).map((p) => p.id);
-  const movRes = prodIdsIn.length > 0
-    ? await supabase
-        .from("stock_movements")
-        .select("product_id, quantity, reason, created_at, kind")
-        .in("product_id", prodIdsIn)
-      .in("kind", ["in", "entrada", "purchase"])
-      .gte("created_at", startIso)
-      .lte("created_at", endIso)
-      .order("created_at", { ascending: false })
-    : { data: [], error: null };
+  const movRes =
+    prodIdsIn.length > 0
+      ? await supabase
+          .from("stock_movements")
+          .select("product_id, quantity, reason, created_at, kind")
+          .in("product_id", prodIdsIn)
+          .in("kind", ["in", "entrada", "purchase"])
+          .gte("created_at", startIso)
+          .lte("created_at", endIso)
+          .order("created_at", { ascending: false })
+      : { data: [], error: null };
 
   const pMap = new Map<string, { name: string; cost: number }>();
   (prodRes.data || []).forEach((p) => pMap.set(p.id, { name: p.name, cost: Number(p.cost || 0) }));

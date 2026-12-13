@@ -46,7 +46,10 @@ export async function fetchCashRegisters(): Promise<CashRegister[]> {
   return (data || []) as unknown as CashRegister[];
 }
 
-export async function createCashRegister(params: { name: string; terminal_code: string }): Promise<void> {
+export async function createCashRegister(params: {
+  name: string;
+  terminal_code: string;
+}): Promise<void> {
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
   const { error } = await supabase.from("cash_registers").insert({
@@ -144,7 +147,10 @@ export async function closeCashSessionPro(params: {
   if (error) throw error;
 }
 
-export async function reviewCashSessionByManager(session_id: string, notes?: string): Promise<void> {
+export async function reviewCashSessionByManager(
+  session_id: string,
+  notes?: string,
+): Promise<void> {
   const { error } = await supabase.rpc("review_cash_session", {
     _session_id: session_id,
     _notes: notes || "",

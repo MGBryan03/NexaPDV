@@ -32,7 +32,10 @@ export function buildMovementReceipt(params: {
   };
 }
 
-export function buildDailyClosureSummary(sessions: ProfessionalCashSession[], targetDateISO: string) {
+export function buildDailyClosureSummary(
+  sessions: ProfessionalCashSession[],
+  targetDateISO: string,
+) {
   const daySessions = sessions.filter((s) => s.opened_at.slice(0, 10) === targetDateISO);
   const closed = daySessions.filter((s) => s.status === "closed");
   const totalOpening = daySessions.reduce((a, b) => a + Number(b.opening_amount || 0), 0);

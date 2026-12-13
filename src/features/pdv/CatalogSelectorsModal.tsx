@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { Scale, Layers } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { brl } from "@/utils/format";
@@ -29,7 +35,12 @@ export function WeightPromptModal({
   const total = Number((qty * Number(product.price)).toFixed(2));
 
   return (
-    <Dialog open={Boolean(product)} onOpenChange={(o) => { if (!o) onClose(); }}>
+    <Dialog
+      open={Boolean(product)}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+    >
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 uppercase">
@@ -40,7 +51,8 @@ export function WeightPromptModal({
         <div className="space-y-3">
           <div className="text-sm font-semibold">{product.name}</div>
           <div className="text-xs text-muted-foreground">
-            Preço base: {brl(product.price)} / {product.unit || "KG"} · Disponível: {product.stock} {product.unit || "KG"}
+            Preço base: {brl(product.price)} / {product.unit || "KG"} · Disponível: {product.stock}{" "}
+            {product.unit || "KG"}
           </div>
           <Input
             autoFocus
@@ -62,7 +74,9 @@ export function WeightPromptModal({
           </div>
         </div>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>Cancelar</Button>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
           <Button
             type="button"
             disabled={qty <= 0 || qty > Number(product.stock)}
@@ -90,7 +104,12 @@ export function VariantSelectorModal({
   if (!product) return null;
 
   return (
-    <Dialog open={Boolean(product)} onOpenChange={(o) => { if (!o) onClose(); }}>
+    <Dialog
+      open={Boolean(product)}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+    >
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 uppercase">

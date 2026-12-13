@@ -19,6 +19,7 @@ import {
   DollarSign,
   MessageSquare,
   Truck,
+  type LucideIcon,
 } from "lucide-react";
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ import {
 import {
   createDynamicPixCharge,
   confirmPixChargeManuallyOrWebhook,
+  type DynamicPixCharge,
 } from "@/services/pix-dynamic.service";
 import {
   getHardwareProfile,
@@ -97,7 +99,7 @@ function IntegracoesApiPage() {
   // Pix Dinâmico Test state
   const [pixKeyTest, setPixKeyTest] = useState("");
   const [pixAmountTest, setPixAmountTest] = useState("15.00");
-  const [activePixTest, setActivePixTest] = useState<any>(null);
+  const [activePixTest, setActivePixTest] = useState<DynamicPixCharge | null>(null);
   const [pixQrDataUrl, setPixQrDataUrl] = useState<string>("");
 
   // Balança & Gaveta state
@@ -158,11 +160,12 @@ function IntegracoesApiPage() {
     if (!companyId) return;
     setCreatingKey(true);
     try {
-      const { rawKey } = await createApiKey(
-        companyId,
-        newKeyName || "Integração Comercial",
-        ["products:read", "stock:write", "orders:write", "sales:read"]
-      );
+      const { rawKey } = await createApiKey(companyId, newKeyName || "Integração Comercial", [
+        "products:read",
+        "stock:write",
+        "orders:write",
+        "sales:read",
+      ]);
       setGeneratedRawKey(rawKey);
       setNewKeyName("");
       qc.invalidateQueries({ queryKey: ["api-keys", companyId] });
@@ -230,12 +233,12 @@ function IntegracoesApiPage() {
   }
   const scalePreview = parseScaleBarcode(
     scaleSampleBarcode,
-    currentHw?.scale_barcode_mode || "weight"
+    currentHw?.scale_barcode_mode || "weight",
   );
 
   const apiBaseUrl = `${import.meta.env.VITE_SUPABASE_URL || "https://supabase.co"}/functions/v1/nexapdv-api`;
 
-  const TABS: Array<{ id: TabId; label: string; icon: any }> = [
+  const TABS: Array<{ id: TabId; label: string; icon: LucideIcon }> = [
     { id: "connectors", label: "Canais & E-commerce", icon: ShoppingBag },
     { id: "apikeys", label: "Chaves de API", icon: Key },
     { id: "webhooks", label: "Webhooks", icon: Webhook },
@@ -254,7 +257,8 @@ function IntegracoesApiPage() {
             <h1 className="text-2xl font-bold tracking-tight">Integrações Comerciais & API</h1>
           </div>
           <p className="text-sm text-muted-foreground mt-1">
-            Conecte sua loja virtual, ERPs, gateways Pix, WhatsApp Business, plataformas de delivery e periféricos do caixa com isolamento total por estabelecimento.
+            Conecte sua loja virtual, ERPs, gateways Pix, WhatsApp Business, plataformas de delivery
+            e periféricos do caixa com isolamento total por estabelecimento.
           </p>
         </div>
         <Badge variant="outline" className="font-mono text-xs">
@@ -293,12 +297,21 @@ function IntegracoesApiPage() {
                 <ShoppingBag className="h-5 w-5 text-primary" />
                 E-commerce Próprio / Loja Virtual
               </div>
-              <Badge variant={connections.find((c) => c.provider === "ecommerce_generic")?.active ? "default" : "secondary"}>
-                {connections.find((c) => c.provider === "ecommerce_generic")?.active ? "Conectado" : "Opcional"}
+              <Badge
+                variant={
+                  connections.find((c) => c.provider === "ecommerce_generic")?.active
+                    ? "default"
+                    : "secondary"
+                }
+              >
+                {connections.find((c) => c.provider === "ecommerce_generic")?.active
+                  ? "Conectado"
+                  : "Opcional"}
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Sincronize catálogo, preços e saldo de estoque em tempo real entre este caixa e uma loja virtual exclusiva deste estabelecimento.
+              Sincronize catálogo, preços e saldo de estoque em tempo real entre este caixa e uma
+              loja virtual exclusiva deste estabelecimento.
             </p>
             <div className="space-y-2">
               <Label className="text-xs">URL da Loja Virtual</Label>
@@ -340,12 +353,21 @@ function IntegracoesApiPage() {
                 <RefreshCw className="h-5 w-5 text-primary" />
                 Sistemas ERP (Bling, Tiny, Omie)
               </div>
-              <Badge variant={connections.find((c) => c.provider === "erp_bling_tiny")?.active ? "default" : "secondary"}>
-                {connections.find((c) => c.provider === "erp_bling_tiny")?.active ? "Ativo" : "Inativo"}
+              <Badge
+                variant={
+                  connections.find((c) => c.provider === "erp_bling_tiny")?.active
+                    ? "default"
+                    : "secondary"
+                }
+              >
+                {connections.find((c) => c.provider === "erp_bling_tiny")?.active
+                  ? "Ativo"
+                  : "Inativo"}
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Exporte vendas concluídas e importe atualizações cadastrais e de estoque automaticamente.
+              Exporte vendas concluídas e importe atualizações cadastrais e de estoque
+              automaticamente.
             </p>
             <div className="space-y-2">
               <Label className="text-xs">Plataforma ERP</Label>
@@ -387,12 +409,21 @@ function IntegracoesApiPage() {
                 <MessageSquare className="h-5 w-5 text-emerald-500" />
                 WhatsApp Business
               </div>
-              <Badge variant={connections.find((c) => c.provider === "whatsapp_business")?.active ? "default" : "secondary"}>
-                {connections.find((c) => c.provider === "whatsapp_business")?.active ? "Ativo" : "Inativo"}
+              <Badge
+                variant={
+                  connections.find((c) => c.provider === "whatsapp_business")?.active
+                    ? "default"
+                    : "secondary"
+                }
+              >
+                {connections.find((c) => c.provider === "whatsapp_business")?.active
+                  ? "Ativo"
+                  : "Inativo"}
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Envio rápido de comprovantes digitais, status de pedidos e cobranças Pix direto para o WhatsApp do cliente.
+              Envio rápido de comprovantes digitais, status de pedidos e cobranças Pix direto para o
+              WhatsApp do cliente.
             </p>
             <div className="space-y-2">
               <Label className="text-xs">Número WhatsApp Comercial (com DDD)</Label>
@@ -426,12 +457,21 @@ function IntegracoesApiPage() {
                 <Truck className="h-5 w-5 text-primary" />
                 Plataformas de Delivery (iFood / Hub)
               </div>
-              <Badge variant={connections.find((c) => c.provider === "delivery_hub")?.active ? "default" : "secondary"}>
-                {connections.find((c) => c.provider === "delivery_hub")?.active ? "Ativo" : "Inativo"}
+              <Badge
+                variant={
+                  connections.find((c) => c.provider === "delivery_hub")?.active
+                    ? "default"
+                    : "secondary"
+                }
+              >
+                {connections.find((c) => c.provider === "delivery_hub")?.active
+                  ? "Ativo"
+                  : "Inativo"}
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Receba pedidos externos via endpoint <code className="font-mono">POST /v1/orders</code> com baixa automática de estoque.
+              Receba pedidos externos via endpoint{" "}
+              <code className="font-mono">POST /v1/orders</code> com baixa automática de estoque.
             </p>
             <div className="space-y-2">
               <Label className="text-xs">URL de Retorno de Status (Callback)</Label>
@@ -465,7 +505,8 @@ function IntegracoesApiPage() {
           <div className="space-y-1">
             <h2 className="text-base font-bold">Chaves de Acesso da API Oficial (x-api-key)</h2>
             <p className="text-xs text-muted-foreground">
-              Cada chave dá acesso exclusivo apenas aos dados desta empresa. Nunca compartilhe sua chave privada.
+              Cada chave dá acesso exclusivo apenas aos dados desta empresa. Nunca compartilhe sua
+              chave privada.
             </p>
           </div>
 
@@ -476,7 +517,12 @@ function IntegracoesApiPage() {
               placeholder="Nome da integração (ex: Loja Virtual, ERP Bling)"
               className="max-w-sm h-9 text-xs"
             />
-            <Button size="sm" disabled={creatingKey} onClick={handleGenerateKey} className="gap-1.5">
+            <Button
+              size="sm"
+              disabled={creatingKey}
+              onClick={handleGenerateKey}
+              className="gap-1.5"
+            >
               <Plus className="h-4 w-4" />
               Gerar Nova Chave
             </Button>
@@ -491,8 +537,16 @@ function IntegracoesApiPage() {
                 <code className="flex-1 rounded bg-background px-3 py-2 font-mono text-xs break-all">
                   {generatedRawKey}
                 </code>
-                <Button size="sm" variant="secondary" onClick={() => copyValue("Chave API", generatedRawKey)}>
-                  {copiedText === "Chave API" ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => copyValue("Chave API", generatedRawKey)}
+                >
+                  {copiedText === "Chave API" ? (
+                    <Check className="h-4 w-4" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
                 </Button>
               </div>
             </div>
@@ -500,10 +554,15 @@ function IntegracoesApiPage() {
 
           <div className="divide-y rounded-xl border">
             {apiKeys.length === 0 ? (
-              <div className="p-4 text-xs text-muted-foreground">Nenhuma chave de API criada ainda.</div>
+              <div className="p-4 text-xs text-muted-foreground">
+                Nenhuma chave de API criada ainda.
+              </div>
             ) : (
               apiKeys.map((k) => (
-                <div key={k.id} className="flex flex-wrap items-center justify-between gap-3 p-3.5 text-xs">
+                <div
+                  key={k.id}
+                  className="flex flex-wrap items-center justify-between gap-3 p-3.5 text-xs"
+                >
                   <div>
                     <div className="font-bold flex items-center gap-2">
                       {k.name}
@@ -540,7 +599,11 @@ function IntegracoesApiPage() {
           <div className="space-y-1">
             <h2 className="text-base font-bold">Webhooks de Saída (Notificações em Tempo Real)</h2>
             <p className="text-xs text-muted-foreground">
-              Receba eventos <code className="font-mono">sale.created</code>, <code className="font-mono">stock.updated</code>, <code className="font-mono">order.created</code> e <code className="font-mono">pix.paid</code> assinados com <code className="font-mono">X-NexaPDV-Signature</code>.
+              Receba eventos <code className="font-mono">sale.created</code>,{" "}
+              <code className="font-mono">stock.updated</code>,{" "}
+              <code className="font-mono">order.created</code> e{" "}
+              <code className="font-mono">pix.paid</code> assinados com{" "}
+              <code className="font-mono">X-NexaPDV-Signature</code>.
             </p>
           </div>
 
@@ -565,10 +628,15 @@ function IntegracoesApiPage() {
 
           <div className="divide-y rounded-xl border">
             {webhooks.length === 0 ? (
-              <div className="p-4 text-xs text-muted-foreground">Nenhum endpoint de webhook cadastrado.</div>
+              <div className="p-4 text-xs text-muted-foreground">
+                Nenhum endpoint de webhook cadastrado.
+              </div>
             ) : (
               webhooks.map((wh) => (
-                <div key={wh.id} className="flex flex-wrap items-center justify-between gap-3 p-3.5 text-xs">
+                <div
+                  key={wh.id}
+                  className="flex flex-wrap items-center justify-between gap-3 p-3.5 text-xs"
+                >
                   <div className="space-y-0.5">
                     <div className="font-bold flex items-center gap-2">
                       {wh.name}
@@ -623,7 +691,9 @@ function IntegracoesApiPage() {
               Pix Dinâmico com Confirmação Efetiva
             </h2>
             <p className="text-xs text-muted-foreground">
-              Gera BR Code EMV único por venda (<code className="font-mono">txid</code>) e aguarda a confirmação automática via webhook bancário (<code className="font-mono">POST /v1/webhooks/pix-confirm</code>).
+              Gera BR Code EMV único por venda (<code className="font-mono">txid</code>) e aguarda a
+              confirmação automática via webhook bancário (
+              <code className="font-mono">POST /v1/webhooks/pix-confirm</code>).
             </p>
           </div>
 
@@ -672,7 +742,11 @@ function IntegracoesApiPage() {
                 <div className="flex-1 w-full space-y-2">
                   <Label className="text-[11px]">Pix Copia e Cola (EMV Oficial):</Label>
                   <div className="flex gap-2">
-                    <Input readOnly value={activePixTest.copy_paste} className="font-mono text-[11px] h-8" />
+                    <Input
+                      readOnly
+                      value={activePixTest.copy_paste}
+                      className="font-mono text-[11px] h-8"
+                    />
                     <Button
                       size="sm"
                       variant="outline"
@@ -729,7 +803,10 @@ function IntegracoesApiPage() {
                   className="w-full rounded-md border bg-background px-2.5 py-2 text-xs"
                   value={currentHw.scale_protocol}
                   onChange={(e) =>
-                    setHwDraft({ ...currentHw, scale_protocol: e.target.value as any })
+                    setHwDraft({
+                      ...currentHw,
+                      scale_protocol: e.target.value as HardwareProfile["scale_protocol"],
+                    })
                   }
                 >
                   <option value="toledo_prix">Toledo Prix</option>
@@ -743,7 +820,10 @@ function IntegracoesApiPage() {
                   className="w-full rounded-md border bg-background px-2.5 py-2 text-xs"
                   value={currentHw.scale_barcode_mode}
                   onChange={(e) =>
-                    setHwDraft({ ...currentHw, scale_barcode_mode: e.target.value as any })
+                    setHwDraft({
+                      ...currentHw,
+                      scale_barcode_mode: e.target.value as HardwareProfile["scale_barcode_mode"],
+                    })
                   }
                 >
                   <option value="weight">Peso (2CCCCPPPPPPD)</option>
@@ -795,7 +875,8 @@ function IntegracoesApiPage() {
             </div>
 
             <p className="text-xs text-muted-foreground">
-              Aciona automaticamente a abertura da gaveta conectada à impressora térmica ao finalizar vendas em dinheiro ou sangria/suprimento.
+              Aciona automaticamente a abertura da gaveta conectada à impressora térmica ao
+              finalizar vendas em dinheiro ou sangria/suprimento.
             </p>
 
             <label className="flex items-center gap-2 text-xs cursor-pointer">
@@ -854,7 +935,8 @@ function IntegracoesApiPage() {
             <div className="rounded-xl border p-3.5 space-y-1">
               <div className="font-bold text-primary">GET /v1/products</div>
               <p className="text-muted-foreground">
-                Lista o catálogo de produtos ativos, preços, SKU, código de barras e estoque atual para sincronização com loja virtual ou ERP.
+                Lista o catálogo de produtos ativos, preços, SKU, código de barras e estoque atual
+                para sincronização com loja virtual ou ERP.
               </p>
             </div>
             <div className="rounded-xl border p-3.5 space-y-1">
@@ -867,19 +949,23 @@ function IntegracoesApiPage() {
             <div className="rounded-xl border p-3.5 space-y-1">
               <div className="font-bold text-primary">POST /v1/orders</div>
               <p className="text-muted-foreground">
-                Envia pedidos vindos de e-commerce ou plataformas de delivery para o caixa e realiza a baixa automática de estoque (<code className="font-mono">deduct_stock: true</code>).
+                Envia pedidos vindos de e-commerce ou plataformas de delivery para o caixa e realiza
+                a baixa automática de estoque (<code className="font-mono">deduct_stock: true</code>
+                ).
               </p>
             </div>
             <div className="rounded-xl border p-3.5 space-y-1">
               <div className="font-bold text-primary">GET /v1/sales?since=2026-01-01T00:00:00Z</div>
               <p className="text-muted-foreground">
-                Consulta vendas concluídas no PDV para importação contábil ou fechamento em ERP externo.
+                Consulta vendas concluídas no PDV para importação contábil ou fechamento em ERP
+                externo.
               </p>
             </div>
             <div className="rounded-xl border p-3.5 space-y-1">
               <div className="font-bold text-emerald-500">POST /v1/webhooks/pix-confirm</div>
               <p className="text-muted-foreground">
-                Callback público para o gateway bancário confirmar o pagamento de uma cobrança Pix dinâmica via <code className="font-mono">{`{"txid":"NXP..."}`}</code>.
+                Callback público para o gateway bancário confirmar o pagamento de uma cobrança Pix
+                dinâmica via <code className="font-mono">{`{"txid":"NXP..."}`}</code>.
               </p>
             </div>
           </div>

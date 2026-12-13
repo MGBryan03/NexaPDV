@@ -31,7 +31,9 @@ for (const file of migrationFiles) {
 
   const dollarMatches = content.match(/\$\$/g) || [];
   if (dollarMatches.length % 2 !== 0) {
-    errors.push(`Arquivo SQL com bloco $$ incompleto ou cortado: ${rel} (${dollarMatches.length} ocorrências)`);
+    errors.push(
+      `Arquivo SQL com bloco $$ incompleto ou cortado: ${rel} (${dollarMatches.length} ocorrências)`,
+    );
   }
 }
 
@@ -52,7 +54,10 @@ const requiredFunctions = [
 ];
 
 for (const fn of requiredFunctions) {
-  const regex = new RegExp(`create\\s+(?:or\\s+replace\\s+)?function\\s+(?:public\\.)?${fn}\\s*\\(`, "i");
+  const regex = new RegExp(
+    `create\\s+(?:or\\s+replace\\s+)?function\\s+(?:public\\.)?${fn}\\s*\\(`,
+    "i",
+  );
   if (!regex.test(allMigrationsSql)) {
     errors.push(`Função crítica ausente em supabase/migrations/: public.${fn}`);
   }
@@ -101,7 +106,9 @@ const fiscalFnPath = path.join(ROOT, "supabase/functions/nexapdv-fiscal/index.ts
 if (fs.existsSync(fiscalFnPath)) {
   const fiscalCode = fs.readFileSync(fiscalFnPath, "utf-8");
   if (fiscalCode.includes('.from("user_profiles")') && fiscalCode.includes('.eq("user_id"')) {
-    errors.push("supabase/functions/nexapdv-fiscal/index.ts ainda filtra 'user_id' em 'user_profiles' (o correto é 'id').");
+    errors.push(
+      "supabase/functions/nexapdv-fiscal/index.ts ainda filtra 'user_id' em 'user_profiles' (o correto é 'id').",
+    );
   }
 }
 
@@ -117,4 +124,6 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log("\n✅ 100% ALINHADO! Nenhuma divergência de nomenclatura, SQL cortado ou função ausente.");
+console.log(
+  "\n✅ 100% ALINHADO! Nenhuma divergência de nomenclatura, SQL cortado ou função ausente.",
+);

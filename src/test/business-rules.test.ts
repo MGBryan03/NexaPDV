@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  addProductToCart,
-  calculateCartTotals,
-  updateCartItemQty,
-} from "@/services/pdv.service";
+import { addProductToCart, calculateCartTotals, updateCartItemQty } from "@/services/pdv.service";
 import { formatSaleSummary } from "@/services/sales.service";
 import { finalizeSaleSchema, processRefundSchema } from "@/schemas/pdv.schema";
 import { formatAppError } from "@/utils/errors";
@@ -140,6 +136,8 @@ describe("Resumo Líquido de Vendas e Padronização de Erros", () => {
 
   it("padroniza mensagens técnicas de erro para o operador", () => {
     expect(formatAppError({ message: "Failed to fetch" })).toContain("Falha de conexão");
-    expect(formatAppError({ message: "permission denied for table x" })).toContain("Permissão negada");
+    expect(formatAppError({ message: "permission denied for table x" })).toContain(
+      "Permissão negada",
+    );
   });
 });

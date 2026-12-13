@@ -153,7 +153,9 @@ export function CouponsSection() {
                   <tr key={c.id}>
                     <td className="px-4 py-3 font-mono font-bold text-primary">{c.code}</td>
                     <td className="px-4 py-3 font-semibold">
-                      {c.discount_type === "percent" ? `${c.discount_value}%` : brl(c.discount_value)}
+                      {c.discount_type === "percent"
+                        ? `${c.discount_value}%`
+                        : brl(c.discount_value)}
                     </td>
                     <td className="px-4 py-3 text-xs">{brl(c.min_order_value)}</td>
                     <td className="px-4 py-3 text-xs">

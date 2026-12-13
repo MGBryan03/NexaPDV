@@ -59,17 +59,92 @@ function createInitialDemoSeed(resetCount = 0): DemoWorkspaceState {
       cnpjSandbox: "00.000.000/0001-91",
     },
     products: [
-      { id: "demo-p1", sku: "NEX-001", barcode: "7891000001011", name: "Café Especial Torrado 500g", category: "Mercearia", price: 24.9, cost: 14.5, stock: 48 },
-      { id: "demo-p2", sku: "NEX-002", barcode: "7891000001028", name: "Água Mineral sem Gás 500ml", category: "Bebidas", price: 3.5, cost: 1.2, stock: 120 },
-      { id: "demo-p3", sku: "NEX-003", barcode: "7891000001035", name: "Sanduíche Natural Integral", category: "Padaria & Lanches", price: 14.9, cost: 6.8, stock: 22 },
-      { id: "demo-p4", sku: "NEX-004", barcode: "7891000001042", name: "Suco Natural Laranja 300ml", category: "Bebidas", price: 8.5, cost: 3.4, stock: 35 },
-      { id: "demo-p5", sku: "NEX-005", barcode: "7891000001059", name: "Azeite Extra Virgem 500ml", category: "Mercearia", price: 42.0, cost: 27.0, stock: 18 },
-      { id: "demo-p6", sku: "NEX-006", barcode: "7891000001066", name: "Chocolate Artesanal 70% Cacau", category: "Doces", price: 16.5, cost: 8.2, stock: 30 },
+      {
+        id: "demo-p1",
+        sku: "NEX-001",
+        barcode: "7891000001011",
+        name: "Café Especial Torrado 500g",
+        category: "Mercearia",
+        price: 24.9,
+        cost: 14.5,
+        stock: 48,
+      },
+      {
+        id: "demo-p2",
+        sku: "NEX-002",
+        barcode: "7891000001028",
+        name: "Água Mineral sem Gás 500ml",
+        category: "Bebidas",
+        price: 3.5,
+        cost: 1.2,
+        stock: 120,
+      },
+      {
+        id: "demo-p3",
+        sku: "NEX-003",
+        barcode: "7891000001035",
+        name: "Sanduíche Natural Integral",
+        category: "Padaria & Lanches",
+        price: 14.9,
+        cost: 6.8,
+        stock: 22,
+      },
+      {
+        id: "demo-p4",
+        sku: "NEX-004",
+        barcode: "7891000001042",
+        name: "Suco Natural Laranja 300ml",
+        category: "Bebidas",
+        price: 8.5,
+        cost: 3.4,
+        stock: 35,
+      },
+      {
+        id: "demo-p5",
+        sku: "NEX-005",
+        barcode: "7891000001059",
+        name: "Azeite Extra Virgem 500ml",
+        category: "Mercearia",
+        price: 42.0,
+        cost: 27.0,
+        stock: 18,
+      },
+      {
+        id: "demo-p6",
+        sku: "NEX-006",
+        barcode: "7891000001066",
+        name: "Chocolate Artesanal 70% Cacau",
+        category: "Doces",
+        price: 16.5,
+        cost: 8.2,
+        stock: 30,
+      },
     ],
     customers: [
-      { id: "demo-c1", name: "Cliente Demonstração — Mariana Alves", document: "111.222.333-44", phone: "(11) 90000-0001", creditLimit: 500, balanceDue: 45.8 },
-      { id: "demo-c2", name: "Cliente Demonstração — Carlos Mendes", document: "222.333.444-55", phone: "(11) 90000-0002", creditLimit: 1000, balanceDue: 0 },
-      { id: "demo-c3", name: "Empresa Parceira Demo Ltda", document: "11.222.333/0001-81", phone: "(11) 90000-0003", creditLimit: 2500, balanceDue: 189.0 },
+      {
+        id: "demo-c1",
+        name: "Cliente Demonstração — Mariana Alves",
+        document: "111.222.333-44",
+        phone: "(11) 90000-0001",
+        creditLimit: 500,
+        balanceDue: 45.8,
+      },
+      {
+        id: "demo-c2",
+        name: "Cliente Demonstração — Carlos Mendes",
+        document: "222.333.444-55",
+        phone: "(11) 90000-0002",
+        creditLimit: 1000,
+        balanceDue: 0,
+      },
+      {
+        id: "demo-c3",
+        name: "Empresa Parceira Demo Ltda",
+        document: "11.222.333/0001-81",
+        phone: "(11) 90000-0003",
+        creditLimit: 2500,
+        balanceDue: 189.0,
+      },
     ],
     sales: [
       {
@@ -158,7 +233,7 @@ export function resetDemoEnvironment(): DemoWorkspaceState {
 export function assertNotDemoProductionBlocked(operationLabel: string): void {
   if (isDemoModeActive()) {
     throw new Error(
-      `Bloqueado no Ambiente Demonstrativo: "${operationLabel}" não pode se comunicar com serviços fiscais ou financeiros de produção.`
+      `Bloqueado no Ambiente Demonstrativo: "${operationLabel}" não pode se comunicar com serviços fiscais ou financeiros de produção.`,
     );
   }
 }

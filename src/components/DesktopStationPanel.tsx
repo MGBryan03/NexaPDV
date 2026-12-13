@@ -74,7 +74,10 @@ export function DesktopStationPanel() {
           Estação Desktop Windows (NexaPDV.exe)
         </div>
         <p className="text-xs text-muted-foreground">
-          Você está acessando pelo navegador web. No aplicativo desktop instalado no caixa Windows, este painel libera seleção direta de impressoras térmicas (58mm/80mm), abertura de gaveta RJ11, inicialização automática com o Windows, canais de atualização (Estável/Beta) e diagnóstico offline sanitizado.
+          Você está acessando pelo navegador web. No aplicativo desktop instalado no caixa Windows,
+          este painel libera seleção direta de impressoras térmicas (58mm/80mm), abertura de gaveta
+          RJ11, inicialização automática com o Windows, canais de atualização (Estável/Beta) e
+          diagnóstico offline sanitizado.
         </p>
       </div>
     );
@@ -96,7 +99,7 @@ export function DesktopStationPanel() {
     toast.success(
       res.openAtLogin
         ? "NexaPDV configurado para iniciar automaticamente com o Windows!"
-        : "Inicialização automática desativada."
+        : "Inicialização automática desativada.",
     );
     qc.invalidateQueries({ queryKey: ["desktop-station-info"] });
   }
@@ -106,7 +109,9 @@ export function DesktopStationPanel() {
     if (patch.paperWidth) {
       try {
         localStorage.setItem("nexapdv:paper-width", patch.paperWidth);
-      } catch {}
+      } catch {
+        // localStorage indisponível: a preferência já foi salva na estação.
+      }
     }
     toast.success("Preferências de impressão salvas nesta estação!");
     qc.invalidateQueries({ queryKey: ["desktop-station-info"] });
@@ -157,7 +162,7 @@ export function DesktopStationPanel() {
     toast.success(
       channel === "beta"
         ? "Terminal inscrito no canal BETA (piloto)."
-        : "Terminal configurado no canal ESTÁVEL (produção)."
+        : "Terminal configurado no canal ESTÁVEL (produção).",
     );
     qc.invalidateQueries({ queryKey: ["desktop-station-info"] });
   }
@@ -167,9 +172,13 @@ export function DesktopStationPanel() {
     try {
       const res = await window.nexaDesktop!.checkForUpdates();
       if (res?.updateInfo?.version && res.updateInfo.version !== activeStation.appVersion) {
-        toast.info(`Nova versão v${res.updateInfo.version} disponível no canal ${res.channel.toUpperCase()}!`);
+        toast.info(
+          `Nova versão v${res.updateInfo.version} disponível no canal ${res.channel.toUpperCase()}!`,
+        );
       } else {
-        toast.success(res?.message || `Estação já está na versão mais recente (v${activeStation.appVersion}).`);
+        toast.success(
+          res?.message || `Estação já está na versão mais recente (v${activeStation.appVersion}).`,
+        );
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao verificar atualizações.");
@@ -225,7 +234,8 @@ export function DesktopStationPanel() {
             </div>
             <p className="text-xs text-muted-foreground">
               ID: <span className="font-mono font-medium">{station.terminalId}</span> • Motor:{" "}
-              <span className="font-medium uppercase">{station.dbEngine}</span> (Schema v{station.schemaVersion || 2})
+              <span className="font-medium uppercase">{station.dbEngine}</span> (Schema v
+              {station.schemaVersion || 2})
             </p>
           </div>
         </div>
@@ -298,7 +308,12 @@ export function DesktopStationPanel() {
           </div>
 
           <div className="flex items-end">
-            <Button type="button" size="sm" onClick={handleSaveTerminalSetup} className="w-full text-xs">
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleSaveTerminalSetup}
+              className="w-full text-xs"
+            >
               Salvar Configuração do Terminal
             </Button>
           </div>
@@ -412,7 +427,8 @@ export function DesktopStationPanel() {
         <div className="flex items-center gap-2 text-xs">
           <Barcode className="h-4 w-4 text-primary shrink-0" />
           <span>
-            <strong>Teste de Leitor USB / Sem Fio (HID):</strong> clique no campo ao lado e bipe qualquer código EAN-13.
+            <strong>Teste de Leitor USB / Sem Fio (HID):</strong> clique no campo ao lado e bipe
+            qualquer código EAN-13.
           </span>
         </div>
         <input
@@ -443,7 +459,13 @@ export function DesktopStationPanel() {
         </label>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" variant="outline" className="text-xs gap-1.5" onClick={handleDiagnostics}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="text-xs gap-1.5"
+            onClick={handleDiagnostics}
+          >
             <Activity className="h-3.5 w-3.5" />
             Diagnóstico
           </Button>
@@ -457,7 +479,13 @@ export function DesktopStationPanel() {
             <Download className="h-3.5 w-3.5" />
             Exportar Relatório
           </Button>
-          <Button type="button" size="sm" variant="outline" className="text-xs gap-1.5" onClick={handleLoadLogs}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="text-xs gap-1.5"
+            onClick={handleLoadLogs}
+          >
             <FileText className="h-3.5 w-3.5" />
             Ver Logs
           </Button>
@@ -478,10 +506,12 @@ export function DesktopStationPanel() {
         <div className="rounded-xl border bg-muted/40 p-3 text-xs grid gap-2 sm:grid-cols-3">
           <div className="flex items-center gap-1.5">
             <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-            Banco Local: <strong>{diagnostics.dbOk ? `OK (${diagnostics.dbEngine})` : "Erro"}</strong>
+            Banco Local:{" "}
+            <strong>{diagnostics.dbOk ? `OK (${diagnostics.dbEngine})` : "Erro"}</strong>
           </div>
           <div>
-            Internet / Nuvem: <strong>{diagnostics.internetOnline ? "Online" : "Modo Offline"}</strong>
+            Internet / Nuvem:{" "}
+            <strong>{diagnostics.internetOnline ? "Online" : "Modo Offline"}</strong>
           </div>
           <div>
             Impressoras detectadas: <strong>{diagnostics.printersCount}</strong>
@@ -501,7 +531,9 @@ export function DesktopStationPanel() {
       {showLogs && (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold">Últimos eventos da estação ({logs.length} linhas — sanitizados)</span>
+            <span className="font-semibold">
+              Últimos eventos da estação ({logs.length} linhas — sanitizados)
+            </span>
             <button
               type="button"
               onClick={() => setShowLogs(false)}

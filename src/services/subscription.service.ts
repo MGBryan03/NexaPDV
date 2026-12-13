@@ -21,25 +21,26 @@ export function buildPixCopyPastePayload(params: {
   const cleanKey = params.pixKey.trim();
   if (!cleanKey) return "";
 
-  const cleanName = params.receiverName
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9 ]/g, "")
-    .toUpperCase()
-    .slice(0, 25) || "NEXAPDV";
+  const cleanName =
+    params.receiverName
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9 ]/g, "")
+      .toUpperCase()
+      .slice(0, 25) || "NEXAPDV";
 
-  const cleanCity = params.receiverCity
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9 ]/g, "")
-    .toUpperCase()
-    .slice(0, 15) || "SAO PAULO";
+  const cleanCity =
+    params.receiverCity
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9 ]/g, "")
+      .toUpperCase()
+      .slice(0, 15) || "SAO PAULO";
 
   const amountStr = params.amount.toFixed(2);
   const tx = params.txId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 20) || "NEXAPDV";
 
-  const tlv = (id: string, val: string) =>
-    `${id}${String(val.length).padStart(2, "0")}${val}`;
+  const tlv = (id: string, val: string) => `${id}${String(val.length).padStart(2, "0")}${val}`;
 
   const merchantAccount = tlv("26", `${tlv("00", "br.gov.bcb.pix")}${tlv("01", cleanKey)}`);
   const additionalData = tlv("62", tlv("05", tx));
@@ -142,19 +143,8 @@ export interface SaasAnnouncementBanner {
 }
 
 const DEFAULT_HIGHLIGHTS: Record<string, string[]> = {
-  essencial: [
-    "1 caixa",
-    "PDV completo",
-    "Estoque",
-    "Relatórios básicos",
-  ],
-  profissional: [
-    "Múltiplos caixas",
-    "Financeiro",
-    "CRM",
-    "Relatórios avançados",
-    "Fornecedores",
-  ],
+  essencial: ["1 caixa", "PDV completo", "Estoque", "Relatórios básicos"],
+  profissional: ["Múltiplos caixas", "Financeiro", "CRM", "Relatórios avançados", "Fornecedores"],
   empresarial: [
     "Múltiplas filiais",
     "API",
@@ -171,11 +161,7 @@ export async function getSubscriptionDashboard(companyId: string): Promise<{
   announcements: SaasAnnouncementBanner[];
 }> {
   const [subRes, plansRes, invRes, annRes] = await Promise.all([
-    supabase
-      .from("saas_subscriptions")
-      .select("*")
-      .eq("company_id", companyId)
-      .maybeSingle(),
+    supabase.from("saas_subscriptions").select("*").eq("company_id", companyId).maybeSingle(),
     supabase
       .from("saas_plans")
       .select("*")
@@ -218,7 +204,7 @@ export async function getSubscriptionDashboard(companyId: string): Promise<{
     subscription = created as CompanySubscriptionDetails;
   }
 
-const plans: PlanFeatureCard[] = (plansRes.data || []).map((p: any) => ({
+  const plans: PlanFeatureCard[] = (plansRes.data || []).map((p) => ({
     code: p.code,
     name: p.name,
     monthly_price: Number(p.monthly_price || 0),
@@ -227,7 +213,7 @@ const plans: PlanFeatureCard[] = (plansRes.data || []).map((p: any) => ({
     fiscal_included: Boolean(p.fiscal_included),
     highlights:
       Array.isArray(p.features) && p.features.length > 0
-        ? p.features
+        ? (p.features as string[])
         : DEFAULT_HIGHLIGHTS[p.code] || [
             `Até ${p.max_registers} caixa(s)`,
             `Até ${p.max_users} usuário(s)`,
@@ -243,7 +229,10 @@ const plans: PlanFeatureCard[] = (plansRes.data || []).map((p: any) => ({
   };
 }
 
-export async function applyPromoCoupon(companyId: string, rawCode: string): Promise<{
+export async function applyPromoCoupon(
+  companyId: string,
+  rawCode: string,
+): Promise<{
   code: string;
   discountPercent: number;
   description: string;
@@ -365,7 +354,9 @@ export async function processPaymentWebhookEvent(params: {
       sub?.expires_at && new Date(sub.expires_at) > new Date()
         ? new Date(sub.expires_at)
         : new Date();
-    const nextExpires = new Date(baseDate.getTime() + daysToAdd * 24 * 60 * 60 * 1000).toISOString();
+    const nextExpires = new Date(
+      baseDate.getTime() + daysToAdd * 24 * 60 * 60 * 1000,
+    ).toISOString();
 
     await supabase
       .from("saas_invoices")
@@ -450,7 +441,15 @@ export const COMMERCIAL_PLAN_TEMPLATES: CommercialPlanTemplate[] = [
     supportLevel: "Suporte prioritário",
     fiscalIncluded: false,
     ecommerceIncluded: false,
-    modules: ["pdv", "cash_register", "inventory_advanced", "permissions", "dashboard", "reports_advanced", "offline_desktop"],
+    modules: [
+      "pdv",
+      "cash_register",
+      "inventory_advanced",
+      "permissions",
+      "dashboard",
+      "reports_advanced",
+      "offline_desktop",
+    ],
   },
   {
     code: "business",
@@ -464,7 +463,16 @@ export const COMMERCIAL_PLAN_TEMPLATES: CommercialPlanTemplate[] = [
     supportLevel: "Suporte prioritário + Onboarding",
     fiscalIncluded: true,
     ecommerceIncluded: false,
-    modules: ["pdv", "financial_erp", "purchasing", "suppliers", "crm_credit", "loyalty", "fiscal_nfce_nfe", "offline_desktop"],
+    modules: [
+      "pdv",
+      "financial_erp",
+      "purchasing",
+      "suppliers",
+      "crm_credit",
+      "loyalty",
+      "fiscal_nfce_nfe",
+      "offline_desktop",
+    ],
   },
   {
     code: "enterprise",
@@ -506,7 +514,16 @@ export const COMMERCIAL_PLAN_TEMPLATES: CommercialPlanTemplate[] = [
     supportLevel: "Implantação assistida + SLA estendido",
     fiscalIncluded: true,
     ecommerceIncluded: true,
-    modules: ["pdv", "financial_erp", "ecommerce_storefront", "online_orders", "crm_credit", "fiscal_nfce_nfe", "offline_desktop", "integrations"],
+    modules: [
+      "pdv",
+      "financial_erp",
+      "ecommerce_storefront",
+      "online_orders",
+      "crm_credit",
+      "fiscal_nfce_nfe",
+      "offline_desktop",
+      "integrations",
+    ],
   },
 ];
 
@@ -528,14 +545,20 @@ export function resolveEffectiveContractPrice(params: {
   return params.catalogMonthlyPrice;
 }
 
-
 export interface CompanyLicenseState {
   valid: boolean;
   company_id?: string;
   plan_code: string;
   plan_name: string;
   raw_status: string;
-  effective_status: "active" | "trialing" | "grace_period" | "expired" | "suspended" | "pending_activation" | "invalid_company";
+  effective_status:
+    | "active"
+    | "trialing"
+    | "grace_period"
+    | "expired"
+    | "suspended"
+    | "pending_activation"
+    | "invalid_company";
   can_write_operations: boolean;
   can_read_and_export: boolean;
   can_sync_offline_pending: boolean;
@@ -555,7 +578,9 @@ export interface CompanyLicenseState {
   };
 }
 
-export async function fetchCompanyLicenseState(companyId: string): Promise<CompanyLicenseState | null> {
+export async function fetchCompanyLicenseState(
+  companyId: string,
+): Promise<CompanyLicenseState | null> {
   if (!companyId) return null;
   const { data, error } = await supabase.rpc("get_company_license_state", {
     _company_id: companyId,

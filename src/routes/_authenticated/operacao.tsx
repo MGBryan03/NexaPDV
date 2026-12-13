@@ -399,7 +399,12 @@ function SegmentOperationPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label>Modalidade</Label>
-                <Select value={deliveryMode} onValueChange={(v: any) => setDeliveryMode(v)}>
+                <Select
+                  value={deliveryMode}
+                  onValueChange={(v: string) =>
+                    setDeliveryMode(v as "pickup" | "delivery" | "table")
+                  }
+                >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>

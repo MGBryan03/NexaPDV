@@ -106,7 +106,7 @@ export async function listCustomersWithStats(): Promise<CustomerRecord[]> {
   });
 }
 export async function upsertCustomer(
-  payload: Partial<CustomerRecord> & { full_name: string }
+  payload: Partial<CustomerRecord> & { full_name: string },
 ): Promise<CustomerRecord> {
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
@@ -140,11 +140,7 @@ export async function upsertCustomer(
     return data as CustomerRecord;
   }
 
-  const { data, error } = await supabase
-    .from("customers")
-    .insert(clean)
-    .select()
-    .single();
+  const { data, error } = await supabase.from("customers").insert(clean).select().single();
   if (error) throw error;
   return data as CustomerRecord;
 }
@@ -204,7 +200,7 @@ export async function addCustomerLedgerEntry(params: {
   if (params.kind === "fiado_debit") {
     if (params.customer.credit_limit > 0 && nextFiado + amt > params.customer.credit_limit) {
       throw new Error(
-        `Limite de crédito excedido (Limite: R$ ${params.customer.credit_limit.toFixed(2)}).`
+        `Limite de crédito excedido (Limite: R$ ${params.customer.credit_limit.toFixed(2)}).`,
       );
     }
     nextFiado += amt;
@@ -303,7 +299,7 @@ export async function toggleCouponStatus(id: string, active: boolean) {
 }
 
 export async function exportCustomerPersonalData(customerId: string, reason: string) {
-  const { data, error } = await (supabase.rpc as any)("export_customer_personal_data", {
+  const { data, error } = await supabase.rpc("export_customer_personal_data", {
     p_customer_id: customerId,
     p_reason: reason,
   });
@@ -315,7 +311,7 @@ export async function anonymizeCustomerData(
   customerId: string,
   reason = "Solicitação de exclusão/anonimização pelo titular (LGPD Art. 18, VI)",
 ) {
-  const { data, error } = await (supabase.rpc as any)("process_customer_lgpd_erasure", {
+  const { data, error } = await supabase.rpc("process_customer_lgpd_erasure", {
     p_customer_id: customerId,
     p_reason: reason,
   });
@@ -324,7 +320,7 @@ export async function anonymizeCustomerData(
 }
 
 export async function recoverCustomerSnapshot(snapshotId: string, reason: string) {
-  const { data, error } = await (supabase.rpc as any)("recover_customer_snapshot", {
+  const { data, error } = await supabase.rpc("recover_customer_snapshot", {
     p_snapshot_id: snapshotId,
     p_reason: reason,
   });

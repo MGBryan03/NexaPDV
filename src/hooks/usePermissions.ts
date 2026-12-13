@@ -1,4 +1,7 @@
-import { fetchCompanyLicenseState, type CompanyLicenseState } from "@/services/subscription.service";
+import {
+  fetchCompanyLicenseState,
+  type CompanyLicenseState,
+} from "@/services/subscription.service";
 import { useQuery } from "@tanstack/react-query";
 import { fetchMyPermissions } from "@/repositories/team.repository";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,7 +16,9 @@ const PLAN_WEIGHT: Record<PlanTier, number> = {
 };
 
 function normalizePlanTier(raw: unknown): PlanTier {
-  const val = String(raw || "essencial").trim().toLowerCase();
+  const val = String(raw || "essencial")
+    .trim()
+    .toLowerCase();
   if (val.includes("enterprise") || val.includes("empresarial")) return "enterprise";
   if (val.includes("business")) return "business";
   if (val.includes("pro") || val.includes("profissional")) return "pro";
@@ -21,7 +26,11 @@ function normalizePlanTier(raw: unknown): PlanTier {
 }
 
 export function usePermissions() {
-  const { data: permissions, isLoading: loadingPerms, refetch } = useQuery({
+  const {
+    data: permissions,
+    isLoading: loadingPerms,
+    refetch,
+  } = useQuery({
     queryKey: ["my-permissions"],
     queryFn: fetchMyPermissions,
     staleTime: 1000 * 30,
@@ -49,7 +58,7 @@ export function usePermissions() {
         .eq("id", session.user.id)
         .maybeSingle();
 
-      const isSuperadmin = Boolean((profile as any)?.is_superadmin);
+      const isSuperadmin = Boolean(profile?.is_superadmin);
       if (!profile?.company_id) {
         return {
           isSuperadmin,
@@ -72,15 +81,22 @@ export function usePermissions() {
           .maybeSingle(),
       ]);
 
-      const rawPlan = (sub as any)?.plan_code || (comp as any)?.plan_code || "essencial";
+      // plan_code/fiscal_enabled ainda não constam nos tipos gerados de companies.
+      const companyPlan = comp as unknown as {
+        plan_code?: string | null;
+        fiscal_enabled?: boolean | null;
+        enabled_modules?: unknown;
+      } | null;
+
+      const rawPlan = sub?.plan_code || companyPlan?.plan_code || "essencial";
       const planCode = normalizePlanTier(rawPlan);
 
-      const enabledModules = Array.isArray((comp as any)?.enabled_modules)
-        ? ((comp as any).enabled_modules as string[])
+      const enabledModules = Array.isArray(companyPlan?.enabled_modules)
+        ? (companyPlan.enabled_modules as string[])
         : [];
 
       const fiscalIncluded = Boolean(
-        (comp as any)?.fiscal_enabled || enabledModules.includes("fiscal")
+        companyPlan?.fiscal_enabled || enabledModules.includes("fiscal"),
       );
 
       return {
@@ -110,10 +126,7 @@ export function usePermissions() {
     // Contexto de Plano & SuperAdmin
     isSuperadmin,
     planCode,
-    fiscalIncluded:
-      isSuperadmin ||
-      hasMinPlan("business") ||
-      Boolean(planContext?.fiscalIncluded),
+    fiscalIncluded: isSuperadmin || hasMinPlan("business") || Boolean(planContext?.fiscalIncluded),
     hasMinPlan,
     hasPlanPro: hasMinPlan("pro"),
     hasPlanBusiness: hasMinPlan("business"),

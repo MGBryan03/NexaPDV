@@ -12,12 +12,37 @@ const files = fs
 
 const knownTables = new Set<string>(["users", "sessions", "buckets", "objects"]);
 const knownFunctions = new Set<string>([
-  "gen_random_uuid", "now", "coalesce", "nullif", "greatest", "least",
-  "round", "abs", "lower", "upper", "trim", "length", "substr",
-  "regexp_replace", "md5", "format", "jsonb_build_object", "jsonb_agg",
-  "jsonb_array_elements", "jsonb_array_length", "to_jsonb", "row_to_json",
-  "date_trunc", "make_interval", "set_config", "current_setting",
-  "uid", "jwt", "role", "similarity", "show_trgm",
+  "gen_random_uuid",
+  "now",
+  "coalesce",
+  "nullif",
+  "greatest",
+  "least",
+  "round",
+  "abs",
+  "lower",
+  "upper",
+  "trim",
+  "length",
+  "substr",
+  "regexp_replace",
+  "md5",
+  "format",
+  "jsonb_build_object",
+  "jsonb_agg",
+  "jsonb_array_elements",
+  "jsonb_array_length",
+  "to_jsonb",
+  "row_to_json",
+  "date_trunc",
+  "make_interval",
+  "set_config",
+  "current_setting",
+  "uid",
+  "jwt",
+  "role",
+  "similarity",
+  "show_trgm",
 ]);
 
 type Issue = { file: string; type: string; target: string; detail: string };
@@ -38,18 +63,29 @@ for (const file of files) {
   const fileIssuesBefore = issues.length;
 
   // 1. Tabelas criadas
-  const createdTables = [...cleanSql.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?["']?([a-zA-Z0-9_]+)["']?/gi)]
+  const createdTables = [
+    ...cleanSql.matchAll(
+      /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?["']?([a-zA-Z0-9_]+)["']?/gi,
+    ),
+  ]
     .map((m) => m[1].toLowerCase())
     .filter((t) => t !== "public");
   for (const t of createdTables) knownTables.add(t);
 
   // 2. Funções criadas
-  const createdFuncs = [...cleanSql.matchAll(/create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?["']?([a-zA-Z0-9_]+)["']?\s*\(/gi)]
-    .map((m) => m[1].toLowerCase());
+  const createdFuncs = [
+    ...cleanSql.matchAll(
+      /create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?["']?([a-zA-Z0-9_]+)["']?\s*\(/gi,
+    ),
+  ].map((m) => m[1].toLowerCase());
   for (const f of createdFuncs) knownFunctions.add(f);
 
   // 3. ALTER TABLE (ignora placeholders dinâmicos %I)
-  const alterMatches = [...cleanSql.matchAll(/alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?public\.([a-zA-Z0-9_]+)\b/gi)];
+  const alterMatches = [
+    ...cleanSql.matchAll(
+      /alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?public\.([a-zA-Z0-9_]+)\b/gi,
+    ),
+  ];
   for (const m of alterMatches) {
     const tbl = m[1].toLowerCase();
     if (!knownTables.has(tbl)) {
@@ -77,7 +113,9 @@ for (const file of files) {
   }
 
   // 5. CREATE POLICY (ignora placeholders dinâmicos %I)
-  const policyMatches = [...cleanSql.matchAll(/create\s+policy\s+["'][^"']+["']\s+on\s+public\.([a-zA-Z0-9_]+)\b/gi)];
+  const policyMatches = [
+    ...cleanSql.matchAll(/create\s+policy\s+["'][^"']+["']\s+on\s+public\.([a-zA-Z0-9_]+)\b/gi),
+  ];
   for (const m of policyMatches) {
     const tbl = m[1].toLowerCase();
     if (!knownTables.has(tbl)) {
@@ -91,7 +129,11 @@ for (const file of files) {
   }
 
   // 6. CREATE TRIGGER -> tabela e EXECUTE FUNCTION
-  const triggerBlocks = [...cleanSql.matchAll(/create\s+(?:constraint\s+)?trigger\s+["']?([a-zA-Z0-9_]+)["']?[\s\S]*?\bon\s+public\.([a-zA-Z0-9_]+)\b[\s\S]*?execute\s+(?:function|procedure)\s+public\.([a-zA-Z0-9_]+)\s*\(/gi)];
+  const triggerBlocks = [
+    ...cleanSql.matchAll(
+      /create\s+(?:constraint\s+)?trigger\s+["']?([a-zA-Z0-9_]+)["']?[\s\S]*?\bon\s+public\.([a-zA-Z0-9_]+)\b[\s\S]*?execute\s+(?:function|procedure)\s+public\.([a-zA-Z0-9_]+)\s*\(/gi,
+    ),
+  ];
   for (const m of triggerBlocks) {
     const trgName = m[1];
     const tbl = m[2].toLowerCase();
@@ -115,7 +157,9 @@ for (const file of files) {
   }
 
   // 7. GRANT EXECUTE ON FUNCTION public.fn(...) antes da definição
-  const grantMatches = [...cleanSql.matchAll(/grant\s+execute\s+on\s+function\s+public\.([a-zA-Z0-9_]+)\s*\(/gi)];
+  const grantMatches = [
+    ...cleanSql.matchAll(/grant\s+execute\s+on\s+function\s+public\.([a-zA-Z0-9_]+)\s*\(/gi),
+  ];
   for (const m of grantMatches) {
     const fn = m[1].toLowerCase();
     if (!knownFunctions.has(fn)) {

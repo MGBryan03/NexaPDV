@@ -8,13 +8,7 @@ interface BarPoint {
   count: number;
 }
 
-export function RevenueBarChart({
-  title,
-  series,
-}: {
-  title: string;
-  series: BarPoint[];
-}) {
+export function RevenueBarChart({ title, series }: { title: string; series: BarPoint[] }) {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   const maxRaw = Math.max(...series.map((s) => s.value), 10);
@@ -74,7 +68,9 @@ export function RevenueBarChart({
                         <span>Faturamento</span>
                         <span className="font-bold text-foreground">{brl(point.value)}</span>
                       </div>
-                      <div className="text-[10px] text-muted-foreground">{point.count} venda(s)</div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {point.count} venda(s)
+                      </div>
                     </div>
                   )}
 
@@ -129,7 +125,9 @@ export function PaymentDonutChart({ items }: { items: PaymentSlice[] }) {
     <div className="rounded-2xl border bg-card p-5 shadow-xs flex flex-col justify-between">
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-base font-bold tracking-tight">Vendas por forma de pagamento</h3>
-        <span className="text-xs font-semibold text-muted-foreground">Total: {brl(grandTotal)}</span>
+        <span className="text-xs font-semibold text-muted-foreground">
+          Total: {brl(grandTotal)}
+        </span>
       </div>
 
       {items.length === 0 ? (
@@ -175,7 +173,9 @@ export function PaymentDonutChart({ items }: { items: PaymentSlice[] }) {
                     {items[activeIdx].label}
                   </span>
                   <span className="text-sm font-bold">{brl(items[activeIdx].total)}</span>
-                  <span className="text-[11px] font-bold text-primary">{items[activeIdx].pct}%</span>
+                  <span className="text-[11px] font-bold text-primary">
+                    {items[activeIdx].pct}%
+                  </span>
                 </>
               ) : (
                 <>

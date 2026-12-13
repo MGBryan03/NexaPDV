@@ -5,18 +5,42 @@ const ROOT = process.cwd();
 const INVENTORY_PATH = path.join(ROOT, "docs/inventory/supabase-dev-inventory.json");
 const REPORT_PATH = path.join(ROOT, "docs/PHASE36-3-NAMING-AUDIT.md");
 
-const inventory = fs.existsSync(INVENTORY_PATH)
+interface InventoryColumn {
+  schema?: string;
+  table?: string;
+  column?: string;
+  data_type?: string;
+  is_nullable?: boolean | string;
+  column_default?: string | null;
+}
+
+interface NamingInventory {
+  columns?: InventoryColumn[];
+  tables?: unknown[];
+  functions_and_rpcs?: unknown[];
+}
+
+const inventory: NamingInventory = fs.existsSync(INVENTORY_PATH)
   ? JSON.parse(fs.readFileSync(INVENTORY_PATH, "utf-8"))
   : { columns: [], tables: [], functions_and_rpcs: [] };
 
 // 1. Verifica colunas reais no Supabase Dev para as tabelas críticas
-const targetTables = ["products", "product_variants", "companies", "user_profiles", "company_users"];
+const targetTables = [
+  "products",
+  "product_variants",
+  "companies",
+  "user_profiles",
+  "company_users",
+];
 const remoteColumnsSummary: Record<string, string[]> = {};
 
 for (const tbl of targetTables) {
   const cols = (inventory.columns || [])
-    .filter((c: any) => c.schema === "public" && c.table === tbl)
-    .map((c: any) => `${c.column} (${c.data_type}, nullable=${c.is_nullable}, default=${c.column_default ?? "null"})`);
+    .filter((c) => c.schema === "public" && c.table === tbl)
+    .map(
+      (c) =>
+        `${c.column} (${c.data_type}, nullable=${c.is_nullable}, default=${c.column_default ?? "null"})`,
+    );
   remoteColumnsSummary[tbl] = cols;
 }
 
@@ -46,13 +70,13 @@ const termsToSearch = [
   "cost_price",
   ".cost",
   "cost:",
-  "\"cost\"",
+  '"cost"',
   "'cost'",
   // Divergência 2: Estoque
   "stock_qty",
   ".stock",
   "stock:",
-  "\"stock\"",
+  '"stock"',
   "'stock'",
   // Divergência 3: Segmento
   "business_segment",

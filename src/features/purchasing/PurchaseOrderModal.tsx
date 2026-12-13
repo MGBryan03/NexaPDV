@@ -2,11 +2,14 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import { createPurchaseOrder, type SupplierRecord } from "@/services/purchasing.service";
 import {
-  createPurchaseOrder,
-  type SupplierRecord,
-} from "@/services/purchasing.service";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { brl, errMsg } from "@/utils/format";
@@ -146,11 +149,13 @@ export function PurchaseOrderModal({
                 className="h-9 w-full rounded-md border bg-background px-2.5 text-xs"
               >
                 <option value="">-- Selecione ou digite ao lado --</option>
-                {suppliers.filter((s) => s.active).map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} {s.cnpj ? `(${s.cnpj})` : ""}
-                  </option>
-                ))}
+                {suppliers
+                  .filter((s) => s.active)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} {s.cnpj ? `(${s.cnpj})` : ""}
+                    </option>
+                  ))}
               </select>
             </div>
             <div>
@@ -195,7 +200,9 @@ export function PurchaseOrderModal({
 
           {/* Adicionar Produto */}
           <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
-            <div className="text-xs font-bold uppercase text-muted-foreground">Adicionar Mercadoria</div>
+            <div className="text-xs font-bold uppercase text-muted-foreground">
+              Adicionar Mercadoria
+            </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
               <select
                 value={selectedProductId}
@@ -258,7 +265,9 @@ export function PurchaseOrderModal({
                       <td className="px-3 py-2 font-medium">{it.product_name}</td>
                       <td className="px-3 py-2 text-right">{it.quantity}</td>
                       <td className="px-3 py-2 text-right">{brl(it.unit_cost)}</td>
-                      <td className="px-3 py-2 text-right font-bold">{brl(it.quantity * it.unit_cost)}</td>
+                      <td className="px-3 py-2 text-right font-bold">
+                        {brl(it.quantity * it.unit_cost)}
+                      </td>
                       <td className="px-3 py-2 text-right">
                         <button
                           type="button"

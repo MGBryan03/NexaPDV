@@ -11,7 +11,8 @@ export async function fetchCompanySales(): Promise<Sale[]> {
 
   const { data, error } = await supabase
     .from("sales")
-    .select(`
+    .select(
+      `
       id,
       number,
       status,
@@ -52,7 +53,8 @@ export async function fetchCompanySales(): Promise<Sale[]> {
           )
         )
       )
-    `)
+    `,
+    )
     .eq("company_id", companyId)
     .order("created_at", { ascending: false });
 

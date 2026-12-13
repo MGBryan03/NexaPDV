@@ -39,7 +39,7 @@ if (fs.existsSync(DRIZZLE_MIGRATIONS_DIR)) {
   const unauthorizedDrizzleMigrations = drizzleSqlFiles.filter((f) => f !== "0000_migration.sql");
   if (unauthorizedDrizzleMigrations.length > 0) {
     errors.push(
-      `Conflito de fonte de verdade: novas migrations detectadas em 'drizzle/migrations/': ${unauthorizedDrizzleMigrations.join(", ")}. Mova para 'supabase/migrations/'.`
+      `Conflito de fonte de verdade: novas migrations detectadas em 'drizzle/migrations/': ${unauthorizedDrizzleMigrations.join(", ")}. Mova para 'supabase/migrations/'.`,
     );
   } else {
     console.log("✅ Histórico legado Drizzle preservado sem conflitos DDL.");

@@ -16,7 +16,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
-import { BUSINESS_SEGMENT_LIST, getSegmentDefinition, type BusinessSegmentId } from "@/config/business-segments";
+import {
+  BUSINESS_SEGMENT_LIST,
+  getSegmentDefinition,
+  type BusinessSegmentId,
+} from "@/config/business-segments";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,23 +42,82 @@ interface OnboardingMilestone {
   stepNumber: number;
   title: string;
   description: string;
-  routeTo?: string;
+  routeTo?: "/minha-assinatura" | "/usuarios" | "/produtos" | "/integracoes" | "/suporte" | "/pdv";
 }
 
 const ONBOARDING_13_STEPS: OnboardingMilestone[] = [
-  { stepNumber: 1, title: "1. Cadastro do estabelecimento", description: "Conta empresarial criada e isolada." },
-  { stepNumber: 2, title: "2. Seleção do segmento", description: "Perfil operacional do ramo de atividade." },
-  { stepNumber: 3, title: "3. Configuração da empresa", description: "Nome fantasia, endereço e contato no cupom." },
-  { stepNumber: 4, title: "4. Definição do plano", description: "Licença comercial e limites ativos.", routeTo: "/minha-assinatura" },
-  { stepNumber: 5, title: "5. Cadastro de operadores", description: "Usuários e permissões por cargo.", routeTo: "/usuarios" },
-  { stepNumber: 6, title: "6. Importação de produtos", description: "Cadastro manual ou via planilha CSV.", routeTo: "/produtos" },
-  { stepNumber: 7, title: "7. Configuração de estoque inicial", description: "Saldos iniciais e estoque mínimo.", routeTo: "/produtos" },
-  { stepNumber: 8, title: "8. Configuração de pagamentos", description: "Chave PIX, dinheiro, cartão e crediário." },
-  { stepNumber: 9, title: "9. Configuração de impressoras", description: "Bobina térmica 58mm ou 80mm e teste." },
-  { stepNumber: 10, title: "10. Instalação dos terminais", description: "App Windows Desktop ou navegador PDV.", routeTo: "/integracoes" },
-  { stepNumber: 11, title: "11. Treinamento da equipe", description: "Guia rápido de caixa, vendas e fechamento.", routeTo: "/suporte" },
-  { stepNumber: 12, title: "12. Venda de teste", description: "Abertura de turno e venda piloto.", routeTo: "/pdv" },
-  { stepNumber: 13, title: "13. Liberação da operação", description: "Estação homologada para vendas reais." },
+  {
+    stepNumber: 1,
+    title: "1. Cadastro do estabelecimento",
+    description: "Conta empresarial criada e isolada.",
+  },
+  {
+    stepNumber: 2,
+    title: "2. Seleção do segmento",
+    description: "Perfil operacional do ramo de atividade.",
+  },
+  {
+    stepNumber: 3,
+    title: "3. Configuração da empresa",
+    description: "Nome fantasia, endereço e contato no cupom.",
+  },
+  {
+    stepNumber: 4,
+    title: "4. Definição do plano",
+    description: "Licença comercial e limites ativos.",
+    routeTo: "/minha-assinatura",
+  },
+  {
+    stepNumber: 5,
+    title: "5. Cadastro de operadores",
+    description: "Usuários e permissões por cargo.",
+    routeTo: "/usuarios",
+  },
+  {
+    stepNumber: 6,
+    title: "6. Importação de produtos",
+    description: "Cadastro manual ou via planilha CSV.",
+    routeTo: "/produtos",
+  },
+  {
+    stepNumber: 7,
+    title: "7. Configuração de estoque inicial",
+    description: "Saldos iniciais e estoque mínimo.",
+    routeTo: "/produtos",
+  },
+  {
+    stepNumber: 8,
+    title: "8. Configuração de pagamentos",
+    description: "Chave PIX, dinheiro, cartão e crediário.",
+  },
+  {
+    stepNumber: 9,
+    title: "9. Configuração de impressoras",
+    description: "Bobina térmica 58mm ou 80mm e teste.",
+  },
+  {
+    stepNumber: 10,
+    title: "10. Instalação dos terminais",
+    description: "App Windows Desktop ou navegador PDV.",
+    routeTo: "/integracoes",
+  },
+  {
+    stepNumber: 11,
+    title: "11. Treinamento da equipe",
+    description: "Guia rápido de caixa, vendas e fechamento.",
+    routeTo: "/suporte",
+  },
+  {
+    stepNumber: 12,
+    title: "12. Venda de teste",
+    description: "Abertura de turno e venda piloto.",
+    routeTo: "/pdv",
+  },
+  {
+    stepNumber: 13,
+    title: "13. Liberação da operação",
+    description: "Estação homologada para vendas reais.",
+  },
 ];
 
 function OnboardingWizardPage() {
@@ -86,7 +149,9 @@ function OnboardingWizardPage() {
         try {
           const savedChecks = localStorage.getItem(`nexapdv:onboarding-checks:${compId}`);
           if (savedChecks) setCompletedMilestones(JSON.parse(savedChecks));
-        } catch {}
+        } catch {
+          // localStorage indisponível ou dado corrompido: mantém os marcos padrão.
+        }
 
         const [{ data: comp }, receiptCfg] = await Promise.all([
           supabase.from("companies").select("*").eq("id", compId).single(),
@@ -96,14 +161,14 @@ function OnboardingWizardPage() {
         setStoreName(
           receiptCfg.store_name && receiptCfg.store_name !== "SUA EMPRESA"
             ? receiptCfg.store_name
-            : comp?.name || ""
+            : comp?.name || "",
         );
-        if ((comp as any)?.business_segment) {
-          setSegment((comp as any).business_segment as BusinessSegmentId);
+        if (comp?.business_segment) {
+          setSegment(comp.business_segment as BusinessSegmentId);
         }
-        setPhone(receiptCfg.phone || (comp as any)?.phone || "");
-        setPixKey(receiptCfg.pix_key || (comp as any)?.pix_key || "");
-        setAddress(receiptCfg.address || (comp as any)?.address || "");
+        setPhone(receiptCfg.phone || comp?.phone || "");
+        setPixKey(receiptCfg.pix_key || comp?.pix_key || "");
+        setAddress(receiptCfg.address || comp?.address || "");
         if (receiptCfg.paper_width === "58mm" || receiptCfg.paper_width === "80mm") {
           setPrinterWidth(receiptCfg.paper_width);
         }
@@ -118,7 +183,9 @@ function OnboardingWizardPage() {
       if (companyId) {
         try {
           localStorage.setItem(`nexapdv:onboarding-checks:${companyId}`, JSON.stringify(merged));
-        } catch {}
+        } catch {
+          // localStorage indisponível: os marcos ficam apenas em memória.
+        }
       }
       return merged;
     });
@@ -130,7 +197,9 @@ function OnboardingWizardPage() {
       if (companyId) {
         try {
           localStorage.setItem(`nexapdv:onboarding-checks:${companyId}`, JSON.stringify(next));
-        } catch {}
+        } catch {
+          // localStorage indisponível: os marcos ficam apenas em memória.
+        }
       }
       return next;
     });
@@ -171,8 +240,8 @@ function OnboardingWizardPage() {
       qc.invalidateQueries({ queryKey: ["receipt-settings"] });
       toast.success("Segmento, dados da loja, pagamentos e impressora configurados!");
       setStep(2);
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao salvar dados da loja.");
+    } catch (err) {
+      toast.error((err as Error)?.message || "Erro ao salvar dados da loja.");
     } finally {
       setSavingStore(false);
     }
@@ -255,8 +324,8 @@ function OnboardingWizardPage() {
       markMilestonesDone([6, 7]);
       toast.success(`${payload.length} produtos e estoque inicial importados com sucesso!`);
       setStep(3);
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao importar produtos.");
+    } catch (err) {
+      toast.error((err as Error)?.message || "Erro ao importar produtos.");
     } finally {
       setImportingProducts(false);
     }
@@ -270,13 +339,12 @@ function OnboardingWizardPage() {
             Assistente de Implantação Comercial — NexaPDV
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
-            Configure sua empresa, importe seu catálogo com segurança e valide todas as 13 etapas antes de liberar o caixa.
+            Configure sua empresa, importe seu catálogo com segurança e valide todas as 13 etapas
+            antes de liberar o caixa.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="secondary">
-            {completedMilestones.length}/13 etapas concluídas
-          </Badge>
+          <Badge variant="secondary">{completedMilestones.length}/13 etapas concluídas</Badge>
           <Badge variant="outline">Passo {step} de 3</Badge>
         </div>
       </div>
@@ -318,7 +386,9 @@ function OnboardingWizardPage() {
 
       {step === 1 && (
         <form onSubmit={handleSaveStoreConfig} className="rounded-xl border bg-card p-6 space-y-4">
-          <h2 className="text-base font-bold">1. Dados do Estabelecimento, Segmento, Pagamentos & Impressora</h2>
+          <h2 className="text-base font-bold">
+            1. Dados do Estabelecimento, Segmento, Pagamentos & Impressora
+          </h2>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
@@ -398,12 +468,21 @@ function OnboardingWizardPage() {
         <div className="rounded-xl border bg-card p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-bold">2. Importação Segura de Produtos e Estoque Inicial (.CSV)</h2>
+              <h2 className="text-base font-bold">
+                2. Importação Segura de Produtos e Estoque Inicial (.CSV)
+              </h2>
               <p className="text-xs text-muted-foreground">
-                Importe seus produtos existentes com preço de venda, custo e saldo inicial de estoque.
+                Importe seus produtos existentes com preço de venda, custo e saldo inicial de
+                estoque.
               </p>
             </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleDownloadTemplateCsv} className="gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleDownloadTemplateCsv}
+              className="gap-2"
+            >
               <Download className="h-4 w-4" />
               Baixar Planilha Modelo (.csv)
             </Button>
@@ -472,7 +551,8 @@ function OnboardingWizardPage() {
           <CheckCircle2 className="h-10 w-10 text-emerald-500 mx-auto" />
           <h2 className="text-lg font-bold">Configuração Base Concluída!</h2>
           <p className="text-xs text-muted-foreground max-w-lg mx-auto">
-            Revise abaixo o roteiro completo de 13 etapas de implantação, realize uma venda de teste no PDV e libere a operação comercial.
+            Revise abaixo o roteiro completo de 13 etapas de implantação, realize uma venda de teste
+            no PDV e libere a operação comercial.
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
@@ -534,7 +614,7 @@ function OnboardingWizardPage() {
                 {item.routeTo && (
                   <button
                     type="button"
-                    onClick={() => navigate({ to: item.routeTo as any })}
+                    onClick={() => item.routeTo && navigate({ to: item.routeTo })}
                     className="self-end inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
                   >
                     Abrir módulo <ExternalLink className="h-3 w-3" />

@@ -18,8 +18,7 @@ export const Route = createFileRoute("/download")({
 });
 
 const APP_VERSION = "1.0.0";
-const INSTALLER_URL =
-  "https://github.com";
+const INSTALLER_URL = "https://github.com";
 
 const CHANGELOG = [
   {

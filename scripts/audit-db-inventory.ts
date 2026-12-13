@@ -11,7 +11,42 @@ if (!fs.existsSync(INVENTORY_PATH)) {
   process.exit(1);
 }
 
-const rawInventory = JSON.parse(fs.readFileSync(INVENTORY_PATH, "utf-8"));
+interface InventoryTable {
+  schema?: string;
+  table?: string;
+  rls_enabled?: boolean;
+}
+
+interface InventoryNamed {
+  name?: string;
+}
+
+interface InventoryBucket {
+  name?: string;
+  public?: boolean;
+}
+
+interface InventoryExtension {
+  name?: string;
+  version?: string;
+}
+
+interface SupabaseInventory {
+  exported_at?: string;
+  tables?: InventoryTable[];
+  columns?: { schema?: string }[];
+  constraints?: unknown[];
+  indexes?: unknown[];
+  triggers?: unknown[];
+  functions_and_rpcs?: InventoryNamed[];
+  views?: InventoryNamed[];
+  enums?: InventoryNamed[];
+  rls_policies?: unknown[];
+  storage_buckets?: InventoryBucket[];
+  extensions?: InventoryExtension[];
+}
+
+const rawInventory: SupabaseInventory = JSON.parse(fs.readFileSync(INVENTORY_PATH, "utf-8"));
 
 function walkFiles(dir: string, exts: string[]): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -44,24 +79,24 @@ function extractMatches(text: string, regex: RegExp): Set<string> {
 // 1. Dados do Supabase Remoto (Dev)
 const remotePublicTables = new Set<string>(
   (rawInventory.tables || [])
-    .filter((t: any) => t.schema === "public")
-    .map((t: any) => String(t.table).toLowerCase())
+    .filter((t) => t.schema === "public")
+    .map((t) => String(t.table).toLowerCase()),
 );
 
 const remoteTablesWithoutRls = (rawInventory.tables || []).filter(
-  (t: any) => t.schema === "public" && !t.rls_enabled
+  (t) => t.schema === "public" && !t.rls_enabled,
 );
 
 const remoteFunctions = new Set<string>(
-  (rawInventory.functions_and_rpcs || []).map((f: any) => String(f.name).toLowerCase())
+  (rawInventory.functions_and_rpcs || []).map((f) => String(f.name).toLowerCase()),
 );
 
 const remoteViews = new Set<string>(
-  (rawInventory.views || []).map((v: any) => String(v.name).toLowerCase())
+  (rawInventory.views || []).map((v) => String(v.name).toLowerCase()),
 );
 
 const remoteEnums = new Set<string>(
-  (rawInventory.enums || []).map((e: any) => String(e.name).toLowerCase())
+  (rawInventory.enums || []).map((e) => String(e.name).toLowerCase()),
 );
 
 // 2. Supabase Migrations
@@ -70,32 +105,30 @@ const supabaseMigrationsSql = readAllText(supabaseMigrationFiles);
 
 const migrationCreatedTables = extractMatches(
   supabaseMigrationsSql,
-  /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?([a-zA-Z0-9_"]+)/gi
+  /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?([a-zA-Z0-9_"]+)/gi,
 );
 
 const migrationCreatedFunctions = extractMatches(
   supabaseMigrationsSql,
-  /create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?([a-zA-Z0-9_"]+)/gi
+  /create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?([a-zA-Z0-9_"]+)/gi,
 );
 
 const migrationCreatedViews = extractMatches(
   supabaseMigrationsSql,
-  /create\s+(?:or\s+replace\s+)?view\s+(?:public\.)?([a-zA-Z0-9_"]+)/gi
+  /create\s+(?:or\s+replace\s+)?view\s+(?:public\.)?([a-zA-Z0-9_"]+)/gi,
 );
 
 const migrationCreatedEnums = extractMatches(
   supabaseMigrationsSql,
-  /create\s+type\s+(?:public\.)?([a-zA-Z0-9_"]+)\s+as\s+enum/gi
+  /create\s+type\s+(?:public\.)?([a-zA-Z0-9_"]+)\s+as\s+enum/gi,
 );
 
 // 3. Drizzle (se existir)
-const drizzleFiles = [
-  ...walkFiles(path.join(ROOT, "drizzle"), [".ts", ".sql"]),
-];
+const drizzleFiles = [...walkFiles(path.join(ROOT, "drizzle"), [".ts", ".sql"])];
 const drizzleText = readAllText(drizzleFiles);
 const drizzleTables = extractMatches(
   drizzleText,
-  /(?:pgTable|mysqlTable|sqliteTable|create\s+table\s+(?:if\s+not\s+exists\s+)?)\s*\(?\s*["'`]([a-zA-Z0-9_]+)["'`]/gi
+  /(?:pgTable|mysqlTable|sqliteTable|create\s+table\s+(?:if\s+not\s+exists\s+)?)\s*\(?\s*["'`]([a-zA-Z0-9_]+)["'`]/gi,
 );
 
 // 4. Tipagens TypeScript (src/integrations/supabase/types.ts e src/types/database.ts)
@@ -105,40 +138,30 @@ const typeFiles = [
 ].filter((f) => fs.existsSync(f));
 const typesText = readAllText(typeFiles);
 
-const typedTables = extractMatches(
-  typesText,
-  /^\s{6}([a-zA-Z0-9_]+):\s*\{\s*Row:/gm
-);
+const typedTables = extractMatches(typesText, /^\s{6}([a-zA-Z0-9_]+):\s*\{\s*Row:/gm);
 
 const typedFunctions = extractMatches(
   typesText,
-  /Functions:\s*\{[\s\S]*?^\s{6}([a-zA-Z0-9_]+):\s*\{/gm
+  /Functions:\s*\{[\s\S]*?^\s{6}([a-zA-Z0-9_]+):\s*\{/gm,
 );
 
 // 5. Uso real no Frontend / Serviços (src/)
 const srcFiles = walkFiles(path.join(ROOT, "src"), [".ts", ".tsx"]);
 const srcText = readAllText(srcFiles);
 
-const usedTablesInCode = extractMatches(
-  srcText,
-  /\.from\(\s*["'`]([a-zA-Z0-9_]+)["'`]\s*\)/g
-);
+const usedTablesInCode = extractMatches(srcText, /\.from\(\s*["'`]([a-zA-Z0-9_]+)["'`]\s*\)/g);
 
-const usedRpcsInCode = extractMatches(
-  srcText,
-  /\.rpc\(\s*["'`]([a-zA-Z0-9_]+)["'`]/g
-);
+const usedRpcsInCode = extractMatches(srcText, /\.rpc\(\s*["'`]([a-zA-Z0-9_]+)["'`]/g);
 
 // Helpers de diferença
-const diff = (a: Set<string>, b: Set<string>) =>
-  [...a].filter((item) => !b.has(item)).sort();
+const diff = (a: Set<string>, b: Set<string>) => [...a].filter((item) => !b.has(item)).sort();
 
 const onlyInRemoteNotInMigrations = diff(remotePublicTables, migrationCreatedTables);
 const onlyInMigrationsNotInRemote = diff(migrationCreatedTables, remotePublicTables);
 const onlyInRemoteNotInTypes = diff(remotePublicTables, typedTables);
 const usedInCodeMissingInRemote = diff(
   usedTablesInCode,
-  new Set([...remotePublicTables, ...remoteViews])
+  new Set([...remotePublicTables, ...remoteViews]),
 );
 const usedInCodeMissingInTypes = diff(usedTablesInCode, typedTables);
 
@@ -148,7 +171,9 @@ const rpcsUsedInCodeMissingInRemote = diff(usedRpcsInCode, remoteFunctions);
 const rpcsUsedInCodeMissingInTypes = diff(usedRpcsInCode, typedFunctions);
 
 const formatList = (items: string[]) =>
-  items.length === 0 ? "_Nenhuma divergência encontrada._" : items.map((i) => `- \`${i}\``).join("\n");
+  items.length === 0
+    ? "_Nenhuma divergência encontrada._"
+    : items.map((i) => `- \`${i}\``).join("\n");
 
 const report = `# Relatório de Auditoria — Etapa 36.1 (Inventário Completo & Divergências)
 
@@ -164,8 +189,8 @@ const report = `# Relatório de Auditoria — Etapa 36.1 (Inventário Completo &
 
 | Categoria | Quantidade |
 | :--- | :---: |
-| Tabelas (\`public\`) | ${(rawInventory.tables || []).filter((t: any) => t.schema === "public").length} |
-| Colunas (\`public\`) | ${(rawInventory.columns || []).filter((c: any) => c.schema === "public").length} |
+| Tabelas (\`public\`) | ${(rawInventory.tables || []).filter((t) => t.schema === "public").length} |
+| Colunas (\`public\`) | ${(rawInventory.columns || []).filter((c) => c.schema === "public").length} |
 | Constraints (PK, FK, UNIQUE, CHECK) | ${(rawInventory.constraints || []).length} |
 | Índices (\`public\`) | ${(rawInventory.indexes || []).length} |
 | Triggers (\`public\`) | ${(rawInventory.triggers || []).length} |
@@ -182,7 +207,7 @@ const report = `# Relatório de Auditoria — Etapa 36.1 (Inventário Completo &
 ${
   remoteTablesWithoutRls.length === 0
     ? "_Todas as tabelas públicas possuem RLS habilitado._"
-    : remoteTablesWithoutRls.map((t: any) => `- \`public.${t.table}\` (RLS desabilitado)`).join("\n")
+    : remoteTablesWithoutRls.map((t) => `- \`public.${t.table}\` (RLS desabilitado)`).join("\n")
 }
 
 ---
@@ -228,8 +253,8 @@ ${formatList(rpcsUsedInCodeMissingInTypes)}
 - **Views nas Migrations:** ${[...migrationCreatedViews].join(", ") || "Nenhuma"}
 - **Enums no Remoto:** ${[...remoteEnums].join(", ") || "Nenhum"}
 - **Enums nas Migrations:** ${[...migrationCreatedEnums].join(", ") || "Nenhum"}
-- **Buckets Storage:** ${(rawInventory.storage_buckets || []).map((b: any) => `${b.name} (public=${b.public})`).join(", ") || "Nenhum"}
-- **Extensões Instaladas:** ${(rawInventory.extensions || []).map((e: any) => `${e.name}@${e.version}`).join(", ") || "Nenhuma"}
+- **Buckets Storage:** ${(rawInventory.storage_buckets || []).map((b) => `${b.name} (public=${b.public})`).join(", ") || "Nenhum"}
+- **Extensões Instaladas:** ${(rawInventory.extensions || []).map((e) => `${e.name}@${e.version}`).join(", ") || "Nenhuma"}
 - **Tabelas mapeadas no Drizzle:** ${drizzleTables.size > 0 ? [...drizzleTables].sort().join(", ") : "Nenhum schema Drizzle ativo"}
 `;
 
@@ -242,5 +267,7 @@ console.log("\n--- Resumo Rápido ---");
 console.log(`Tabelas só no remoto (fora das migrations): ${onlyInRemoteNotInMigrations.length}`);
 console.log(`Tabelas só nas migrations (fora do remoto): ${onlyInMigrationsNotInRemote.length}`);
 console.log(`Tabelas usadas no código mas ausentes no remoto: ${usedInCodeMissingInRemote.length}`);
-console.log(`RPCs usadas no código mas ausentes no remoto: ${rpcsUsedInCodeMissingInRemote.length}`);
+console.log(
+  `RPCs usadas no código mas ausentes no remoto: ${rpcsUsedInCodeMissingInRemote.length}`,
+);
 console.log(`Tabelas públicas sem RLS: ${remoteTablesWithoutRls.length}`);

@@ -8,18 +8,25 @@ function getDbContainer(): string {
 }
 
 function psql(container: string, sql: string): string {
-  return execSync(`docker exec -i ${container} psql -U postgres -d postgres -v ON_ERROR_STOP=1 -t -A -F "|"`, {
-    input: sql,
-    encoding: "utf8",
-    stdio: ["pipe", "pipe", "pipe"],
-  }).trim();
+  return execSync(
+    `docker exec -i ${container} psql -U postgres -d postgres -v ON_ERROR_STOP=1 -t -A -F "|"`,
+    {
+      input: sql,
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  ).trim();
 }
 
 async function main() {
-  console.log("🏢 Validando Etapa 37.2 — Identificação da Empresa Atual e Bloqueio Cross-Tenant...");
+  console.log(
+    "🏢 Validando Etapa 37.2 — Identificação da Empresa Atual e Bloqueio Cross-Tenant...",
+  );
   const container = getDbContainer();
 
-  psql(container, `
+  psql(
+    container,
+    `
     DO $$
     DECLARE
       v_user_a uuid := '11111111-1111-1111-1111-111111111111';
@@ -141,7 +148,8 @@ async function main() {
 
       RAISE NOTICE 'COMPANY_37_2_OK';
     END $$;
-  `);
+  `,
+  );
 
   execSync("npx supabase db reset", { stdio: "inherit" });
   console.log("✅ Etapa 37.2 comprovada 100% no banco de dados!");

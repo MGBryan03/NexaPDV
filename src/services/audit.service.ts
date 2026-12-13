@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import type { Database } from "@/integrations/supabase/types";
 import { getOfflineEngineInfo } from "@/services/offline-sync.service";
 
 export type AuditOutcome = "success" | "rejected" | "failure";
@@ -23,7 +24,10 @@ export function sanitizeAuditPayload<T>(value: T): T {
   if (typeof value === "string") {
     return value
       .replace(/Bearer\s+[A-Za-z0-9\-_.=]+/gi, "Bearer [REDACTED]")
-      .replace(/eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+/g, "[REDACTED_JWT]") as unknown as T;
+      .replace(
+        /eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+/g,
+        "[REDACTED_JWT]",
+      ) as unknown as T;
   }
   if (Array.isArray(value)) {
     return value.map((item) => sanitizeAuditPayload(item)) as unknown as T;
@@ -48,7 +52,9 @@ export async function recordAuditEvent(input: AuditEventInput): Promise<string |
     const detectedOrigin =
       input.sourceOrigin || (window.nexaOffline?.isElectron ? "desktop_electron" : "web_app");
 
-    const { data, error } = await (supabase.rpc as any)("record_audit_event", {
+    // Os Args gerados tipam os opcionais como string | undefined, mas o
+    // payload enviado sempre usou null explícito; o cast preserva os dados.
+    const args = {
       p_action: input.action,
       p_entity_type: input.entityType,
       p_entity_id: input.entityId || null,
@@ -59,10 +65,11 @@ export async function recordAuditEvent(input: AuditEventInput): Promise<string |
       p_terminal_id: engineInfo.terminalId || null,
       p_outcome: input.outcome || "success",
       p_details: input.details ? sanitizeAuditPayload(input.details) : null,
-    });
+    } as unknown as Database["public"]["Functions"]["record_audit_event"]["Args"];
+    const { data, error } = await supabase.rpc("record_audit_event", args);
 
     if (error) return null;
-    return (data as string) || null;
+    return data || null;
   } catch {
     return null;
   }

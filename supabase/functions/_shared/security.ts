@@ -29,8 +29,7 @@ export function buildCorsHeaders(
     .map((o) => o.trim())
     .filter(Boolean);
 
-  const isLocalDevOrigin =
-    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  const isLocalDevOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
 
   const baseHeaders: Record<string, string> = {
     "Access-Control-Allow-Methods": allowedMethods,
@@ -47,9 +46,7 @@ export function buildCorsHeaders(
     return { headers: baseHeaders, originAllowed: true };
   }
 
-  const allowed =
-    configured.includes(origin) ||
-    (configured.length === 0 && isLocalDevOrigin);
+  const allowed = configured.includes(origin) || (configured.length === 0 && isLocalDevOrigin);
 
   if (allowed) {
     baseHeaders["Access-Control-Allow-Origin"] = origin;

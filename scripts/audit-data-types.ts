@@ -1,9 +1,8 @@
 import { execSync } from "node:child_process";
 
-const container = execSync(
-  `docker ps --filter "name=supabase_db_" --format "{{.Names}}"`,
-  { encoding: "utf-8" }
-)
+const container = execSync(`docker ps --filter "name=supabase_db_" --format "{{.Names}}"`, {
+  encoding: "utf-8",
+})
   .trim()
   .split("\n")[0];
 
@@ -35,6 +34,6 @@ ORDER BY c.data_type, c.table_name, c.column_name;
 
 const out = execSync(
   `docker exec -i ${container} psql -U postgres -d postgres -c "${sql.replace(/\n/g, " ")}"`,
-  { encoding: "utf-8" }
+  { encoding: "utf-8" },
 );
 console.log(out);

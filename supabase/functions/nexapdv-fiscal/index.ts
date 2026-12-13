@@ -15,8 +15,7 @@ const MAX_FISCAL_BODY_BYTES = 524_288; // 512 KB
 const MAX_FISCAL_ITEMS = 250;
 const FISCAL_PROVIDER_TIMEOUT_MS = 15_000; // 15s
 const ALLOWED_METHODS = "POST, OPTIONS";
-const ALLOWED_HEADERS =
-  "authorization, x-client-info, apikey, content-type, x-idempotency-key";
+const ALLOWED_HEADERS = "authorization, x-client-info, apikey, content-type, x-idempotency-key";
 
 interface FiscalProviderResponse {
   status: "processing" | "authorized" | "rejected" | "comm_error" | "cancelled";
@@ -39,10 +38,8 @@ async function dispatchToRealFiscalProvider(params: {
   const safeEnv = params.environment.toUpperCase().replace(/[^A-Z0-9_]/g, "");
   const prefix = `FISCAL_PROVIDER_${safeProvider}`;
 
-  const baseUrl =
-    Deno.env.get(`${prefix}_${safeEnv}_URL`) || Deno.env.get(`${prefix}_URL`);
-  const apiToken =
-    Deno.env.get(`${prefix}_${safeEnv}_TOKEN`) || Deno.env.get(`${prefix}_TOKEN`);
+  const baseUrl = Deno.env.get(`${prefix}_${safeEnv}_URL`) || Deno.env.get(`${prefix}_URL`);
+  const apiToken = Deno.env.get(`${prefix}_${safeEnv}_TOKEN`) || Deno.env.get(`${prefix}_TOKEN`);
 
   if (!baseUrl || !apiToken) {
     return {
@@ -78,9 +75,7 @@ async function dispatchToRealFiscalProvider(params: {
 
     return {
       status:
-        data.status === "autorizado" || data.status === "authorized"
-          ? "authorized"
-          : "processing",
+        data.status === "autorizado" || data.status === "authorized" ? "authorized" : "processing",
       access_key: sanitizeString(data.chave_nfe ?? data.access_key, 64) || undefined,
       protocol_number: sanitizeString(data.protocolo ?? data.protocol_number, 64) || undefined,
       xml_content:
@@ -88,10 +83,7 @@ async function dispatchToRealFiscalProvider(params: {
           ? String(data.xml ?? data.xml_authorized)
           : undefined,
       sefaz_code: sanitizeString(data.codigo_sefaz || "100", 32),
-      sefaz_message: sanitizeString(
-        data.mensagem_sefaz || "Processado pelo provedor fiscal",
-        300,
-      ),
+      sefaz_message: sanitizeString(data.mensagem_sefaz || "Processado pelo provedor fiscal", 300),
       provider_doc_id: sanitizeString(data.ref ?? data.id, 128) || undefined,
       raw: data,
     };
@@ -139,11 +131,9 @@ Deno.serve(async (req) => {
   const ipRate = checkRateLimit(`fiscal:ip:${clientIp}`, 60);
   if (!ipRate.allowed) {
     logSecurityEvent("nexapdv-fiscal", "ip_rate_limited", { ip: clientIp });
-    return json(
-      { error: "Muitas requisições fiscais. Aguarde antes de tentar novamente." },
-      429,
-      { "Retry-After": String(ipRate.retryAfterSec) },
-    );
+    return json({ error: "Muitas requisições fiscais. Aguarde antes de tentar novamente." }, 429, {
+      "Retry-After": String(ipRate.retryAfterSec),
+    });
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
@@ -183,11 +173,9 @@ Deno.serve(async (req) => {
   const userRate = checkRateLimit(`fiscal:user:${actorUserId}`, 30);
   if (!userRate.allowed) {
     logSecurityEvent("nexapdv-fiscal", "user_rate_limited", { userId: actorUserId });
-    return json(
-      { error: "Limite de operações fiscais por minuto excedido." },
-      429,
-      { "Retry-After": String(userRate.retryAfterSec) },
-    );
+    return json({ error: "Limite de operações fiscais por minuto excedido." }, 429, {
+      "Retry-After": String(userRate.retryAfterSec),
+    });
   }
 
   const bounded = await readBoundedText(req, MAX_FISCAL_BODY_BYTES);
@@ -228,7 +216,10 @@ Deno.serve(async (req) => {
       userId: actorUserId,
       companyId,
     });
-    return json({ error: "Acesso negado: usuário não vinculado ou inativo neste estabelecimento." }, 403);
+    return json(
+      { error: "Acesso negado: usuário não vinculado ou inativo neste estabelecimento." },
+      403,
+    );
   }
 
   const { data: licState } = await supabase.rpc("get_company_license_state", {
@@ -243,7 +234,10 @@ Deno.serve(async (req) => {
         status: licState?.effective_status,
       });
       return json(
-        { error: "Licença vencida ou suspensa: emissão/cancelamento fiscal bloqueado. Consultas e exportação de XMLs continuam disponíveis." },
+        {
+          error:
+            "Licença vencida ou suspensa: emissão/cancelamento fiscal bloqueado. Consultas e exportação de XMLs continuam disponíveis.",
+        },
         403,
       );
     }
@@ -254,7 +248,9 @@ Deno.serve(async (req) => {
         plan: licState?.plan_code,
       });
       return json(
-        { error: `O módulo Fiscal não está incluído no plano contratado (${licState?.plan_name || "atual"}).`, },
+        {
+          error: `O módulo Fiscal não está incluído no plano contratado (${licState?.plan_name || "atual"}).`,
+        },
         403,
       );
     }
@@ -289,7 +285,8 @@ Deno.serve(async (req) => {
 
   // 1. EMISSÃO REAL DE NFC-e (65) OU NF-e (55)
   if (action === "issue") {
-    const docModel = body.doc_model === "55" ? "55" : body.doc_model === "65" || !body.doc_model ? "65" : "";
+    const docModel =
+      body.doc_model === "55" ? "55" : body.doc_model === "65" || !body.doc_model ? "65" : "";
     if (!docModel) {
       return json({ error: "doc_model inválido (use 65 para NFC-e ou 55 para NF-e)." }, 400);
     }
@@ -334,7 +331,8 @@ Deno.serve(async (req) => {
       });
       return json(
         {
-          error: "Pré-condição fiscal não atendida. Verifique configuração fiscal e dados da venda.",
+          error:
+            "Pré-condição fiscal não atendida. Verifique configuração fiscal e dados da venda.",
           code: "FISCAL_PRECONDITION_FAILED",
         },
         422,

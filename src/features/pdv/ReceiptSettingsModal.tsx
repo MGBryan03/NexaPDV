@@ -2,7 +2,13 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Printer, Save, Eye, CheckCircle2, Sparkles } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,7 +54,7 @@ export function ReceiptSettingsModal({
 
   function updateField<K extends keyof Omit<ReceiptSettings, "company_id">>(
     key: K,
-    value: Omit<ReceiptSettings, "company_id">[K]
+    value: Omit<ReceiptSettings, "company_id">[K],
   ) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
@@ -173,9 +179,7 @@ export function ReceiptSettingsModal({
               >
                 <div className="flex items-center gap-1.5 font-bold text-sm text-foreground">
                   <span>58 mm (POS-58)</span>
-                  {form.paper_width === "58mm" && (
-                    <CheckCircle2 className="h-4 w-4 text-primary" />
-                  )}
+                  {form.paper_width === "58mm" && <CheckCircle2 className="h-4 w-4 text-primary" />}
                 </div>
                 <span className="text-[11px] text-muted-foreground mt-0.5">
                   Mini impressoras térmicas USB/Bluetooth (48mm útil)
@@ -193,9 +197,7 @@ export function ReceiptSettingsModal({
               >
                 <div className="flex items-center gap-1.5 font-bold text-sm text-foreground">
                   <span>80 mm (Padrão)</span>
-                  {form.paper_width === "80mm" && (
-                    <CheckCircle2 className="h-4 w-4 text-primary" />
-                  )}
+                  {form.paper_width === "80mm" && <CheckCircle2 className="h-4 w-4 text-primary" />}
                 </div>
                 <span className="text-[11px] text-muted-foreground mt-0.5">
                   Impressoras térmicas de balcão largas (72mm útil)

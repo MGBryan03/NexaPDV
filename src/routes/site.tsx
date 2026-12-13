@@ -104,7 +104,8 @@ const COMMERCIAL_PLANS: CommercialPlan[] = [
     priceLabel: "R$ 349,90",
     priceSuffix: "/mês, a partir de",
     setupFeeLabel: "Implantação: a partir de R$ 1.800,00",
-    idealFor: "Ideal para empresas maiores. Integrações personalizadas e serviços fiscais sob orçamento.",
+    idealFor:
+      "Ideal para empresas maiores. Integrações personalizadas e serviços fiscais sob orçamento.",
     features: [
       "Tudo do plano Business",
       "Múltiplas filiais",
@@ -129,12 +130,12 @@ const DEMO_CATALOG = [
 ];
 
 function NexaCommercialSitePage() {
-  const [demoCart, setDemoCart] = useState<{ id: string; name: string; price: number; qty: number }[]>([
-    { id: "1", name: "Combo X-Burger + Refri", price: 32.9, qty: 1 },
-  ]);
+  const [demoCart, setDemoCart] = useState<
+    { id: string; name: string; price: number; qty: number }[]
+  >([{ id: "1", name: "Combo X-Burger + Refri", price: 32.9, qty: 1 }]);
   const [legalModal, setLegalModal] = useState<"terms" | "privacy" | null>(null);
 
-    const { data: dbPlans } = useQuery({
+  const { data: dbPlans } = useQuery({
     queryKey: ["public-saas-plans"],
     queryFn: fetchActiveSaasPlans,
     staleTime: 30_000,
@@ -149,7 +150,9 @@ function NexaCommercialSitePage() {
           priceSuffix: p.price_suffix || "/mês",
           setupFeeLabel:
             p.setup_fee_label ||
-            `Implantação: R$ ${Number(p.setup_fee || 0).toFixed(2).replace(".", ",")}`,
+            `Implantação: R$ ${Number(p.setup_fee || 0)
+              .toFixed(2)
+              .replace(".", ",")}`,
           badge: p.badge_label || undefined,
           idealFor: p.ideal_for || "",
           features: p.features || [],
@@ -177,10 +180,18 @@ function NexaCommercialSitePage() {
           </div>
 
           <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-muted-foreground">
-            <a href="#funcionalidades" className="hover:text-foreground">Funcionalidades</a>
-            <a href="#demo" className="hover:text-foreground">Demonstração</a>
-            <a href="#planos" className="hover:text-foreground">Planos & Preços</a>
-            <a href="#comparativo" className="hover:text-foreground">Comparativo</a>
+            <a href="#funcionalidades" className="hover:text-foreground">
+              Funcionalidades
+            </a>
+            <a href="#demo" className="hover:text-foreground">
+              Demonstração
+            </a>
+            <a href="#planos" className="hover:text-foreground">
+              Planos & Preços
+            </a>
+            <a href="#comparativo" className="hover:text-foreground">
+              Comparativo
+            </a>
             <a href="#status" className="hover:text-foreground flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
               Status: 100% Online
@@ -189,7 +200,9 @@ function NexaCommercialSitePage() {
 
           <div className="flex items-center gap-2">
             <a href="/auth">
-              <Button size="sm" variant="outline">Entrar no Sistema</Button>
+              <Button size="sm" variant="outline">
+                Entrar no Sistema
+              </Button>
             </a>
             <a href="/auth?mode=up">
               <Button size="sm">Cadastrar Empresa</Button>
@@ -207,7 +220,8 @@ function NexaCommercialSitePage() {
           Venda rápido no balcão e controle toda a sua loja em um único sistema
         </h1>
         <p className="text-sm md:text-base text-muted-foreground max-w-2xl mx-auto">
-          Do pequeno comércio de bairro às operações com múltiplos caixas e filiais. PDV ágil, controle de estoque, fiado, financeiro, CRM e aplicativo desktop para Windows.
+          Do pequeno comércio de bairro às operações com múltiplos caixas e filiais. PDV ágil,
+          controle de estoque, fiado, financeiro, CRM e aplicativo desktop para Windows.
         </p>
 
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -232,26 +246,32 @@ function NexaCommercialSitePage() {
         </div>
       </section>
       {/* Funcionalidades Principais */}
-      <section id="funcionalidades" className="max-w-7xl mx-auto px-4 py-10 grid gap-4 md:grid-cols-3">
+      <section
+        id="funcionalidades"
+        className="max-w-7xl mx-auto px-4 py-10 grid gap-4 md:grid-cols-3"
+      >
         <div className="rounded-xl border bg-card p-5 space-y-2">
           <Zap className="h-5 w-5 text-emerald-500" />
           <h3 className="font-bold text-sm">Frente de Caixa Ultra-Rápido</h3>
           <p className="text-xs text-muted-foreground">
-            Atalhos de teclado, leitor de código de barras, balança, venda suspensa, pagamentos divididos e impressão térmica 58mm/80mm.
+            Atalhos de teclado, leitor de código de barras, balança, venda suspensa, pagamentos
+            divididos e impressão térmica 58mm/80mm.
           </p>
         </div>
         <div className="rounded-xl border bg-card p-5 space-y-2">
           <ShieldCheck className="h-5 w-5 text-emerald-500" />
           <h3 className="font-bold text-sm">Estoque, Financeiro & Fiado</h3>
           <p className="text-xs text-muted-foreground">
-            Controle de entradas, inventário, contas a pagar/receber, fluxo de caixa, lucratividade real e caderneta de fiado por cliente.
+            Controle de entradas, inventário, contas a pagar/receber, fluxo de caixa, lucratividade
+            real e caderneta de fiado por cliente.
           </p>
         </div>
         <div className="rounded-xl border bg-card p-5 space-y-2">
           <Activity className="h-5 w-5 text-emerald-500" />
           <h3 className="font-bold text-sm">Multi-empresa & App Windows</h3>
           <p className="text-xs text-muted-foreground">
-            Acesse pelo navegador ou instale o executável nativo no Windows com suporte a operação offline no plano Enterprise.
+            Acesse pelo navegador ou instale o executável nativo no Windows com suporte a operação
+            offline no plano Enterprise.
           </p>
         </div>
       </section>
@@ -336,7 +356,9 @@ function NexaCommercialSitePage() {
                   size="sm"
                   disabled={demoCart.length === 0}
                   onClick={() => {
-                    toast.success(`Venda demo de R$ ${demoTotal.toFixed(2).replace(".", ",")} finalizada em menos de 1 segundo!`);
+                    toast.success(
+                      `Venda demo de R$ ${demoTotal.toFixed(2).replace(".", ",")} finalizada em menos de 1 segundo!`,
+                    );
                     setDemoCart([]);
                   }}
                 >
@@ -394,11 +416,7 @@ function NexaCommercialSitePage() {
               </div>
 
               <a href="/auth?mode=up" className="mt-6 block">
-                <Button
-                  className="w-full"
-                  size="sm"
-                  variant={plan.badge ? "default" : "outline"}
-                >
+                <Button className="w-full" size="sm" variant={plan.badge ? "default" : "outline"}>
                   Contratar {plan.name.replace("NexaPDV ", "")}
                 </Button>
               </a>
@@ -541,31 +559,49 @@ function NexaCommercialSitePage() {
             {legalModal === "terms" ? (
               <div className="space-y-3 text-muted-foreground leading-relaxed">
                 <p>
-                  <strong className="text-foreground">1. Objeto:</strong> O NexaPDV concede licença de uso não exclusiva e intransferível do software de gestão comercial e frente de caixa conforme o plano contratado (Essencial, Pro, Business ou Enterprise).
+                  <strong className="text-foreground">1. Objeto:</strong> O NexaPDV concede licença
+                  de uso não exclusiva e intransferível do software de gestão comercial e frente de
+                  caixa conforme o plano contratado (Essencial, Pro, Business ou Enterprise).
                 </p>
                 <p>
-                  <strong className="text-foreground">2. Assinatura e Implantação:</strong> A taxa de implantação cobre a liberação do ambiente, configuração inicial e parametrização básica. As mensalidades são pré-pagas e renovadas conforme a periodicidade escolhida.
+                  <strong className="text-foreground">2. Assinatura e Implantação:</strong> A taxa
+                  de implantação cobre a liberação do ambiente, configuração inicial e
+                  parametrização básica. As mensalidades são pré-pagas e renovadas conforme a
+                  periodicidade escolhida.
                 </p>
                 <p>
-                  <strong className="text-foreground">3. Responsabilidade Fiscal:</strong> O cliente é responsável pela guarda do certificado digital A1, preenchimento correto de NCM/CFOP/CSOSN e conferência das obrigações tributárias junto à sua contabilidade.
+                  <strong className="text-foreground">3. Responsabilidade Fiscal:</strong> O cliente
+                  é responsável pela guarda do certificado digital A1, preenchimento correto de
+                  NCM/CFOP/CSOSN e conferência das obrigações tributárias junto à sua contabilidade.
                 </p>
                 <p>
-                  <strong className="text-foreground">4. Disponibilidade e Suporte:</strong> O NexaPDV mantém rotina automatizada de backup diário e canais de atendimento conforme o nível de SLA do plano contratado.
+                  <strong className="text-foreground">4. Disponibilidade e Suporte:</strong> O
+                  NexaPDV mantém rotina automatizada de backup diário e canais de atendimento
+                  conforme o nível de SLA do plano contratado.
                 </p>
               </div>
             ) : (
               <div className="space-y-3 text-muted-foreground leading-relaxed">
                 <p>
-                  <strong className="text-foreground">1. Controlador e Operador:</strong> Os dados operacionais de vendas, clientes e estoque inseridos no NexaPDV pertencem exclusivamente à empresa contratante, atuando o NexaPDV como operador tecnológico nos termos da Lei nº 13.709/2018 (LGPD).
+                  <strong className="text-foreground">1. Controlador e Operador:</strong> Os dados
+                  operacionais de vendas, clientes e estoque inseridos no NexaPDV pertencem
+                  exclusivamente à empresa contratante, atuando o NexaPDV como operador tecnológico
+                  nos termos da Lei nº 13.709/2018 (LGPD).
                 </p>
                 <p>
-                  <strong className="text-foreground">2. Coleta e Finalidade:</strong> Coletamos apenas dados necessários para autenticação, faturamento da assinatura, emissão fiscal e suporte técnico.
+                  <strong className="text-foreground">2. Coleta e Finalidade:</strong> Coletamos
+                  apenas dados necessários para autenticação, faturamento da assinatura, emissão
+                  fiscal e suporte técnico.
                 </p>
                 <p>
-                  <strong className="text-foreground">3. Segurança e Isolamento:</strong> Cada empresa opera em ambiente lógico isolado com controle de permissões por cargo, criptografia em trânsito (HTTPS/TLS) e trilha de auditoria.
+                  <strong className="text-foreground">3. Segurança e Isolamento:</strong> Cada
+                  empresa opera em ambiente lógico isolado com controle de permissões por cargo,
+                  criptografia em trânsito (HTTPS/TLS) e trilha de auditoria.
                 </p>
                 <p>
-                  <strong className="text-foreground">4. Direitos do Titular:</strong> O administrador da empresa pode exportar seus dados cadastrais e financeiros a qualquer momento pelo painel do sistema.
+                  <strong className="text-foreground">4. Direitos do Titular:</strong> O
+                  administrador da empresa pode exportar seus dados cadastrais e financeiros a
+                  qualquer momento pelo painel do sistema.
                 </p>
               </div>
             )}

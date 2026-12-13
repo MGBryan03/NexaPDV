@@ -109,7 +109,10 @@ function AuthPage() {
         if (error) {
           const fails = (guard.fails || 0) + 1;
           const penaltyMs = fails >= 8 ? 300_000 : fails >= 5 ? 60_000 : fails >= 3 ? 15_000 : 0;
-          sessionStorage.setItem(lockKey, JSON.stringify({ fails, lockedUntil: penaltyMs ? Date.now() + penaltyMs : 0 }));
+          sessionStorage.setItem(
+            lockKey,
+            JSON.stringify({ fails, lockedUntil: penaltyMs ? Date.now() + penaltyMs : 0 }),
+          );
           throw error;
         }
         sessionStorage.removeItem(lockKey);
@@ -212,157 +215,147 @@ function AuthPage() {
           </p>
         </div>
 
-{
-  mode === "up" && (
-    <>
-      <div className="space-y-2">
-        <Label htmlFor="companyName" className="text-slate-300">
-          Nome do Estabelecimento (Opcional se for convite)
-        </Label>
-        <Input
-          id="companyName"
-          type="text"
-          placeholder="Ex: Marmitaria Sabor & Fit, Bar do Naldo..."
-          value={companyName}
-          onChange={(e) => setCompanyName(e.target.value)}
-          className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"
-        />
-      </div>
+        {mode === "up" && (
+          <>
+            <div className="space-y-2">
+              <Label htmlFor="companyName" className="text-slate-300">
+                Nome do Estabelecimento (Opcional se for convite)
+              </Label>
+              <Input
+                id="companyName"
+                type="text"
+                placeholder="Ex: Marmitaria Sabor & Fit, Bar do Naldo..."
+                value={companyName}
+                onChange={(e) => setCompanyName(e.target.value)}
+                className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"
+              />
+            </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="businessSegment" className="text-slate-300">
-          Segmento Comercial
-        </Label>
-        <select
-          id="businessSegment"
-          value={businessSegment}
-          onChange={(e) => setBusinessSegment(e.target.value as BusinessSegmentId)}
-          className="w-full rounded-md bg-[#071329] border border-slate-800 text-white px-3 h-10 text-sm focus:border-[#10b981] outline-none"
-        >
-          {BUSINESS_SEGMENT_LIST.map((seg) => (
-            <option key={seg.id} value={seg.id}>
-              {seg.label}
-            </option>
-          ))}
-        </select>
-        <div className="rounded-lg bg-[#071329] border border-slate-800 p-2.5 text-[11px] text-slate-300 space-y-1">
-          <p className="text-slate-400">{currentSegDef.description}</p>
-          <div className="flex flex-wrap gap-1 pt-1">
-            {currentSegDef.highlights.map((tag) => (
-              <span
-                key={tag}
-                className="rounded bg-slate-800/90 px-2 py-0.5 text-[10px] text-[#10b981]"
+            <div className="space-y-2">
+              <Label htmlFor="businessSegment" className="text-slate-300">
+                Segmento Comercial
+              </Label>
+              <select
+                id="businessSegment"
+                value={businessSegment}
+                onChange={(e) => setBusinessSegment(e.target.value as BusinessSegmentId)}
+                className="w-full rounded-md bg-[#071329] border border-slate-800 text-white px-3 h-10 text-sm focus:border-[#10b981] outline-none"
               >
-                {tag}
-              </span>
-            ))}
+                {BUSINESS_SEGMENT_LIST.map((seg) => (
+                  <option key={seg.id} value={seg.id}>
+                    {seg.label}
+                  </option>
+                ))}
+              </select>
+              <div className="rounded-lg bg-[#071329] border border-slate-800 p-2.5 text-[11px] text-slate-300 space-y-1">
+                <p className="text-slate-400">{currentSegDef.description}</p>
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {currentSegDef.highlights.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded bg-slate-800/90 px-2 py-0.5 text-[10px] text-[#10b981]"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
+        {mode !== "reset" && (
+          <div className="space-y-2">
+            <Label htmlFor="email" className="text-slate-300">
+              E-mail Comercial
+            </Label>
+            <Input
+              id="email"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"
+            />
           </div>
-        </div>
-      </div>
-    </>
-  )
-}
+        )}
 
-{
-  mode !== "reset" && (
-    <div className="space-y-2">
-      <Label htmlFor="email" className="text-slate-300">
-        E-mail Comercial
-      </Label>
-      <Input
-        id="email"
-        type="email"
-        required
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"
-      />
-    </div>
-  )
-}
+        {(mode === "in" || mode === "up" || mode === "reset") && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="pw" className="text-slate-300">
+                {mode === "reset" ? "Nova Senha" : "Senha de Acesso"}
+              </Label>
+              {mode === "in" && (
+                <button
+                  type="button"
+                  onClick={() => setMode("forgot")}
+                  className="text-[11px] text-[#10b981] hover:underline"
+                >
+                  Esqueci minha senha
+                </button>
+              )}
+            </div>
+            <Input
+              id="pw"
+              type="password"
+              required
+              minLength={6}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"
+            />
+          </div>
+        )}
 
-{
-  (mode === "in" || mode === "up" || mode === "reset") && (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <Label htmlFor="pw" className="text-slate-300">
-          {mode === "reset" ? "Nova Senha" : "Senha de Acesso"}
-        </Label>
-        {mode === "in" && (
+        {mode === "reset" && (
+          <div className="space-y-2">
+            <Label htmlFor="pw-confirm" className="text-slate-300">
+              Confirmar Nova Senha
+            </Label>
+            <Input
+              id="pw-confirm"
+              type="password"
+              required
+              minLength={6}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"
+            />
+          </div>
+        )}
+
+        <Button
+          type="submit"
+          className="w-full bg-[#10b981] hover:bg-[#0d9488] text-white font-bold uppercase transition-colors"
+          disabled={busy}
+        >
+          {mode === "in" && "Acessar Sistema"}
+          {mode === "up" && "Registrar / Aceitar Convite"}
+          {mode === "forgot" && "Enviar Link de Recuperação"}
+          {mode === "reset" && "Salvar Nova Senha"}
+        </Button>
+
+        {mode === "forgot" || mode === "reset" ? (
           <button
             type="button"
-            onClick={() => setMode("forgot")}
-            className="text-[11px] text-[#10b981] hover:underline"
+            className="w-full text-xs text-slate-400 hover:text-white transition-colors"
+            onClick={() => setMode("in")}
           >
-            Esqueci minha senha
+            Voltar para o login
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="w-full text-xs text-slate-400 hover:text-white transition-colors"
+            onClick={() => setMode(mode === "in" ? "up" : "in")}
+          >
+            {mode === "in"
+              ? "Primeiro acesso ou recebeu convite? Cadastre-se"
+              : "Já possuo uma conta ativa"}
           </button>
         )}
-      </div>
-      <Input
-        id="pw"
-        type="password"
-        required
-        minLength={6}
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"
-      />
+      </form>
     </div>
-  )
-}
-
-{
-  mode === "reset" && (
-    <div className="space-y-2">
-      <Label htmlFor="pw-confirm" className="text-slate-300">
-        Confirmar Nova Senha
-      </Label>
-      <Input
-        id="pw-confirm"
-        type="password"
-        required
-        minLength={6}
-        value={confirmPassword}
-        onChange={(e) => setConfirmPassword(e.target.value)}
-        className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"
-      />
-    </div>
-  )
-}
-
-<Button
-  type="submit"
-  className="w-full bg-[#10b981] hover:bg-[#0d9488] text-white font-bold uppercase transition-colors"
-  disabled={busy}
->
-  {mode === "in" && "Acessar Sistema"}
-  {mode === "up" && "Registrar / Aceitar Convite"}
-  {mode === "forgot" && "Enviar Link de Recuperação"}
-  {mode === "reset" && "Salvar Nova Senha"}
-</Button>
-
-{
-  mode === "forgot" || mode === "reset" ? (
-    <button
-      type="button"
-      className="w-full text-xs text-slate-400 hover:text-white transition-colors"
-      onClick={() => setMode("in")}
-    >
-      Voltar para o login
-    </button>
-  ) : (
-  <button
-    type="button"
-    className="w-full text-xs text-slate-400 hover:text-white transition-colors"
-    onClick={() => setMode(mode === "in" ? "up" : "in")}
-  >
-    {mode === "in"
-      ? "Primeiro acesso ou recebeu convite? Cadastre-se"
-      : "Já possuo uma conta ativa"}
-  </button>
-)
-}
-      </form >
-    </div >
   );
 }

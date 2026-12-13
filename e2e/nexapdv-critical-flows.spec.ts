@@ -18,7 +18,10 @@ test.describe("Fase 33 — Fluxos Críticos Ponta a Ponta do NexaPDV", () => {
   test("2. fluxo autenticado completo: produtos, caixa, venda, pagamento múltiplo, suspensão e relatórios", async ({
     page,
   }) => {
-    test.skip(!TEST_EMAIL || !TEST_PASSWORD, "Defina E2E_USER_EMAIL e E2E_USER_PASSWORD para executar o fluxo autenticado.");
+    test.skip(
+      !TEST_EMAIL || !TEST_PASSWORD,
+      "Defina E2E_USER_EMAIL e E2E_USER_PASSWORD para executar o fluxo autenticado.",
+    );
 
     // Login
     await page.goto(`${BASE_URL}/login`);

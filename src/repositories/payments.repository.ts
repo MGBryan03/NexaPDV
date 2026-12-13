@@ -1,12 +1,7 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 
 export type AdvancedPaymentMethod =
-  | "dinheiro"
-  | "pix"
-  | "debito"
-  | "credito"
-  | "vale_presente"
-  | "credito_cliente";
+  "dinheiro" | "pix" | "debito" | "credito" | "vale_presente" | "credito_cliente";
 
 export interface PaymentSplitItem {
   method: AdvancedPaymentMethod;
@@ -72,12 +67,9 @@ export async function fetchPaymentFees(): Promise<PaymentFeeConfig[]> {
 
 export async function updatePaymentFeeConfig(
   id: string,
-  payload: Pick<PaymentFeeConfig, "fee_percent" | "extra_installment_percent" | "settlement_days">
+  payload: Pick<PaymentFeeConfig, "fee_percent" | "extra_installment_percent" | "settlement_days">,
 ): Promise<void> {
-  const { error } = await supabase
-    .from("payment_fee_configs")
-    .update(payload)
-    .eq("id", id);
+  const { error } = await supabase.from("payment_fee_configs").update(payload).eq("id", id);
   if (error) throw error;
 }
 

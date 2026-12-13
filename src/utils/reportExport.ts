@@ -25,13 +25,11 @@ function triggerDownload(blob: Blob, filename: string) {
 export function exportReportCsv(
   title: string,
   columns: ExportColumn[],
-  rows: Record<string, unknown>[]
+  rows: Record<string, unknown>[],
 ) {
   const header = columns.map((c) => `"${c.label.replace(/"/g, '""')}"`).join(";");
   const lines = rows.map((row) =>
-    columns
-      .map((c) => `"${String(row[c.key] ?? "").replace(/"/g, '""')}"`)
-      .join(";")
+    columns.map((c) => `"${String(row[c.key] ?? "").replace(/"/g, '""')}"`).join(";"),
   );
   const csvContent = "\uFEFF" + [header, ...lines].join("\r\n");
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -43,12 +41,12 @@ export function exportReportExcel(
   title: string,
   subtitle: string,
   columns: ExportColumn[],
-  rows: Record<string, unknown>[]
+  rows: Record<string, unknown>[],
 ) {
   const thead = columns
     .map(
       (c) =>
-        `<th style="background:#0d1e3d;color:#ffffff;font-weight:bold;padding:8px;border:1px solid #cbd5e1;text-align:left;">${escapeHtml(c.label)}</th>`
+        `<th style="background:#0d1e3d;color:#ffffff;font-weight:bold;padding:8px;border:1px solid #cbd5e1;text-align:left;">${escapeHtml(c.label)}</th>`,
     )
     .join("");
 
@@ -58,9 +56,9 @@ export function exportReportExcel(
         `<tr style="background:${idx % 2 === 0 ? "#ffffff" : "#f8fafc"};">${columns
           .map(
             (c) =>
-              `<td style="padding:6px 8px;border:1px solid #cbd5e1;">${escapeHtml(row[c.key])}</td>`
+              `<td style="padding:6px 8px;border:1px solid #cbd5e1;">${escapeHtml(row[c.key])}</td>`,
           )
-          .join("")}</tr>`
+          .join("")}</tr>`,
     )
     .join("");
 
@@ -87,7 +85,7 @@ export function exportReportPdf(
   subtitle: string,
   summaryItems: { label: string; value: string }[],
   columns: ExportColumn[],
-  rows: Record<string, unknown>[]
+  rows: Record<string, unknown>[],
 ) {
   const win = window.open("", "_blank", "width=1024,height=768");
   if (!win) return;
@@ -95,16 +93,13 @@ export function exportReportPdf(
   const summaryHtml = summaryItems
     .map(
       (s) =>
-        `<div class="kpi"><span class="kpi-label">${escapeHtml(s.label)}</span><strong class="kpi-val">${escapeHtml(s.value)}</strong></div>`
+        `<div class="kpi"><span class="kpi-label">${escapeHtml(s.label)}</span><strong class="kpi-val">${escapeHtml(s.value)}</strong></div>`,
     )
     .join("");
 
   const thead = columns.map((c) => `<th>${escapeHtml(c.label)}</th>`).join("");
   const tbody = rows
-    .map(
-      (r) =>
-        `<tr>${columns.map((c) => `<td>${escapeHtml(r[c.key])}</td>`).join("")}</tr>`
-    )
+    .map((r) => `<tr>${columns.map((c) => `<td>${escapeHtml(r[c.key])}</td>`).join("")}</tr>`)
     .join("");
 
   win.document.write(`

@@ -9,7 +9,8 @@ function sh(cmd: string): string {
 function getDbContainer(): string {
   const names = sh("docker ps --format {{.Names}}").split(/\r?\n/);
   const found = names.find((n) => n.startsWith("supabase_db_"));
-  if (!found) throw new Error("Container supabase_db_* não encontrado. Rode npx supabase start primeiro.");
+  if (!found)
+    throw new Error("Container supabase_db_* não encontrado. Rode npx supabase start primeiro.");
   return found;
 }
 
@@ -79,13 +80,17 @@ async function main() {
   const isolatedDb = "nexapdv_dr_isolated";
 
   console.log(`📦 1. Gerando backup verdadeiro (pg_dump -Fc) de ${container}...`);
-  execSync(`docker exec -i ${container} pg_dump -U postgres -d postgres -Fc --no-owner --no-acl > "${dumpFile}"`);
+  execSync(
+    `docker exec -i ${container} pg_dump -U postgres -d postgres -Fc --no-owner --no-acl > "${dumpFile}"`,
+  );
 
   const stats = fs.statSync(dumpFile);
   if (stats.size <= 1024) {
     throw new Error(`Backup inválido ou vazio (${stats.size} bytes).`);
   }
-  console.log(`   ✅ Arquivo gerado: ${path.basename(dumpFile)} (${(stats.size / 1024).toFixed(1)} KB)`);
+  console.log(
+    `   ✅ Arquivo gerado: ${path.basename(dumpFile)} (${(stats.size / 1024).toFixed(1)} KB)`,
+  );
 
   const sourceMetrics = collectSnapshot(container, "postgres");
 
@@ -111,13 +116,13 @@ async function main() {
      DO $$ BEGIN CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
      DO $$ BEGIN CREATE ROLE supabase_admin; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
      DO $$ BEGIN CREATE ROLE supabase_auth_admin; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-     DO $$ BEGIN CREATE ROLE supabase_storage_admin; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`
+     DO $$ BEGIN CREATE ROLE supabase_storage_admin; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`,
   );
 
   try {
     execSync(
       `docker exec -i ${container} pg_restore -U postgres -d ${isolatedDb} --no-owner --no-acl --schema=public --schema=storage < "${dumpFile}"`,
-      { stdio: ["pipe", "pipe", "pipe"] }
+      { stdio: ["pipe", "pipe", "pipe"] },
     );
   } catch {
     // Avisos não-fatais de objetos já existentes nos schemas base do template são esperados
@@ -132,14 +137,16 @@ async function main() {
   });
 
   const mismatches = (Object.keys(sourceMetrics) as Array<keyof typeof sourceMetrics>).filter(
-    (k) => sourceMetrics[k] !== restoredMetrics[k]
+    (k) => sourceMetrics[k] !== restoredMetrics[k],
   );
 
   // Limpa o banco isolado temporário
   psql(container, "postgres", `DROP DATABASE IF EXISTS ${isolatedDb};`);
 
   if (mismatches.length > 0) {
-    throw new Error(`Divergência encontrada após restauração nos indicadores: ${mismatches.join(", ")}`);
+    throw new Error(
+      `Divergência encontrada após restauração nos indicadores: ${mismatches.join(", ")}`,
+    );
   }
 
   console.log("✅ 4. Restauração isolada 100% íntegra! Todos os indicadores conferem exatamente.");

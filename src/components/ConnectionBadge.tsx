@@ -6,7 +6,7 @@ type ConnectionState = "online" | "offline" | "slow";
 
 export function ConnectionBadge({ compact = false }: { compact?: boolean }) {
   const [status, setStatus] = useState<ConnectionState>(() =>
-    typeof navigator !== "undefined" && !navigator.onLine ? "offline" : "online"
+    typeof navigator !== "undefined" && !navigator.onLine ? "offline" : "online",
   );
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
 

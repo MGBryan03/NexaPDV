@@ -22,7 +22,10 @@ function main() {
   const stgEnv = fs.readFileSync(".env.staging.example", "utf8");
   const prdEnv = fs.readFileSync(".env.production.example", "utf8");
 
-  if (!stgEnv.includes("VITE_FISCAL_DEFAULT_ENV=homologacao") || !stgEnv.includes("VITE_PAYMENT_GATEWAY_MODE=sandbox")) {
+  if (
+    !stgEnv.includes("VITE_FISCAL_DEFAULT_ENV=homologacao") ||
+    !stgEnv.includes("VITE_PAYMENT_GATEWAY_MODE=sandbox")
+  ) {
     throw new Error("Template de homologação deve forçar fiscal=homologacao e pagamento=sandbox.");
   }
   if (!devEnv.includes("VITE_NOTIFICATIONS_MODE=disabled")) {

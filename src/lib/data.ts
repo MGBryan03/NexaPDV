@@ -1,11 +1,15 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import type { Tables } from "@/integrations/supabase/types";
 
 /**
  * Trava de Ativação / Segurança Anti-Pirataria
  * Verifica na tabela 'user_profiles' se o status do cliente é estritamente 'ativo'.
  */
 export async function checkUserStatus() {
-  const { data: { user }, error } = await supabase.auth.getUser();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
   if (error || !user) return "unauthenticated";
 
   const { data: profile } = await supabase
@@ -25,7 +29,9 @@ export async function checkUserStatus() {
       .maybeSingle();
 
     const subStatus = String(sub?.status || "ativo").toLowerCase();
-    if (["suspenso", "bloqueado", "cancelado", "inativo", "suspended", "canceled"].includes(subStatus)) {
+    if (
+      ["suspenso", "bloqueado", "cancelado", "inativo", "suspended", "canceled"].includes(subStatus)
+    ) {
       return "empresa_suspensa";
     }
   }
@@ -39,7 +45,9 @@ export const productsQuery = {
   queryFn: async () => {
     const status = await checkUserStatus();
     if (status !== "ativo") {
-      throw new Error("Sua conta está aguardando ativação ou pendente de pagamento. Entre em contato com o suporte.");
+      throw new Error(
+        "Sua conta está aguardando ativação ou pendente de pagamento. Entre em contato com o suporte.",
+      );
     }
 
     const companyId = await getCurrentCompanyId();
@@ -62,7 +70,9 @@ export const openSessionQuery = {
     const companyId = await getCurrentCompanyId();
     if (!companyId) return null;
 
-    const { data: { session: authSession } } = await supabase.auth.getSession();
+    const {
+      data: { session: authSession },
+    } = await supabase.auth.getSession();
     const uid = authSession?.user?.id;
 
     if (uid) {
@@ -109,7 +119,7 @@ export async function sessionSummary(sessionId: string, openingAmount: number) {
 
   if (salesError) throw salesError;
 
-  let movs: any[] = [];
+  let movs: Tables<"cash_movements">[] = [];
   try {
     const { data } = await supabase
       .from("cash_movements")
@@ -122,7 +132,9 @@ export async function sessionSummary(sessionId: string, openingAmount: number) {
   }
 
   const byMethod: Record<string, number> = { dinheiro: 0, pix: 0, debito: 0, credito: 0 };
-  let totalSales = 0, supAmount = 0, sanAmount = 0;
+  let totalSales = 0,
+    supAmount = 0,
+    sanAmount = 0;
 
   for (const s of sales || []) {
     if (s.status === "cancelled") continue;

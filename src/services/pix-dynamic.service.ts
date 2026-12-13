@@ -94,10 +94,10 @@ export async function createDynamicPixCharge(params: {
   });
 
   const expiresAt = new Date(
-    Date.now() + (params.expiresInMinutes || 15) * 60 * 1000
+    Date.now() + (params.expiresInMinutes || 15) * 60 * 1000,
   ).toISOString();
 
-  const { data, error } = await (supabase as any)
+  const { data, error } = await supabase
     .from("pix_charges")
     .insert({
       company_id: params.companyId,
@@ -112,12 +112,12 @@ export async function createDynamicPixCharge(params: {
     .single();
 
   if (error) throw error;
-  return data;
+  return data as DynamicPixCharge;
 }
 
 export function subscribePixConfirmation(
   txid: string,
-  onConfirmed: (charge: DynamicPixCharge) => void
+  onConfirmed: (charge: DynamicPixCharge) => void,
 ): () => void {
   const channel = supabase
     .channel(`pix-charge-${txid}`)
@@ -134,7 +134,7 @@ export function subscribePixConfirmation(
         if (updated?.status === "paid") {
           onConfirmed(updated);
         }
-      }
+      },
     )
     .subscribe();
 
@@ -144,7 +144,7 @@ export function subscribePixConfirmation(
 }
 
 export async function confirmPixChargeManuallyOrWebhook(txid: string): Promise<void> {
-  const { error } = await (supabase as any)
+  const { error } = await supabase
     .from("pix_charges")
     .update({ status: "paid", paid_at: new Date().toISOString() })
     .eq("txid", txid);

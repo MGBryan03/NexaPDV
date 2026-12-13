@@ -15,7 +15,9 @@ export interface EnvironmentConfig {
 }
 
 function normalizeEnv(raw?: string): AppEnvironment {
-  const val = String(raw || import.meta.env.MODE || "development").trim().toLowerCase();
+  const val = String(raw || import.meta.env.MODE || "development")
+    .trim()
+    .toLowerCase();
   if (val === "production" || val === "prod") return "production";
   if (val === "staging" || val === "homolog" || val === "homologacao") return "staging";
   return "development";
@@ -29,13 +31,16 @@ export function getAppEnvironment(): EnvironmentConfig {
   const isDevelopment = env === "development";
 
   // Trava de segurança: nunca permite endpoints/chaves live fora de production
-  const requestedLivePay = String(import.meta.env.VITE_PAYMENT_GATEWAY_MODE || "sandbox") === "live";
-  const requestedLiveFiscal = String(import.meta.env.VITE_FISCAL_DEFAULT_ENV || "homologacao") === "producao";
-  const requestedLiveNotify = String(import.meta.env.VITE_NOTIFICATIONS_MODE || "disabled") === "live";
+  const requestedLivePay =
+    String(import.meta.env.VITE_PAYMENT_GATEWAY_MODE || "sandbox") === "live";
+  const requestedLiveFiscal =
+    String(import.meta.env.VITE_FISCAL_DEFAULT_ENV || "homologacao") === "producao";
+  const requestedLiveNotify =
+    String(import.meta.env.VITE_NOTIFICATIONS_MODE || "disabled") === "live";
 
   if (!isProduction && (requestedLivePay || requestedLiveFiscal || requestedLiveNotify)) {
     console.warn(
-      `[NexaPDV Environment Guard] Ambiente "${env}" bloqueou configurações de produção (live). Forçando modo seguro.`
+      `[NexaPDV Environment Guard] Ambiente "${env}" bloqueou configurações de produção (live). Forçando modo seguro.`,
     );
   }
 

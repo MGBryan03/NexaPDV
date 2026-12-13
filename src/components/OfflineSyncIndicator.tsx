@@ -21,7 +21,7 @@ import { brl } from "@/utils/format";
 
 export function OfflineSyncIndicator() {
   const [online, setOnline] = useState<boolean>(
-    typeof navigator !== "undefined" ? navigator.onLine : true
+    typeof navigator !== "undefined" ? navigator.onLine : true,
   );
   const [syncing, setSyncing] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -39,7 +39,8 @@ export function OfflineSyncIndicator() {
 
   async function runSync(silent = false) {
     if (!navigator.onLine) {
-      if (!silent) toast.warning("Sem conexão com a internet. As vendas continuam salvas localmente.");
+      if (!silent)
+        toast.warning("Sem conexão com a internet. As vendas continuam salvas localmente.");
       return;
     }
     try {
@@ -49,7 +50,7 @@ export function OfflineSyncIndicator() {
       if (res.synced > 0 || res.conflicts > 0) {
         toast.success(
           `Sincronização concluída: ${res.synced} venda(s) enviada(s)` +
-            (res.conflicts > 0 ? ` · ${res.conflicts} conflito(s) de estoque para revisar.` : ".")
+            (res.conflicts > 0 ? ` · ${res.conflicts} conflito(s) de estoque para revisar.` : "."),
         );
       } else if (!silent) {
         toast.info("Tudo sincronizado com a nuvem.");
@@ -147,7 +148,8 @@ export function OfflineSyncIndicator() {
               </Badge>
             </DialogTitle>
             <DialogDescription>
-              Operações registradas sem internet são salvas localmente com proteção contra duplicidade e enviadas automaticamente quando a conexão retorna.
+              Operações registradas sem internet são salvas localmente com proteção contra
+              duplicidade e enviadas automaticamente quando a conexão retorna.
             </DialogDescription>
           </DialogHeader>
 
@@ -159,7 +161,8 @@ export function OfflineSyncIndicator() {
                 <CloudOff className="h-4 w-4 text-amber-500" />
               )}
               <span>
-                Status da Rede: <strong>{online ? "Conectado à Nuvem" : "Sem Internet (Modo Local)"}</strong>
+                Status da Rede:{" "}
+                <strong>{online ? "Conectado à Nuvem" : "Sem Internet (Modo Local)"}</strong>
               </span>
             </div>
 
@@ -215,7 +218,9 @@ export function OfflineSyncIndicator() {
                       </div>
                       <div className="flex justify-between font-medium">
                         <span>Venda PDV ({item.payload?.items?.length || 0} item(ns))</span>
-                        <span className="text-emerald-500">{brl(Number(item.payload?.total || 0))}</span>
+                        <span className="text-emerald-500">
+                          {brl(Number(item.payload?.total || 0))}
+                        </span>
                       </div>
                       {item.last_error && (
                         <p className="text-[11px] text-red-400">{item.last_error}</p>

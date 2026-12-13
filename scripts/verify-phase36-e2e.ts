@@ -12,11 +12,14 @@ function getDbContainer(): string {
 }
 
 function psql(container: string, sql: string): string {
-  return execSync(`docker exec -i ${container} psql -U postgres -d postgres -v ON_ERROR_STOP=1 -t -A -F "|"`, {
-    input: sql,
-    encoding: "utf8",
-    stdio: ["pipe", "pipe", "pipe"],
-  }).trim();
+  return execSync(
+    `docker exec -i ${container} psql -U postgres -d postgres -v ON_ERROR_STOP=1 -t -A -F "|"`,
+    {
+      input: sql,
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  ).trim();
 }
 
 async function main() {
@@ -34,9 +37,13 @@ async function main() {
   const container = getDbContainer();
 
   // 3. Testar fluxo completo de negócio dentro do PostgreSQL com contexto RLS real
-  console.log("\n3️⃣ Executando operações fundamentais (Empresa, Produto, Venda RPC, Idempotência, Snapshot Histórico, Estorno e RLS Multi-Tenant)...");
+  console.log(
+    "\n3️⃣ Executando operações fundamentais (Empresa, Produto, Venda RPC, Idempotência, Snapshot Histórico, Estorno e RLS Multi-Tenant)...",
+  );
 
-  psql(container, `
+  psql(
+    container,
+    `
     DO $$
     DECLARE
       v_user_a uuid := '11111111-1111-1111-1111-111111111111';
@@ -167,7 +174,8 @@ async function main() {
       RESET ROLE;
       RAISE NOTICE 'E2E_OK: sale_id=%, stock_flow=20->17->18, snapshot=%, rls_isolated=true', v_sale_id, v_snap_name;
     END $$;
-  `);
+  `,
+  );
 
   // 4. Validar backup verdadeiro + restauração em banco isolado
   console.log("\n4️⃣ Executando backup verdadeiro e restauração em banco isolado...");
@@ -177,7 +185,9 @@ async function main() {
   console.log("\n5️⃣ Limpando ambiente local pós-teste (npx supabase db reset)...");
   execSync("npx supabase db reset", { stdio: "inherit" });
 
-  console.log("\n🏆 FASE 36 CONCLUÍDA E COMPROVADA COM SUCESSO! TODAS AS ESTRUTURAS E OPERAÇÕES FUNCIONAM DO ZERO.");
+  console.log(
+    "\n🏆 FASE 36 CONCLUÍDA E COMPROVADA COM SUCESSO! TODAS AS ESTRUTURAS E OPERAÇÕES FUNCIONAM DO ZERO.",
+  );
 }
 
 main().catch((err) => {

@@ -1,5 +1,10 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
-import type { CompanyInvite, CompanyMember, CompanyRole, UserPermissions } from "@/types/permissions";
+import type {
+  CompanyInvite,
+  CompanyMember,
+  CompanyRole,
+  UserPermissions,
+} from "@/types/permissions";
 
 export async function fetchMyPermissions(): Promise<UserPermissions | null> {
   const { data, error } = await supabase.rpc("get_my_permissions");
@@ -34,7 +39,11 @@ export async function fetchCompanyInvites(): Promise<CompanyInvite[]> {
   return (data || []) as unknown as CompanyInvite[];
 }
 
-export async function upsertCompanyRoleRpc(params: Omit<CompanyRole, "id" | "company_id" | "slug" | "is_system"> & { role_id: string | null }) {
+export async function upsertCompanyRoleRpc(
+  params: Omit<CompanyRole, "id" | "company_id" | "slug" | "is_system"> & {
+    role_id: string | null;
+  },
+) {
   const { data, error } = await supabase.rpc("upsert_company_role", {
     _role_id: params.role_id || "",
     _name: params.name,
@@ -75,7 +84,11 @@ export async function cancelInviteRpc(inviteId: string) {
   if (error) throw error;
 }
 
-export async function updateMemberRpc(params: { memberId: string; roleId: string; status: string }) {
+export async function updateMemberRpc(params: {
+  memberId: string;
+  roleId: string;
+  status: string;
+}) {
   const { error } = await supabase.rpc("update_company_member", {
     _member_id: params.memberId,
     _role_id: params.roleId,

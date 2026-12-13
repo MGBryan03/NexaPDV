@@ -83,7 +83,8 @@ export async function importCatalogFromCsvText(text: string): Promise<number> {
   if (lines.length < 2) throw new Error("A planilha está vazia ou sem linhas de dados.");
 
   const sep = lines[0].includes(";") ? ";" : ",";
-  const parseNum = (v?: string) => Math.max(0, Number((v || "0").replace(/"/g, "").replace(",", ".")) || 0);
+  const parseNum = (v?: string) =>
+    Math.max(0, Number((v || "0").replace(/"/g, "").replace(",", ".")) || 0);
   const cleanStr = (v?: string) => (v || "").replace(/^"|"$/g, "").trim();
 
   const records = lines.slice(1).map((line) => {
@@ -99,7 +100,8 @@ export async function importCatalogFromCsvText(text: string): Promise<number> {
       subcategory: cleanStr(cols[4]) || null,
       brand_name: cleanStr(cols[5]) || null,
       unit,
-      is_weighted: weightedFlag === "SIM" || weightedFlag === "TRUE" || unit === "KG" || unit === "G",
+      is_weighted:
+        weightedFlag === "SIM" || weightedFlag === "TRUE" || unit === "KG" || unit === "G",
       location: cleanStr(cols[8]) || null,
       cost: parseNum(cols[9]),
       price: parseNum(cols[10]),
@@ -119,7 +121,10 @@ export function computeReplenishmentSuggestions(products: Product20[]) {
   return products
     .filter((p) => p.active && Number(p.stock) <= Number(p.min_stock))
     .map((p) => {
-      const target = Number(p.ideal_stock) > Number(p.min_stock) ? Number(p.ideal_stock) : Math.max(1, Number(p.min_stock) * 2);
+      const target =
+        Number(p.ideal_stock) > Number(p.min_stock)
+          ? Number(p.ideal_stock)
+          : Math.max(1, Number(p.min_stock) * 2);
       const suggestedQty = Math.max(1, Number((target - Number(p.stock)).toFixed(3)));
       const estimatedCost = Number((suggestedQty * Number(p.cost || 0)).toFixed(2));
       return {

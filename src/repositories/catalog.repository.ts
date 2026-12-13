@@ -111,7 +111,11 @@ export async function fetchAllProductBarcodes(): Promise<ProductBarcode[]> {
   return (data || []) as ProductBarcode[];
 }
 
-export async function addProductBarcode(productId: string, barcode: string, label?: string): Promise<void> {
+export async function addProductBarcode(
+  productId: string,
+  barcode: string,
+  label?: string,
+): Promise<void> {
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
   const { error } = await supabase.from("product_barcodes").insert({

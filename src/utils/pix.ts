@@ -24,7 +24,10 @@ function sanitizePixText(text: string, maxLength: number): string {
 function sanitizePixKey(rawKey: string): string {
   const trimmed = rawKey.trim();
   // Se for e-mail ou chave aleatória (EVP), mantém como está
-  if (trimmed.includes("@") || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed)) {
+  if (
+    trimmed.includes("@") ||
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed)
+  ) {
     return trimmed;
   }
   // Remove máscaras de CPF/CNPJ/telefone; se parecer telefone BR sem +55, adiciona +55
@@ -32,7 +35,11 @@ function sanitizePixKey(rawKey: string): string {
   if (trimmed.startsWith("+")) {
     return `+${digitsOnly}`;
   }
-  if ((digitsOnly.length === 10 || digitsOnly.length === 11) && !trimmed.includes(".") && !trimmed.includes("-")) {
+  if (
+    (digitsOnly.length === 10 || digitsOnly.length === 11) &&
+    !trimmed.includes(".") &&
+    !trimmed.includes("-")
+  ) {
     return `+55${digitsOnly}`;
   }
   return digitsOnly || trimmed;
@@ -66,13 +73,10 @@ export function buildPixCopyPastePayload({
   const cleanName = sanitizePixText(merchantName || "NEXAPDV", 25) || "NEXAPDV";
   const cleanCity = sanitizePixText(merchantCity || "SAO PAULO", 15) || "SAO PAULO";
   const cleanTxid =
-    txid === "***"
-      ? "***"
-      : txid.replace(/[^a-zA-Z0-9]/g, "").slice(0, 25) || "***";
+    txid === "***" ? "***" : txid.replace(/[^a-zA-Z0-9]/g, "").slice(0, 25) || "***";
 
   const merchantAccountInfo =
-    formatEMVField("00", "br.gov.bcb.pix") +
-    formatEMVField("01", cleanKey);
+    formatEMVField("00", "br.gov.bcb.pix") + formatEMVField("01", cleanKey);
 
   let payload = "";
   payload += formatEMVField("00", "01"); // Payload Format Indicator

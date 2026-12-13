@@ -69,6 +69,15 @@ export const Route = createFileRoute("/_authenticated/pdv")({
 
 type ExtendedProduct = WeightedProduct & { is_favorite?: boolean };
 
+// Chaves legadas que podem existir no mapa de atalhos salvo em versões anteriores.
+type LegacyPdvShortcuts = ReturnType<typeof usePdvWorkspace>["shortcuts"] & {
+  finish_sale?: string;
+  open_payment?: string;
+  view_suspended?: string;
+  open_suspended?: string;
+  clear_sale?: string;
+};
+
 function PDVPage() {
   const qc = useQueryClient();
   const {
@@ -121,6 +130,7 @@ function PDVPage() {
     updateShortcut,
     resetShortcuts,
   } = usePdvWorkspace();
+  const legacyShortcuts = shortcuts as LegacyPdvShortcuts;
 
   const [code, setCode] = useState("");
   const [selectedFilter, setSelectedFilter] = useState<string>("all");
@@ -199,12 +209,12 @@ function PDVPage() {
   const matches =
     code.trim() && !/^\d+$/.test(code.trim())
       ? active
-        .filter(
-          (p) =>
-            p.name.toLowerCase().includes(code.toLowerCase()) ||
-            p.sku?.toLowerCase().includes(code.toLowerCase()),
-        )
-        .slice(0, 6)
+          .filter(
+            (p) =>
+              p.name.toLowerCase().includes(code.toLowerCase()) ||
+              p.sku?.toLowerCase().includes(code.toLowerCase()),
+          )
+          .slice(0, 6)
       : [];
 
   const {
@@ -422,10 +432,7 @@ function PDVPage() {
       if (e.key === shortcuts.focus_search) {
         e.preventDefault();
         scanRef.current?.focus();
-      } else if (
-        e.key === (shortcuts as any).finish_sale ||
-        e.key === (shortcuts as any).open_payment
-      ) {
+      } else if (e.key === legacyShortcuts.finish_sale || e.key === legacyShortcuts.open_payment) {
         e.preventDefault();
         openPaymentModal();
       } else if (e.key === shortcuts.focus_discount) {
@@ -436,13 +443,13 @@ function PDVPage() {
         if (hasPlanPro) handleSuspendSale();
         else toast.info("Vendas em espera estão disponíveis a partir do Plano Pro.");
       } else if (
-        e.key === (shortcuts as any).view_suspended ||
-        e.key === (shortcuts as any).open_suspended
+        e.key === legacyShortcuts.view_suspended ||
+        e.key === legacyShortcuts.open_suspended
       ) {
         e.preventDefault();
         if (hasPlanPro) setSuspendedOpen(true);
         else toast.info("Vendas em espera estão disponíveis a partir do Plano Pro.");
-      } else if (e.key === (shortcuts as any).clear_sale && cart.length && !e.ctrlKey) {
+      } else if (e.key === legacyShortcuts.clear_sale && cart.length && !e.ctrlKey) {
         if ((e.target as HTMLElement)?.tagName === "INPUT") return;
         e.preventDefault();
         setCart([]);
@@ -539,8 +546,12 @@ function PDVPage() {
           });
           saleId = res.sale_id;
           saleNumber = Number(res.number || 1);
-        } catch (netErr: any) {
-          const msg = String(netErr?.message || "").toLowerCase();
+        } catch (netErr) {
+          const netMessage =
+            netErr && typeof netErr === "object" && "message" in netErr
+              ? (netErr as { message?: unknown }).message
+              : undefined;
+          const msg = String(netMessage || "").toLowerCase();
           if (!navigator.onLine || msg.includes("failed to fetch") || msg.includes("network")) {
             await saveSaleLocally();
           } else {
@@ -880,8 +891,9 @@ function PDVPage() {
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && p.stock > 0) handleAddProduct(p);
                 }}
-                className={`relative flex flex-col justify-between rounded-xl border bg-card p-3.5 text-left transition cursor-pointer ${p.stock <= 0 ? "opacity-40 pointer-events-none" : "hover:border-primary"
-                  }`}
+                className={`relative flex flex-col justify-between rounded-xl border bg-card p-3.5 text-left transition cursor-pointer ${
+                  p.stock <= 0 ? "opacity-40 pointer-events-none" : "hover:border-primary"
+                }`}
               >
                 <div className="flex items-start justify-between gap-1">
                   <div className="flex flex-wrap gap-1">
@@ -929,7 +941,7 @@ function PDVPage() {
           <h2 className="text-xl font-bold uppercase">Cupom Atual</h2>
           {cart.length > 0 && (
             <Button variant="ghost" size="sm" onClick={() => setCart([])}>
-              Limpar ({(shortcuts as any).clear_sale || "ESC"})
+              Limpar ({legacyShortcuts.clear_sale || "ESC"})
             </Button>
           )}
         </div>
@@ -1040,7 +1052,7 @@ function PDVPage() {
             disabled={!cart.length || exceedsDiscountLimit}
             onClick={openPaymentModal}
           >
-            Finalizar ({(shortcuts as any).finish_sale || "F12"})
+            Finalizar ({legacyShortcuts.finish_sale || "F12"})
           </Button>
         </div>
       </div>

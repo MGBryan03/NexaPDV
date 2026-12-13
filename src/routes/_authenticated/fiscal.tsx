@@ -13,6 +13,7 @@ import {
   Send,
   CheckCircle2,
   AlertTriangle,
+  type LucideIcon,
 } from "lucide-react";
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -42,9 +43,33 @@ export const Route = createFileRoute("/_authenticated/fiscal")({
 type FiscalTab = "settings" | "products" | "documents" | "checklist";
 
 const BRAZIL_UFS = [
-  "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS",
-  "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC",
-  "SP", "SE", "TO",
+  "AC",
+  "AL",
+  "AP",
+  "AM",
+  "BA",
+  "CE",
+  "DF",
+  "ES",
+  "GO",
+  "MA",
+  "MT",
+  "MS",
+  "MG",
+  "PA",
+  "PB",
+  "PR",
+  "PE",
+  "PI",
+  "RJ",
+  "RN",
+  "RS",
+  "RO",
+  "RR",
+  "SC",
+  "SP",
+  "SE",
+  "TO",
 ];
 
 function FiscalModulePage() {
@@ -205,7 +230,7 @@ function FiscalModulePage() {
       qc.invalidateQueries({ queryKey: ["fiscal-settings"] });
       setDraft(null);
       toast.success(
-        `${doc.doc_model === "65" ? "NFC-e" : "NF-e"} nº ${doc.doc_number} autorizada com sucesso!`
+        `${doc.doc_model === "65" ? "NFC-e" : "NF-e"} nº ${doc.doc_number} autorizada com sucesso!`,
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao emitir documento fiscal.");
@@ -234,7 +259,7 @@ function FiscalModulePage() {
     }
   }
 
-  const TABS: Array<{ id: FiscalTab; label: string; icon: any }> = [
+  const TABS: Array<{ id: FiscalTab; label: string; icon: LucideIcon }> = [
     { id: "settings", label: "Emitente & Certificado A1", icon: Settings2 },
     { id: "products", label: "Tributação de Produtos", icon: Tags },
     { id: "documents", label: "Notas Emitidas & XML", icon: FileCode2 },
@@ -253,7 +278,8 @@ function FiscalModulePage() {
             </h1>
           </div>
           <p className="text-sm text-muted-foreground mt-1">
-            Emissão fiscal eletrônica separada dos comprovantes não fiscais do PDV, isolada por estabelecimento, regime tributário e UF.
+            Emissão fiscal eletrônica separada dos comprovantes não fiscais do PDV, isolada por
+            estabelecimento, regime tributário e UF.
           </p>
         </div>
 
@@ -273,7 +299,10 @@ function FiscalModulePage() {
       <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs flex items-start gap-2.5">
         <ShieldAlert className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
         <div>
-          <strong>Separação Legal Garantida:</strong> Os recibos térmicos comuns do caixa continuam sendo comprovantes não fiscais. A emissão opcional de NFC-e (Modelo 65) e NF-e (Modelo 55) — acionada no PDV, no Histórico de Vendas ou diretamente aqui — passa exclusivamente por este módulo após configuração e certificado digital A1 válido.
+          <strong>Separação Legal Garantida:</strong> Os recibos térmicos comuns do caixa continuam
+          sendo comprovantes não fiscais. A emissão opcional de NFC-e (Modelo 65) e NF-e (Modelo 55)
+          — acionada no PDV, no Histórico de Vendas ou diretamente aqui — passa exclusivamente por
+          este módulo após configuração e certificado digital A1 válido.
         </div>
       </div>
 
@@ -324,7 +353,10 @@ function FiscalModulePage() {
                   className="w-full rounded-md border bg-background px-2.5 py-2 text-xs"
                   value={current.environment}
                   onChange={(e) =>
-                    setDraft({ ...current, environment: e.target.value as any })
+                    setDraft({
+                      ...current,
+                      environment: e.target.value as FiscalSettingsRecord["environment"],
+                    })
                   }
                 >
                   <option value="homologation">Homologação (Sem validade jurídica)</option>
@@ -337,7 +369,12 @@ function FiscalModulePage() {
                 <select
                   className="w-full rounded-md border bg-background px-2.5 py-2 text-xs"
                   value={current.provider}
-                  onChange={(e) => setDraft({ ...current, provider: e.target.value as any })}
+                  onChange={(e) =>
+                    setDraft({
+                      ...current,
+                      provider: e.target.value as FiscalSettingsRecord["provider"],
+                    })
+                  }
                 >
                   <option value="focus_nfe">Focus NFe API</option>
                   <option value="nuvem_fiscal">Nuvem Fiscal API</option>
@@ -351,7 +388,12 @@ function FiscalModulePage() {
                 <select
                   className="w-full rounded-md border bg-background px-2.5 py-2 text-xs"
                   value={current.tax_regime}
-                  onChange={(e) => setDraft({ ...current, tax_regime: e.target.value as any })}
+                  onChange={(e) =>
+                    setDraft({
+                      ...current,
+                      tax_regime: e.target.value as FiscalSettingsRecord["tax_regime"],
+                    })
+                  }
                 >
                   <option value="mei">MEI (Microempreendedor Individual)</option>
                   <option value="simples_nacional">Simples Nacional (CRT 1)</option>
@@ -498,7 +540,10 @@ function FiscalModulePage() {
                     className="w-full rounded-md border bg-background px-2 py-1.5 text-xs"
                     value={current.cert_status}
                     onChange={(e) =>
-                      setDraft({ ...current, cert_status: e.target.value as any })
+                      setDraft({
+                        ...current,
+                        cert_status: e.target.value as FiscalSettingsRecord["cert_status"],
+                      })
                     }
                   >
                     <option value="missing">Não instalado</option>
@@ -540,7 +585,9 @@ function FiscalModulePage() {
       {tab === "products" && (
         <div className="space-y-5">
           <div className="rounded-2xl border bg-card p-5 space-y-4 text-xs">
-            <h2 className="text-base font-bold">Classificação Fiscal por Produto (NCM, CFOP e CSOSN)</h2>
+            <h2 className="text-base font-bold">
+              Classificação Fiscal por Produto (NCM, CFOP e CSOSN)
+            </h2>
             <div className="grid gap-3 sm:grid-cols-6">
               <div className="sm:col-span-2 space-y-1">
                 <Label className="text-xs">Produto</Label>
@@ -561,7 +608,7 @@ function FiscalModulePage() {
                   }}
                 >
                   <option value="">Selecione um produto...</option>
-                  {products.map((p: any) => (
+                  {products.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
                     </option>
@@ -627,15 +674,18 @@ function FiscalModulePage() {
             {products.length === 0 ? (
               <div className="p-4 text-muted-foreground">Nenhum produto cadastrado.</div>
             ) : (
-              products.map((prod: any) => {
+              products.map((prod) => {
                 const prof = fiscalProfiles.find((f) => f.product_id === prod.id);
                 return (
-                  <div key={prod.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5">
+                  <div
+                    key={prod.id}
+                    className="flex flex-wrap items-center justify-between gap-2 p-3.5"
+                  >
                     <div className="font-semibold">{prod.name}</div>
                     {prof ? (
                       <div className="font-mono text-muted-foreground">
-                        NCM: <strong>{prof.ncm}</strong> • CFOP: <strong>{prof.cfop_internal}</strong> • CSOSN:{" "}
-                        <strong>{prof.csosn}</strong>
+                        NCM: <strong>{prof.ncm}</strong> • CFOP:{" "}
+                        <strong>{prof.cfop_internal}</strong> • CSOSN: <strong>{prof.csosn}</strong>
                       </div>
                     ) : (
                       <Badge variant="secondary">Pendente de classificação fiscal</Badge>
@@ -651,14 +701,16 @@ function FiscalModulePage() {
       {tab === "documents" && (
         <div className="space-y-5 text-xs">
           <div className="rounded-2xl border bg-card p-5 space-y-3">
-            <h2 className="text-base font-bold">Emissão Avulsa / Teste de Homologação (NFC-e / NF-e)</h2>
+            <h2 className="text-base font-bold">
+              Emissão Avulsa / Teste de Homologação (NFC-e / NF-e)
+            </h2>
             <div className="grid gap-3 sm:grid-cols-4">
               <div className="space-y-1">
                 <Label className="text-xs">Modelo Fiscal</Label>
                 <select
                   className="w-full rounded-md border bg-background px-2.5 py-2 text-xs"
                   value={testDocModel}
-                  onChange={(e) => setTestDocModel(e.target.value as any)}
+                  onChange={(e) => setTestDocModel(e.target.value as "65" | "55")}
                 >
                   <option value="65">NFC-e (Modelo 65 - Consumidor)</option>
                   <option value="55">NF-e (Modelo 55 - Danfe)</option>
@@ -699,7 +751,8 @@ function FiscalModulePage() {
           {cancellingDoc && (
             <div className="rounded-2xl border border-destructive/50 bg-destructive/10 p-4 space-y-3">
               <div className="font-bold text-destructive">
-                Cancelar {cancellingDoc.doc_model === "65" ? "NFC-e" : "NF-e"} nº {cancellingDoc.doc_number} (Evento SEFAZ 110111)
+                Cancelar {cancellingDoc.doc_model === "65" ? "NFC-e" : "NF-e"} nº{" "}
+                {cancellingDoc.doc_number} (Evento SEFAZ 110111)
               </div>
               <Input
                 value={cancelReason}
@@ -725,13 +778,16 @@ function FiscalModulePage() {
 
           <div className="rounded-2xl border bg-card divide-y">
             {documents.length === 0 ? (
-              <div className="p-4 text-muted-foreground">Nenhum documento fiscal emitido ainda.</div>
+              <div className="p-4 text-muted-foreground">
+                Nenhum documento fiscal emitido ainda.
+              </div>
             ) : (
               documents.map((doc) => (
                 <div key={doc.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                   <div className="space-y-1">
                     <div className="font-bold flex items-center gap-2">
-                      {doc.doc_model === "65" ? "NFC-e" : "NF-e"} #{doc.doc_number} (Série {doc.series})
+                      {doc.doc_model === "65" ? "NFC-e" : "NF-e"} #{doc.doc_number} (Série{" "}
+                      {doc.series})
                       <Badge variant={doc.status === "authorized" ? "default" : "destructive"}>
                         {doc.status === "authorized" ? "AUTORIZADA" : "CANCELADA"}
                       </Badge>
@@ -743,7 +799,8 @@ function FiscalModulePage() {
                       Chave: {doc.access_key}
                     </div>
                     <div className="text-muted-foreground">
-                      Protocolo: {doc.protocol_number} • Valor: <strong>R$ {Number(doc.total_amount).toFixed(2)}</strong>
+                      Protocolo: {doc.protocol_number} • Valor:{" "}
+                      <strong>R$ {Number(doc.total_amount).toFixed(2)}</strong>
                     </div>
                   </div>
 
@@ -760,7 +817,10 @@ function FiscalModulePage() {
                         size="sm"
                         variant="outline"
                         onClick={() =>
-                          downloadXmlFile(`${doc.doc_model === "65" ? "NFCe" : "NFe"}_${doc.access_key}.xml`, doc.xml_authorized!)
+                          downloadXmlFile(
+                            `${doc.doc_model === "65" ? "NFCe" : "NFe"}_${doc.access_key}.xml`,
+                            doc.xml_authorized!,
+                          )
                         }
                       >
                         <Download className="h-3.5 w-3.5 mr-1" />
@@ -772,7 +832,10 @@ function FiscalModulePage() {
                         size="sm"
                         variant="outline"
                         onClick={() =>
-                          downloadXmlFile(`CANCELAMENTO_${doc.access_key}.xml`, doc.xml_cancellation!)
+                          downloadXmlFile(
+                            `CANCELAMENTO_${doc.access_key}.xml`,
+                            doc.xml_cancellation!,
+                          )
                         }
                       >
                         <Download className="h-3.5 w-3.5 mr-1" />

@@ -8,18 +8,23 @@ function getDbContainer(): string {
 }
 
 function psql(container: string, sql: string): string {
-  return execSync(`docker exec -i ${container} psql -U postgres -d postgres -v ON_ERROR_STOP=1 -t -A -F "|"`, {
-    input: sql,
-    encoding: "utf8",
-    stdio: ["pipe", "pipe", "pipe"],
-  }).trim();
+  return execSync(
+    `docker exec -i ${container} psql -U postgres -d postgres -v ON_ERROR_STOP=1 -t -A -F "|"`,
+    {
+      input: sql,
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  ).trim();
 }
 
 async function main() {
   console.log("🔐 Validando Etapa 37.1 — Autenticação, Revogação Imediata e Permissões...");
   const container = getDbContainer();
 
-  psql(container, `
+  psql(
+    container,
+    `
     DO $$
     DECLARE
       v_owner uuid := '11111111-2222-3333-4444-555555555555';
@@ -104,7 +109,8 @@ async function main() {
 
       RAISE NOTICE 'AUTH_37_1_OK';
     END $$;
-  `);
+  `,
+  );
 
   execSync("npx supabase db reset", { stdio: "inherit" });
   console.log("✅ Etapa 37.1 comprovada 100% no banco e no frontend!");

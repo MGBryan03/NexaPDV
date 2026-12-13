@@ -1,6 +1,10 @@
 export type AppEnvironment = "development" | "staging" | "production";
 
-const rawEnv = (import.meta.env.VITE_APP_ENV || import.meta.env.MODE || "development").toLowerCase();
+const rawEnv = (
+  import.meta.env.VITE_APP_ENV ||
+  import.meta.env.MODE ||
+  "development"
+).toLowerCase();
 
 const normalizedEnv: AppEnvironment =
   rawEnv === "production" || rawEnv === "prod"
@@ -15,10 +19,8 @@ const labels: Record<AppEnvironment, string> = {
   production: "Produção",
 };
 
-const supabaseUrl =
-  import.meta.env.VITE_SUPABASE_URL || "https://supabase.co";
-const supabaseAnonKey =
-  import.meta.env.VITE_SUPABASE_ANON_KEY || "placeholder-anon-key";
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || "https://supabase.co";
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "placeholder-anon-key";
 
 export const env = {
   appEnv: normalizedEnv,

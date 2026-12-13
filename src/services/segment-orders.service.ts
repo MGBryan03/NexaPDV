@@ -43,10 +43,12 @@ export async function getCompanySegmentConfig(): Promise<{
     .eq("id", companyId)
     .maybeSingle();
 
-  const def = getSegmentDefinition((data as any)?.business_segment);
-  const rawModules = (data as any)?.enabled_modules;
+  const def = getSegmentDefinition(data?.business_segment);
+  const rawModules = data?.enabled_modules;
   const enabledModules: SystemModuleId[] =
-    Array.isArray(rawModules) && rawModules.length > 0 ? rawModules : def.defaultModules;
+    Array.isArray(rawModules) && rawModules.length > 0
+      ? (rawModules as SystemModuleId[])
+      : def.defaultModules;
 
   return {
     business_segment: def.id,
@@ -66,7 +68,7 @@ export async function updateCompanySegmentConfig(
     .update({
       business_segment: segment,
       enabled_modules: enabledModules,
-    } as any)
+    })
     .eq("id", companyId);
 
   if (error) throw error;
@@ -77,13 +79,13 @@ export async function listSegmentOrders(): Promise<SegmentOrderRecord[]> {
   if (!companyId) throw new Error("Empresa não identificada.");
 
   const { data, error } = await supabase
-    .from("segment_orders" as any)
+    .from("segment_orders")
     .select("*")
     .eq("company_id", companyId)
     .order("created_at", { ascending: false });
 
   if (error) throw error;
-return ((data || []) as unknown as SegmentOrderRecord[]).map((item) => ({
+  return ((data || []) as unknown as SegmentOrderRecord[]).map((item) => ({
     ...item,
     total_amount: Number(item.total_amount || 0),
   }));
@@ -105,7 +107,7 @@ export async function createSegmentOrder(params: {
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
 
-  const { error } = await supabase.from("segment_orders" as any).insert({
+  const { error } = await supabase.from("segment_orders").insert({
     company_id: companyId,
     segment: params.segment,
     order_type: params.order_type,
@@ -126,7 +128,7 @@ export async function createSegmentOrder(params: {
 
 export async function updateSegmentOrderStatus(id: string, status: SegmentOrderStatus) {
   const { error } = await supabase
-    .from("segment_orders" as any)
+    .from("segment_orders")
     .update({ status, updated_at: new Date().toISOString() })
     .eq("id", id);
 

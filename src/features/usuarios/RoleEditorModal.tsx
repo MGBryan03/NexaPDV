@@ -2,7 +2,13 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { upsertCompanyRoleRpc } from "@/repositories/team.repository";
 import { errMsg } from "@/utils/format";
 import type {
@@ -83,14 +89,21 @@ export function RoleEditorModal({ open, editingRole, onClose, onSuccess }: RoleE
         can_view_costs: canViewCosts,
         cancel_sale_mode: cancelSaleMode,
         discount_mode: discountMode,
-        max_discount_percent: discountMode === "limited" ? Number(maxDiscountPercent) || 0 : discountMode === "unlimited" ? 100 : 0,
+        max_discount_percent:
+          discountMode === "limited"
+            ? Number(maxDiscountPercent) || 0
+            : discountMode === "unlimited"
+              ? 100
+              : 0,
         close_cash_mode: closeCashMode,
         can_view_profits: canViewProfits,
         manage_users_mode: manageUsersMode,
         can_configure_company: canConfigureCompany,
       });
 
-      toast.success(editingRole ? "Permissões do cargo atualizadas!" : "Novo cargo criado com sucesso!");
+      toast.success(
+        editingRole ? "Permissões do cargo atualizadas!" : "Novo cargo criado com sucesso!",
+      );
       onSuccess();
       onClose();
     } catch (e) {
@@ -102,7 +115,12 @@ export function RoleEditorModal({ open, editingRole, onClose, onSuccess }: RoleE
 
   const isOwnerRole = editingRole?.slug === "proprietario";
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!busy && !next) onClose(); }}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!busy && !next) onClose();
+      }}
+    >
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-2xl uppercase">
@@ -112,7 +130,9 @@ export function RoleEditorModal({ open, editingRole, onClose, onSuccess }: RoleE
 
         <div className="space-y-4 text-sm">
           <div className="space-y-1">
-            <label className="text-xs font-bold uppercase text-muted-foreground">Nome do Cargo</label>
+            <label className="text-xs font-bold uppercase text-muted-foreground">
+              Nome do Cargo
+            </label>
             <Input
               value={name}
               disabled={editingRole?.is_system}
@@ -123,34 +143,66 @@ export function RoleEditorModal({ open, editingRole, onClose, onSuccess }: RoleE
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-lg border p-3 bg-muted/30">
             <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" disabled={isOwnerRole} checked={canSell} onChange={(e) => setCanSell(e.target.checked)} />
+              <input
+                type="checkbox"
+                disabled={isOwnerRole}
+                checked={canSell}
+                onChange={(e) => setCanSell(e.target.checked)}
+              />
               Realizar vendas (PDV)
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" disabled={isOwnerRole} checked={canManageProducts} onChange={(e) => setCanManageProducts(e.target.checked)} />
+              <input
+                type="checkbox"
+                disabled={isOwnerRole}
+                checked={canManageProducts}
+                onChange={(e) => setCanManageProducts(e.target.checked)}
+              />
               Cadastrar/editar produtos
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" disabled={isOwnerRole} checked={canMoveStock} onChange={(e) => setCanMoveStock(e.target.checked)} />
+              <input
+                type="checkbox"
+                disabled={isOwnerRole}
+                checked={canMoveStock}
+                onChange={(e) => setCanMoveStock(e.target.checked)}
+              />
               Movimentar estoque
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" disabled={isOwnerRole} checked={canViewCosts} onChange={(e) => setCanViewCosts(e.target.checked)} />
+              <input
+                type="checkbox"
+                disabled={isOwnerRole}
+                checked={canViewCosts}
+                onChange={(e) => setCanViewCosts(e.target.checked)}
+              />
               Visualizar custos
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" disabled={isOwnerRole} checked={canViewProfits} onChange={(e) => setCanViewProfits(e.target.checked)} />
+              <input
+                type="checkbox"
+                disabled={isOwnerRole}
+                checked={canViewProfits}
+                onChange={(e) => setCanViewProfits(e.target.checked)}
+              />
               Visualizar lucros
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" disabled={isOwnerRole} checked={canConfigureCompany} onChange={(e) => setCanConfigureCompany(e.target.checked)} />
+              <input
+                type="checkbox"
+                disabled={isOwnerRole}
+                checked={canConfigureCompany}
+                onChange={(e) => setCanConfigureCompany(e.target.checked)}
+              />
               Configurar empresa
             </label>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-xs font-bold uppercase text-muted-foreground">Cancelar / Estornar Vendas</label>
+              <label className="text-xs font-bold uppercase text-muted-foreground">
+                Cancelar / Estornar Vendas
+              </label>
               <select
                 disabled={isOwnerRole}
                 value={cancelSaleMode}
@@ -164,7 +216,9 @@ export function RoleEditorModal({ open, editingRole, onClose, onSuccess }: RoleE
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-bold uppercase text-muted-foreground">Fechar Caixa</label>
+              <label className="text-xs font-bold uppercase text-muted-foreground">
+                Fechar Caixa
+              </label>
               <select
                 disabled={isOwnerRole}
                 value={closeCashMode}
@@ -178,7 +232,9 @@ export function RoleEditorModal({ open, editingRole, onClose, onSuccess }: RoleE
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-bold uppercase text-muted-foreground">Aplicar Descontos</label>
+              <label className="text-xs font-bold uppercase text-muted-foreground">
+                Aplicar Descontos
+              </label>
               <select
                 disabled={isOwnerRole}
                 value={discountMode}
@@ -193,7 +249,9 @@ export function RoleEditorModal({ open, editingRole, onClose, onSuccess }: RoleE
 
             {discountMode === "limited" && (
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase text-muted-foreground">Limite Máx. Desconto (%)</label>
+                <label className="text-xs font-bold uppercase text-muted-foreground">
+                  Limite Máx. Desconto (%)
+                </label>
                 <Input
                   type="number"
                   min={0}
@@ -206,7 +264,9 @@ export function RoleEditorModal({ open, editingRole, onClose, onSuccess }: RoleE
             )}
 
             <div className="space-y-1">
-              <label className="text-xs font-bold uppercase text-muted-foreground">Gerenciar Usuários</label>
+              <label className="text-xs font-bold uppercase text-muted-foreground">
+                Gerenciar Usuários
+              </label>
               <select
                 disabled={isOwnerRole}
                 value={manageUsersMode}
@@ -222,7 +282,9 @@ export function RoleEditorModal({ open, editingRole, onClose, onSuccess }: RoleE
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={busy}>Cancelar</Button>
+          <Button variant="outline" onClick={onClose} disabled={busy}>
+            Cancelar
+          </Button>
           {!isOwnerRole && (
             <Button onClick={handleSave} disabled={busy}>
               {busy ? "Salvando..." : "Salvar Cargo"}

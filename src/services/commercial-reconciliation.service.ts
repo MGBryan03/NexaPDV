@@ -106,7 +106,7 @@ export async function getManagerialDreSummary(): Promise<ManagerialDreSummary[]>
 
   if (error) throw new Error(error.message);
 
-  return (data || []).map((row: any) => {
+  return (data || []).map((row) => {
     const netRev = roundMoney(row.net_revenue);
     const cmv = roundMoney(row.cmv_cost);
     const grossProfit = subMoney(netRev, cmv);
@@ -114,8 +114,8 @@ export async function getManagerialDreSummary(): Promise<ManagerialDreSummary[]>
       netRev > 0 ? Math.round(((grossProfit / netRev) * 100 + Number.EPSILON) * 100) / 100 : 0;
 
     return {
-      company_id: row.company_id,
-      competence_month: row.competence_month,
+      company_id: row.company_id as string,
+      competence_month: row.competence_month as string,
       gross_revenue: roundMoney(row.gross_revenue),
       sales_discounts: roundMoney(row.sales_discounts),
       cancelled_sales_amount: roundMoney(row.cancelled_sales_amount),

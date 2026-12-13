@@ -13,8 +13,7 @@ if (!gotSingleInstanceLock) {
 
 const isDev = !app.isPackaged;
 const LOCAL_SCHEMA_VERSION = 2;
-const HOSTINGER_DOWNLOADS_BASE =
-  process.env.NEXAPDV_UPDATE_BASE_URL || "https://nexapdv.tech";
+const HOSTINGER_DOWNLOADS_BASE = process.env.NEXAPDV_UPDATE_BASE_URL || "https://nexapdv.tech";
 const HOSTINGER_CHANGELOG_URL = "https://nexapdv.tech";
 
 const userDataDir = app.getPath("userData");
@@ -108,7 +107,10 @@ function backupLocalDataBeforeUpdate() {
         fs.copyFileSync(src, path.join(backupsDir, `${stamp}_${file}`));
       }
     }
-    writeLog("INFO", `Backup preventivo de dados locais concluído (${filesToBackup.length} arquivos).`);
+    writeLog(
+      "INFO",
+      `Backup preventivo de dados locais concluído (${filesToBackup.length} arquivos).`,
+    );
     return true;
   } catch (err) {
     writeLog("ERROR", `Falha ao criar backup preventivo: ${err.message}`);
@@ -163,7 +165,9 @@ async function startLocalServerIfNeeded() {
               const staticFile = path.join(publicDir, cleanPath);
               if (fs.existsSync(staticFile) && fs.statSync(staticFile).isFile()) {
                 const ext = path.extname(staticFile).toLowerCase();
-                res.writeHead(200, { "Content-Type": mimeTypes[ext] || "application/octet-stream" });
+                res.writeHead(200, {
+                  "Content-Type": mimeTypes[ext] || "application/octet-stream",
+                });
                 fs.createReadStream(staticFile).pipe(res);
                 return;
               }
@@ -224,7 +228,7 @@ async function createWindow() {
   try {
     fs.writeFileSync(
       crashMarkerFile,
-      JSON.stringify({ startedAt: new Date().toISOString(), pid: process.pid })
+      JSON.stringify({ startedAt: new Date().toISOString(), pid: process.pid }),
     );
   } catch {}
 
@@ -300,7 +304,8 @@ async function createWindow() {
   if (hadUncleanExit) {
     mainWindow.webContents.send("desktop:updateStatus", {
       status: "recovered_crash",
-      message: "O sistema detectou um encerramento anterior inesperado e recuperou a estação com segurança.",
+      message:
+        "O sistema detectou um encerramento anterior inesperado e recuperou a estação com segurança.",
     });
   }
 }
@@ -345,7 +350,9 @@ ipcMain.handle("desktop:saveTerminalConfig", (event, patch) => {
     ...(typeof patch?.terminalId === "string" && patch.terminalId.trim()
       ? { terminalId: patch.terminalId.trim() }
       : {}),
-    ...(typeof patch?.terminalLabel === "string" ? { terminalLabel: patch.terminalLabel.trim() } : {}),
+    ...(typeof patch?.terminalLabel === "string"
+      ? { terminalLabel: patch.terminalLabel.trim() }
+      : {}),
     ...(typeof patch?.companyId === "string" ? { companyId: patch.companyId.trim() } : {}),
     ...(typeof patch?.setupCompleted === "boolean" ? { setupCompleted: patch.setupCompleted } : {}),
     ...(patch?.peripherals ? { peripherals: { ...cfg.peripherals, ...patch.peripherals } } : {}),
@@ -367,7 +374,11 @@ ipcMain.handle("offline:getStatus", async (event) => {
   if (offlineDb?.getStatus) {
     return await offlineDb.getStatus(cfg.terminalId);
   }
-  return { engine: "sqlite-local", terminalId: cfg.terminalId, schemaVersion: LOCAL_SCHEMA_VERSION };
+  return {
+    engine: "sqlite-local",
+    terminalId: cfg.terminalId,
+    schemaVersion: LOCAL_SCHEMA_VERSION,
+  };
 });
 
 ipcMain.handle("offline:setMeta", async (event, { key, value }) => {
@@ -401,7 +412,7 @@ ipcMain.handle("offline:cacheCatalog", async (event, { companyId, products, cust
   fs.writeFileSync(
     catFile,
     JSON.stringify({ products, customers, lastSyncAt: new Date().toISOString() }),
-    "utf8"
+    "utf8",
   );
   return { ok: true };
 });
@@ -450,30 +461,38 @@ ipcMain.handle("offline:listQueue", async (event, companyId) => {
   return JSON.parse(fs.readFileSync(queueFile, "utf8"));
 });
 
-ipcMain.handle("offline:updateQueueStatus", async (event, { clientOperationId, status, lastError }) => {
-  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
-  if (offlineDb?.updateQueueStatus) {
-    return await offlineDb.updateQueueStatus(clientOperationId, status, lastError);
-  }
-  const files = fs.readdirSync(userDataDir).filter((f) => f.startsWith("queue_") && f.endsWith(".json"));
-  for (const f of files) {
-    const full = path.join(userDataDir, f);
-    const list = JSON.parse(fs.readFileSync(full, "utf8"));
-    let changed = false;
-    const next = list.map((item) => {
-      if (item.client_operation_id !== clientOperationId) return item;
-      changed = true;
-      return {
-        ...item,
-        status,
-        attempts: (item.attempts || 0) + 1,
-        last_error: lastError ?? null,
-        synced_at: status === "synced" || status === "duplicate_ignored" ? new Date().toISOString() : item.synced_at,
-      };
-    });
-    if (changed) fs.writeFileSync(full, JSON.stringify(next, null, 2), "utf8");
-  }
-});
+ipcMain.handle(
+  "offline:updateQueueStatus",
+  async (event, { clientOperationId, status, lastError }) => {
+    if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
+    if (offlineDb?.updateQueueStatus) {
+      return await offlineDb.updateQueueStatus(clientOperationId, status, lastError);
+    }
+    const files = fs
+      .readdirSync(userDataDir)
+      .filter((f) => f.startsWith("queue_") && f.endsWith(".json"));
+    for (const f of files) {
+      const full = path.join(userDataDir, f);
+      const list = JSON.parse(fs.readFileSync(full, "utf8"));
+      let changed = false;
+      const next = list.map((item) => {
+        if (item.client_operation_id !== clientOperationId) return item;
+        changed = true;
+        return {
+          ...item,
+          status,
+          attempts: (item.attempts || 0) + 1,
+          last_error: lastError ?? null,
+          synced_at:
+            status === "synced" || status === "duplicate_ignored"
+              ? new Date().toISOString()
+              : item.synced_at,
+        };
+      });
+      if (changed) fs.writeFileSync(full, JSON.stringify(next, null, 2), "utf8");
+    }
+  },
+);
 ipcMain.handle("desktop:setOpenAtLogin", (event, enabled) => {
   if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   app.setLoginItemSettings({ openAtLogin: Boolean(enabled) });
@@ -526,7 +545,7 @@ ipcMain.handle("desktop:printSilent", async (event, { html, target, printerName 
           writeLog("INFO", `Impressão concluída (${chosenPrinter || "Padrão"})`);
           resolve({ ok: true, mode: "electron" });
         }
-      }
+      },
     );
   });
 });
@@ -540,7 +559,7 @@ ipcMain.handle("desktop:openCashDrawer", async (event, opts) => {
   }
   const kickWin = new BrowserWindow({ show: false });
   await kickWin.loadURL(
-    `data:text/html;charset=utf-8,${encodeURIComponent("<html><body>&nbsp;</body></html>")}`
+    `data:text/html;charset=utf-8,${encodeURIComponent("<html><body>&nbsp;</body></html>")}`,
   );
   return new Promise((resolve) => {
     kickWin.webContents.print(
@@ -553,7 +572,7 @@ ipcMain.handle("desktop:openCashDrawer", async (event, opts) => {
           writeLog("INFO", `Pulso de abertura de gaveta enviado para ${chosenPrinter}`);
           resolve({ ok: true, printer: chosenPrinter });
         }
-      }
+      },
     );
   });
 });
@@ -678,7 +697,7 @@ app.whenReady().then(async () => {
     configureAutoUpdaterFeed(cfg.releaseChannel || "stable");
 
     autoUpdater.on("checking-for-update", () =>
-      mainWindow?.webContents.send("desktop:updateStatus", { status: "checking" })
+      mainWindow?.webContents.send("desktop:updateStatus", { status: "checking" }),
     );
     autoUpdater.on("update-available", (info) =>
       mainWindow?.webContents.send("desktop:updateStatus", {
@@ -686,13 +705,13 @@ app.whenReady().then(async () => {
         version: info.version,
         releaseNotes: info.releaseNotes || null,
         changelogUrl: HOSTINGER_CHANGELOG_URL,
-      })
+      }),
     );
     autoUpdater.on("download-progress", (p) =>
       mainWindow?.webContents.send("desktop:updateStatus", {
         status: "downloading",
         percent: p.percent,
-      })
+      }),
     );
     autoUpdater.on("update-downloaded", (info) => {
       backupLocalDataBeforeUpdate();

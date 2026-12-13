@@ -67,13 +67,8 @@ const num = (v: string) => Math.max(0, Number(v.replace(",", ".")) || 0);
 
 function ProdutosPage20() {
   const qc = useQueryClient();
-  const {
-    canManageProducts,
-    canMoveStock,
-    canViewCosts,
-    hasPlanPro,
-    hasPlanBusiness,
-  } = usePermissions();
+  const { canManageProducts, canMoveStock, canViewCosts, hasPlanPro, hasPlanBusiness } =
+    usePermissions();
 
   const { data: rawProducts = [] } = useQuery(productsQuery);
   const products = rawProducts as unknown as Product20[];
@@ -504,16 +499,16 @@ function ProdutosPage20() {
         ]
           .filter((item) => item.visible)
           .map((item) => (
-          <Button
-            key={item.id}
-            size="sm"
-            variant={tab === item.id ? "default" : "outline"}
-            onClick={() => setTab(item.id as typeof tab)}
-          >
-            <item.icon className="h-4 w-4 mr-1.5" />
-            {item.label}
-          </Button>
-        ))}
+            <Button
+              key={item.id}
+              size="sm"
+              variant={tab === item.id ? "default" : "outline"}
+              onClick={() => setTab(item.id as typeof tab)}
+            >
+              <item.icon className="h-4 w-4 mr-1.5" />
+              {item.label}
+            </Button>
+          ))}
       </div>
 
       {tab === "catalogo" && (
@@ -848,9 +843,7 @@ function ProdutosPage20() {
                 Aplicar Inventário.
               </p>
             </div>
-            {canMoveStock && (
-              <Button onClick={handleApplyInventory}>Aplicar Inventário</Button>
-            )}
+            {canMoveStock && <Button onClick={handleApplyInventory}>Aplicar Inventário</Button>}
           </div>
 
           <div className="overflow-x-auto rounded-xl border bg-card">

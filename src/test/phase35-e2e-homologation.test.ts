@@ -50,7 +50,7 @@ describe("FASE 35 — Homologação Ponta a Ponta & Prontidão Comercial", () =>
 
     // Bloqueia emissão fiscal e pagamento real quando em modo demo
     expect(() => assertNotDemoProductionBlocked("Emissão NFC-e SEFAZ")).toThrow(
-      /Bloqueado no Ambiente Demonstrativo/
+      /Bloqueado no Ambiente Demonstrativo/,
     );
 
     // Simula alteração na demo e reinicializa sem afetar outros ambientes
@@ -130,9 +130,7 @@ describe("FASE 35 — Homologação Ponta a Ponta & Prontidão Comercial", () =>
     expect(tenantA.products["prod-1"].stock).toBe(23);
 
     // Fechamento de caixa consolidado (Fundo 150 + Venda líquida 40 = 190)
-    const netSales = tenantA.sales
-      .filter((s) => !s.refunded)
-      .reduce((acc, s) => acc + s.total, 0);
+    const netSales = tenantA.sales.filter((s) => !s.refunded).reduce((acc, s) => acc + s.total, 0);
     const expectedDrawer = tenantA.openingBalance + netSales;
     tenantA.cashOpen = false;
 

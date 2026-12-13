@@ -47,7 +47,7 @@ console.log("=== AUDITORIA DE TABELAS E FKs (ETAPA 36.6) ===\n");
 for (const tbl of targetTables) {
   const createRegex = new RegExp(
     `create\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?(?:public\\.)?${tbl}\\s*\\(([\\s\\S]*?)\\);`,
-    "gi"
+    "gi",
   );
   const matches = [...combinedSql.matchAll(createRegex)];
   if (matches.length > 0) {
@@ -58,9 +58,7 @@ for (const tbl of targetTables) {
       .map((l) => l.trim())
       .filter((l) => l && !l.startsWith("--"));
     for (const line of lines) {
-      if (
-        /references|company_id|status|active|deleted_at|on delete/i.test(line)
-      ) {
+      if (/references|company_id|status|active|deleted_at|on delete/i.test(line)) {
         console.log(`   └─ ${line}`);
       }
     }
@@ -71,7 +69,7 @@ for (const tbl of targetTables) {
 // Também verifica ALTER TABLE ADD CONSTRAINT / REFERENCES nas migrations
 const alterRefs = [
   ...combinedSql.matchAll(
-    /alter\s+table\s+(?:if\s+exists\s+)?(?:public\.)?([a-z0-9_]+)[\s\S]*?references\s+(?:public\.)?([a-z0-9_]+)[\s\S]*?;/gi
+    /alter\s+table\s+(?:if\s+exists\s+)?(?:public\.)?([a-z0-9_]+)[\s\S]*?references\s+(?:public\.)?([a-z0-9_]+)[\s\S]*?;/gi,
   ),
 ];
 if (alterRefs.length > 0) {

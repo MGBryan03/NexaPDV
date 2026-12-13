@@ -2,21 +2,10 @@ import { AlertTriangle, RefreshCw, Inbox, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export function NexaSkeleton({ className = "" }: { className?: string }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={`animate-pulse rounded-lg bg-muted/70 ${className}`}
-    />
-  );
+  return <div aria-hidden="true" className={`animate-pulse rounded-lg bg-muted/70 ${className}`} />;
 }
 
-export function PageLoadingSkeleton({
-  rows = 5,
-  cards = 4,
-}: {
-  rows?: number;
-  cards?: number;
-}) {
+export function PageLoadingSkeleton({ rows = 5, cards = 4 }: { rows?: number; cards?: number }) {
   return (
     <div className="space-y-5 nexa-animate-in" role="status" aria-label="Carregando conteúdo">
       <div className="flex items-center justify-between gap-4">

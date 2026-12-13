@@ -82,7 +82,7 @@ declare global {
       setOpenAtLogin: (enabled: boolean) => Promise<{ ok: boolean; openAtLogin: boolean }>;
       listPrinters: () => Promise<PrinterDeviceInfo[]>;
       savePrinterPrefs: (
-        prefs: Partial<DesktopStationInfo["printerPrefs"]>
+        prefs: Partial<DesktopStationInfo["printerPrefs"]>,
       ) => Promise<DesktopStationInfo["printerPrefs"]>;
       saveTerminalConfig: (cfg: {
         terminalId?: string;
@@ -103,7 +103,9 @@ declare global {
       exportSanitizedDiagnostics: () => Promise<Record<string, unknown>>;
       getLogs: () => Promise<string[]>;
       openLogsFolder: () => Promise<{ ok: boolean }>;
-      setReleaseChannel: (channel: "stable" | "beta") => Promise<{ releaseChannel: "stable" | "beta" }>;
+      setReleaseChannel: (
+        channel: "stable" | "beta",
+      ) => Promise<{ releaseChannel: "stable" | "beta" }>;
       checkForUpdates: () => Promise<{
         ok: boolean;
         channel: "stable" | "beta";

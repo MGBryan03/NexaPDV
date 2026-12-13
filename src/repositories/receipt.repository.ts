@@ -68,7 +68,7 @@ export async function saveReceiptSettings(input: Partial<ReceiptSettings>): Prom
       ...input,
       updated_at: new Date().toISOString(),
     },
-    { onConflict: "company_id" }
+    { onConflict: "company_id" },
   );
 
   if (error) throw error;

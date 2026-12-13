@@ -1,12 +1,9 @@
 import { supabase } from "@/integrations/supabase/client";
+import type { TablesUpdate } from "@/integrations/supabase/types";
 import QRCode from "qrcode";
 
 export type TaxRegime =
-  | "mei"
-  | "simples_nacional"
-  | "simples_excesso"
-  | "lucro_presumido"
-  | "lucro_real";
+  "mei" | "simples_nacional" | "simples_excesso" | "lucro_presumido" | "lucro_real";
 
 export interface FiscalSettingsRecord {
   company_id: string;
@@ -83,7 +80,7 @@ export interface FiscalDocumentRecord {
 
 export function validateFiscalReadiness(
   settings: Partial<FiscalSettingsRecord>,
-  docModel: "65" | "55" = "65"
+  docModel: "65" | "55" = "65",
 ): string[] {
   const issues: string[] = [];
   const cleanCnpj = String(settings.cnpj || "").replace(/\D/g, "");
@@ -96,10 +93,7 @@ export function validateFiscalReadiness(
   if (!settings.uf || settings.uf.trim().length !== 2) {
     issues.push("UF do estabelecimento deve ser informada (ex: SP, MG, RJ).");
   }
-  if (
-    settings.tax_regime !== "mei" &&
-    !String(settings.ie || "").trim()
-  ) {
+  if (settings.tax_regime !== "mei" && !String(settings.ie || "").trim()) {
     issues.push("Inscrição Estadual (IE) obrigatória para este regime tributário.");
   }
   if (settings.cert_status !== "valid" && settings.cert_status !== "expiring_soon") {
@@ -144,13 +138,16 @@ export async function getFiscalSettings(companyId: string): Promise<FiscalSettin
 }
 
 export async function saveFiscalSettings(record: FiscalSettingsRecord): Promise<void> {
-  const { error } = await supabase
-    .from("fiscal_settings")
-    .upsert({ ...record, updated_at: new Date().toISOString() } as any, { onConflict: "company_id" });
+  const { error } = await supabase.from("fiscal_settings").upsert(
+    { ...record, updated_at: new Date().toISOString() },
+    {
+      onConflict: "company_id",
+    },
+  );
   if (error) throw new Error(error.message);
 }
 export async function listProductFiscalProfiles(
-  companyId: string
+  companyId: string,
 ): Promise<ProductFiscalProfileRecord[]> {
   const { data, error } = await supabase
     .from("product_fiscal_profiles")
@@ -160,9 +157,7 @@ export async function listProductFiscalProfiles(
   return (data || []) as ProductFiscalProfileRecord[];
 }
 
-export async function saveProductFiscalProfile(
-  profile: ProductFiscalProfileRecord
-): Promise<void> {
+export async function saveProductFiscalProfile(profile: ProductFiscalProfileRecord): Promise<void> {
   const cleanNcm = String(profile.ncm || "").replace(/\D/g, "");
   if (cleanNcm.length !== 8) {
     throw new Error("O NCM deve conter exatamente 8 dígitos numéricos (ex: 22021000).");
@@ -179,14 +174,12 @@ export async function saveProductFiscalProfile(
       cfop_internal: cleanCfop,
       updated_at: new Date().toISOString(),
     },
-    { onConflict: "company_id,product_id" }
+    { onConflict: "company_id,product_id" },
   );
   if (error) throw new Error(error.message);
 }
 
-export async function listFiscalDocuments(
-  companyId: string
-): Promise<FiscalDocumentRecord[]> {
+export async function listFiscalDocuments(companyId: string): Promise<FiscalDocumentRecord[]> {
   const { data, error } = await supabase
     .from("fiscal_documents")
     .select("*")
@@ -275,24 +268,30 @@ export async function issueFiscalDocument(params: {
     params.items.length > 0
       ? params.items
       : [
-        {
-          code: "001",
-          name: "VENDA AVULSA HOMOLOGACAO",
-          ncm: "21069090",
-          cfop: "5102",
-          origin_code: 0,
-          csosn: "102",
-          unit: "UN",
-          qty: 1,
-          unit_price: Number(params.totalAmount || 0),
-          total: Number(params.totalAmount || 0),
-        },
-      ];
+          {
+            code: "001",
+            name: "VENDA AVULSA HOMOLOGACAO",
+            ncm: "21069090",
+            cfop: "5102",
+            origin_code: 0,
+            csosn: "102",
+            unit: "UN",
+            qty: 1,
+            unit_price: Number(params.totalAmount || 0),
+            total: Number(params.totalAmount || 0),
+          },
+        ];
 
   const detXml = itemsList
     .map((it, idx) => {
-      const ncm = String(it.ncm || "21069090").replace(/\D/g, "").padEnd(8, "0").slice(0, 8);
-      const cfop = String(it.cfop || "5102").replace(/\D/g, "").padEnd(4, "0").slice(0, 4);
+      const ncm = String(it.ncm || "21069090")
+        .replace(/\D/g, "")
+        .padEnd(8, "0")
+        .slice(0, 8);
+      const cfop = String(it.cfop || "5102")
+        .replace(/\D/g, "")
+        .padEnd(4, "0")
+        .slice(0, 4);
       return `
       <det nItem="${idx + 1}">
         <prod>
@@ -394,10 +393,13 @@ export async function issueFiscalDocument(params: {
 
   if (insertError) throw new Error(insertError.message);
 
-  const nextField = params.docModel === "65" ? "nfce_next_number" : "nfe_next_number";
+  const nextNumberUpdate: TablesUpdate<"fiscal_settings"> =
+    params.docModel === "65"
+      ? { nfce_next_number: docNumber + 1, updated_at: issuedAt }
+      : { nfe_next_number: docNumber + 1, updated_at: issuedAt };
   await supabase
     .from("fiscal_settings")
-    .update({ [nextField]: docNumber + 1, updated_at: issuedAt } as any)
+    .update(nextNumberUpdate)
     .eq("company_id", params.companyId);
 
   return inserted as FiscalDocumentRecord;
@@ -436,7 +438,7 @@ export async function issueFiscalFromSale(params: {
   const profileMap = new Map(profiles.map((p) => [p.product_id, p]));
 
   const rawItems = Array.isArray(sale.sale_items) ? sale.sale_items : [];
-  const enrichedItems = rawItems.map((it: any, idx: number) => {
+  const enrichedItems = rawItems.map((it, idx: number) => {
     const prof = profileMap.get(it.product_id);
     const qty = Number(it.quantity || 1);
     const unitPrice = Number(it.unit_price || 0);
@@ -597,7 +599,7 @@ function formatCnpjDisplay(raw?: string | null): string {
 export async function printFiscalDanfe(
   doc: FiscalDocumentRecord,
   settings?: Partial<FiscalSettingsRecord>,
-  paperWidthOverride?: "58mm" | "80mm"
+  paperWidthOverride?: "58mm" | "80mm",
 ): Promise<void> {
   const isNfce = doc.doc_model === "65";
 
@@ -605,7 +607,7 @@ export async function printFiscalDanfe(
   let paperWidth: "58mm" | "80mm" = paperWidthOverride || "80mm";
   if (!paperWidthOverride && typeof window !== "undefined") {
     try {
-      const desktopInfo = await (window as any).nexaDesktop?.getStationInfo?.();
+      const desktopInfo = await window.nexaDesktop?.getStationInfo?.();
       if (desktopInfo?.printerPrefs?.paperWidth === "58mm") {
         paperWidth = "58mm";
       } else {
@@ -671,8 +673,8 @@ export async function printFiscalDanfe(
         </thead>
         <tbody>
           ${parsed.items
-        .map(
-          (it) => `
+            .map(
+              (it) => `
             <tr>
               <td class="mono">${it.code}</td>
               <td>${it.name}</td>
@@ -680,9 +682,9 @@ export async function printFiscalDanfe(
               <td class="center">${it.unit}</td>
               <td class="right">${it.unitPrice.toFixed(2).replace(".", ",")}</td>
               <td class="right">${it.total.toFixed(2).replace(".", ",")}</td>
-            </tr>`
-        )
-        .join("")}
+            </tr>`,
+            )
+            .join("")}
         </tbody>
       </table>`
       : "";
@@ -771,7 +773,8 @@ export async function printFiscalDanfe(
   </style>
 </head>
 <body>
-  ${isNfce
+  ${
+    isNfce
       ? `
     <div class="center">
       <div class="bold">CNPJ:${companyCnpj} ${companyName}</div>
@@ -794,10 +797,11 @@ export async function printFiscalDanfe(
       <span>SUBTOTAL R$</span>
       <span>${subtotalAmount.toFixed(2).replace(".", ",")}</span>
     </div>
-    ${parsed.discountAmount > 0
+    ${
+      parsed.discountAmount > 0
         ? `<div class="row"><span>DESCONTO R$</span><span>-${parsed.discountAmount.toFixed(2).replace(".", ",")}</span></div>`
         : ""
-      }
+    }
     <div class="row">
       <span>Qtde. total de itens</span>
       <span>${parsed.items.reduce((acc, i) => acc + i.qty, 0) || 1}</span>
@@ -814,10 +818,11 @@ export async function printFiscalDanfe(
       <span>${parsed.paymentLabel}</span>
       <span>${paidValue.toFixed(2).replace(".", ",")}</span>
     </div>
-    ${parsed.changeAmount > 0
+    ${
+      parsed.changeAmount > 0
         ? `<div class="row"><span>Troco R$</span><span>${parsed.changeAmount.toFixed(2).replace(".", ",")}</span></div>`
         : ""
-      }
+    }
 
     <div class="divider"></div>
     <div class="center bold">Consulte pela Chave de Acesso em</div>
@@ -867,7 +872,7 @@ export async function printFiscalDanfe(
     <div class="access-key bold">${formattedKey}</div>
     <div class="center">${qrSvgHtml}</div>
   `
-    }
+  }
 
   <script>
     window.onload = function () {
