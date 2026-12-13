@@ -4,6 +4,8 @@ import type { Json } from "@/integrations/supabase/types";
 export interface ApiKeyRecord {
   id: string;
   company_id: string;
+  /** Identidade estável da integração (38.10): sobrevive à rotação da chave. */
+  integration_id: string;
   name: string;
   key_prefix: string;
   scopes: string[];
@@ -70,7 +72,9 @@ function randomToken(bytes = 24): string {
 export async function listApiKeys(companyId: string): Promise<ApiKeyRecord[]> {
   const { data, error } = await supabase
     .from("api_keys")
-    .select("id, company_id, name, key_prefix, scopes, active, last_used_at, created_at")
+    .select(
+      "id, company_id, integration_id, name, key_prefix, scopes, active, last_used_at, created_at",
+    )
     .eq("company_id", companyId)
     .order("created_at", { ascending: false });
   if (error) throw error;
@@ -96,7 +100,9 @@ export async function createApiKey(
       scopes,
       active: true,
     })
-    .select("id, company_id, name, key_prefix, scopes, active, last_used_at, created_at")
+    .select(
+      "id, company_id, integration_id, name, key_prefix, scopes, active, last_used_at, created_at",
+    )
     .single();
 
   if (error) throw error;

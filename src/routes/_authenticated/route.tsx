@@ -317,6 +317,13 @@ function AuthenticatedLayout() {
         (effectiveSuperadmin || (canSell && hasPlanBusiness)),
     },
     {
+      title: "Pedidos Online",
+      url: "/pedidos-online",
+      shortcut: "Alt+E",
+      icon: Globe,
+      visible: effectiveSuperadmin || canSell || canMoveStock,
+    },
+    {
       title: "Produtos & Estoque",
       url: "/produtos",
       shortcut: "Alt+3",

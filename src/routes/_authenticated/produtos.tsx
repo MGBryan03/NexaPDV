@@ -117,6 +117,8 @@ function ProdutosPage20() {
   const [location, setLocation] = useState("");
   const [cost, setCost] = useState("");
   const [price, setPrice] = useState("");
+  const [onlinePrice, setOnlinePrice] = useState("");
+  const [syncOnline, setSyncOnline] = useState(true);
   const [stock, setStock] = useState("");
   const [minStock, setMinStock] = useState("5");
   const [idealStock, setIdealStock] = useState("15");
@@ -225,6 +227,8 @@ function ProdutosPage20() {
     setLocation("");
     setCost("");
     setPrice("");
+    setOnlinePrice("");
+    setSyncOnline(true);
     setStock("0");
     setMinStock("5");
     setIdealStock("15");
@@ -245,6 +249,10 @@ function ProdutosPage20() {
     setLocation(p.location || "");
     setCost(String(p.cost ?? 0));
     setPrice(String(p.price ?? 0));
+    setOnlinePrice(
+      p.online_price === null || p.online_price === undefined ? "" : String(p.online_price),
+    );
+    setSyncOnline(p.sync_online !== false);
     setStock(String(p.stock ?? 0));
     setMinStock(String(p.min_stock ?? 0));
     setIdealStock(String(p.ideal_stock ?? 0));
@@ -280,6 +288,10 @@ function ProdutosPage20() {
         location: location.trim() || null,
         cost: num(cost),
         price: num(price),
+        // Regra do canal online definida no ERP (38.9): vazio = preço
+        // presencial; sync_online=false tira o produto da vitrine/API.
+        online_price: onlinePrice.trim() === "" ? null : num(onlinePrice),
+        sync_online: syncOnline,
         min_stock: num(minStock),
         ideal_stock: num(idealStock),
         active,
@@ -1230,6 +1242,26 @@ function ProdutosPage20() {
                   inputMode="decimal"
                   value={idealStock}
                   onChange={(e) => setIdealStock(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs">Preço Online / E-commerce (R$)</Label>
+                <Input
+                  inputMode="decimal"
+                  placeholder="Vazio = preço presencial"
+                  value={onlinePrice}
+                  onChange={(e) => setOnlinePrice(e.target.value)}
+                />
+              </div>
+
+              <div className="flex items-center justify-between rounded-lg border p-2.5">
+                <Label className="text-xs cursor-pointer">Sincronizar com e-commerce</Label>
+                <input
+                  type="checkbox"
+                  checked={syncOnline}
+                  onChange={(e) => setSyncOnline(e.target.checked)}
+                  className="h-4 w-4 accent-primary"
                 />
               </div>
 

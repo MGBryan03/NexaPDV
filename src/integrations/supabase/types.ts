@@ -58,6 +58,8 @@ export type Database = {
           created_at: string;
           expires_at: string | null;
           id: string;
+          integration_connection_id: string | null;
+          integration_id: string;
           key_hash: string;
           key_prefix: string;
           last_used_at: string | null;
@@ -73,6 +75,8 @@ export type Database = {
           created_at?: string;
           expires_at?: string | null;
           id?: string;
+          integration_connection_id?: string | null;
+          integration_id?: string;
           key_hash: string;
           key_prefix: string;
           last_used_at?: string | null;
@@ -87,6 +91,8 @@ export type Database = {
           created_at?: string;
           expires_at?: string | null;
           id?: string;
+          integration_connection_id?: string | null;
+          integration_id?: string;
           key_hash?: string;
           key_prefix?: string;
           last_used_at?: string | null;
@@ -902,6 +908,7 @@ export type Database = {
           id: string;
           kind: string;
           notes: string | null;
+          omnichannel_order_id: string | null;
           paid: boolean;
           paid_at: string | null;
           party_name: string | null;
@@ -926,6 +933,7 @@ export type Database = {
           id?: string;
           kind?: string;
           notes?: string | null;
+          omnichannel_order_id?: string | null;
           paid?: boolean;
           paid_at?: string | null;
           party_name?: string | null;
@@ -949,6 +957,7 @@ export type Database = {
           id?: string;
           kind?: string;
           notes?: string | null;
+          omnichannel_order_id?: string | null;
           paid?: boolean;
           paid_at?: string | null;
           party_name?: string | null;
@@ -1929,9 +1938,12 @@ export type Database = {
           actor: string;
           company_id: string;
           created_at: string;
+          dimension: string;
           id: string;
+          new_dimensions: Json | null;
           new_status: string;
           order_id: string;
+          previous_dimensions: Json | null;
           previous_status: string | null;
           reason: string | null;
         };
@@ -1940,9 +1952,12 @@ export type Database = {
           actor?: string;
           company_id: string;
           created_at?: string;
+          dimension?: string;
           id?: string;
+          new_dimensions?: Json | null;
           new_status: string;
           order_id: string;
+          previous_dimensions?: Json | null;
           previous_status?: string | null;
           reason?: string | null;
         };
@@ -1950,9 +1965,12 @@ export type Database = {
           actor?: string;
           company_id?: string;
           created_at?: string;
+          dimension?: string;
           id?: string;
+          new_dimensions?: Json | null;
           new_status?: string;
           order_id?: string;
+          previous_dimensions?: Json | null;
           previous_status?: string | null;
           reason?: string | null;
         };
@@ -1977,6 +1995,7 @@ export type Database = {
         Row: {
           cancelled_quantity: number;
           company_id: string;
+          cost_price: number | null;
           discount_amount: number;
           id: string;
           order_id: string;
@@ -1992,6 +2011,7 @@ export type Database = {
         Insert: {
           cancelled_quantity?: number;
           company_id: string;
+          cost_price?: number | null;
           discount_amount?: number;
           id?: string;
           order_id: string;
@@ -2006,6 +2026,7 @@ export type Database = {
         Update: {
           cancelled_quantity?: number;
           company_id?: string;
+          cost_price?: number | null;
           discount_amount?: number;
           id?: string;
           order_id?: string;
@@ -2060,8 +2081,15 @@ export type Database = {
           notes: string | null;
           order_number: number;
           order_status: string;
+          paid_amount: number;
+          payment_confirmation_source: string | null;
+          payment_confirmed_at: string | null;
+          payment_evidence: Json | null;
           payment_method: string;
           payment_status: string;
+          refund_pending_amount: number;
+          refunded_amount: number;
+          request_hash: string | null;
           shipping_amount: number;
           stock_status: string;
           subtotal: number;
@@ -2087,8 +2115,15 @@ export type Database = {
           notes?: string | null;
           order_number?: number;
           order_status?: string;
+          paid_amount?: number;
+          payment_confirmation_source?: string | null;
+          payment_confirmed_at?: string | null;
+          payment_evidence?: Json | null;
           payment_method?: string;
           payment_status?: string;
+          refund_pending_amount?: number;
+          refunded_amount?: number;
+          request_hash?: string | null;
           shipping_amount?: number;
           stock_status?: string;
           subtotal?: number;
@@ -2113,8 +2148,15 @@ export type Database = {
           notes?: string | null;
           order_number?: number;
           order_status?: string;
+          paid_amount?: number;
+          payment_confirmation_source?: string | null;
+          payment_confirmed_at?: string | null;
+          payment_evidence?: Json | null;
           payment_method?: string;
           payment_status?: string;
+          refund_pending_amount?: number;
+          refunded_amount?: number;
+          request_hash?: string | null;
           shipping_amount?: number;
           stock_status?: string;
           subtotal?: number;
@@ -5565,9 +5607,36 @@ export type Database = {
           p_notes?: string;
           p_payment_method?: string;
           p_payment_status?: string;
+          p_idempotency_key?: string;
+          p_payment_evidence?: Json;
           p_provider: string;
+          p_request_hash?: string;
           p_reserve_minutes?: number;
           p_shipping?: number;
+        };
+        Returns: Json;
+      };
+      adjust_stock_external_tx: {
+        Args: {
+          p_company_id: string;
+          p_expected_revision: number;
+          p_idempotency_key?: string;
+          p_integration_provider: string;
+          p_product_id?: string;
+          p_reason: string;
+          p_sku?: string;
+          p_target_stock: number;
+        };
+        Returns: Json;
+      };
+      confirm_omnichannel_payment_tx: {
+        Args: {
+          p_actor?: string;
+          p_company_id: string;
+          p_evidence: Json;
+          p_idempotency_key?: string;
+          p_order_id: string;
+          p_request_hash?: string;
         };
         Returns: Json;
       };
@@ -5841,11 +5910,14 @@ export type Database = {
       toggle_product_favorite: { Args: { _product_id: string }; Returns: boolean };
       transition_omnichannel_order_tx: {
         Args: {
+          p_actor?: string;
           p_cancel_items?: Json;
           p_company_id: string;
+          p_idempotency_key?: string;
           p_new_status: string;
           p_order_id: string;
           p_reason?: string;
+          p_request_hash?: string;
         };
         Returns: Json;
       };

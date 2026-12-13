@@ -4,6 +4,7 @@ import {
   SystemModuleId,
   getSegmentDefinition,
 } from "@/config/business-segments";
+import { evaluateSegmentOrderTransition } from "@/lib/omnichannel-rules";
 
 export type SegmentOrderStatus =
   "pending" | "preparing" | "ready" | "out_for_delivery" | "completed" | "cancelled";
@@ -126,11 +127,41 @@ export async function createSegmentOrder(params: {
   if (error) throw error;
 }
 
-export async function updateSegmentOrderStatus(id: string, status: SegmentOrderStatus) {
+/**
+ * Comanda operacional fora do motor comercial (38.11): status único com
+ * máquina mínima validada aqui e no banco (trigger), sempre com filtro de
+ * tenant — não movimenta estoque nem pagamento do núcleo.
+ */
+export async function updateSegmentOrderStatus(
+  id: string,
+  status: SegmentOrderStatus,
+  currentStatus?: SegmentOrderStatus,
+) {
+  const companyId = await getCurrentCompanyId();
+  if (!companyId) throw new Error("Empresa não identificada.");
+
+  let current = currentStatus;
+  if (!current) {
+    const { data, error } = await supabase
+      .from("segment_orders")
+      .select("status")
+      .eq("id", id)
+      .eq("company_id", companyId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error("Comanda não encontrada neste estabelecimento.");
+    current = data.status as SegmentOrderStatus;
+  }
+
+  const evaluation = evaluateSegmentOrderTransition(current, status);
+  if (!evaluation.allowed) throw new Error(evaluation.reason);
+
   const { error } = await supabase
     .from("segment_orders")
     .update({ status, updated_at: new Date().toISOString() })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("company_id", companyId)
+    .eq("status", current);
 
   if (error) throw error;
 }

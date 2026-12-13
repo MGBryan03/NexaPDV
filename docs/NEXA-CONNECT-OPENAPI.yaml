@@ -4,7 +4,9 @@ info:
   version: 1.20.0
   description: >
     API oficial de integração omnichannel do NexaPDV / NexaERP para e-commerces White Label,
-    plataformas de delivery e sistemas ERP externos.
+    plataformas de delivery e sistemas ERP externos. Contrato completo em
+    docs/NEXA-CONNECT-INTEGRATION.md (Fase 38.9/38.10/38.11): ERP é a fonte oficial de
+    estoque e preço do canal; idempotência transacional; pagamento só com evidência.
 servers:
   - url: https://<SEU_PROJETO>.supabase.co/functions/v1/nexapdv-api
     description: Ambiente de Produção / Homologação
@@ -23,10 +25,13 @@ components:
       properties:
         error:
           type: string
+        code:
+          type: string
+          description: Código tipado do erro (ex. IDEMPOTENCY_CONFLICT, PRICE_DIVERGENCE, PAYMENT_EVIDENCE_REQUIRED, INVALID_TRANSITION)
 paths:
   /v1/products:
     get:
-      summary: Lista catálogo paginado e incremental com estoque físico, reservado e disponível
+      summary: Lista catálogo sincronizado (sync_online=true) com estoque físico/reservado/disponível, stock_revision e effective_online_price da regra do canal
       parameters:
         - in: query
           name: page
@@ -46,19 +51,21 @@ paths:
           description: Escopo products:read ausente
   /v1/stock/sync:
     post:
-      summary: Sincronização de estoque com controle de concorrência otimista (expected_revision)
+      summary: Ajuste externo de estoque auditado com CAS obrigatório (expected_revision + reason); ERP é a fonte oficial
       requestBody:
         required: true
         content:
           application/json:
             example:
+              reason: "Inventário da loja"
               items:
                 - sku: "BEB-001"
                   stock: 45
                   expected_revision: 3
+                  idempotency_key: "adj-2026-0001"
       responses:
         "200":
-          description: Resultado item a item com detecção de conflitos (stale_revision / below_reserved_stock)
+          description: Resultado item a item (conflitos stale_revision, expected_revision_required, reason_required, not_synced, not_found)
   /v1/orders:
     get:
       summary: Lista pedidos omnichannel da empresa
@@ -70,7 +77,7 @@ paths:
         "200":
           description: Lista de pedidos omnichannel
     post:
-      summary: Cria pedido omnichannel transacional com reserva/baixa atômica e idempotência
+      summary: Cria pedido omnichannel com idempotência transacional (chave+hash+resultado na mesma transação), preço do canal do ERP e pagamento só com evidência
       parameters:
         - in: header
           name: x-idempotency-key
@@ -83,7 +90,12 @@ paths:
               external_order_id: "WEB-2026-00091"
               channel: "ecommerce"
               payment_method: "pix"
-              payment_status: "pending"
+              payment_status: "paid"
+              payment_evidence:
+                provider: "psp-exemplo"
+                reference: "txid-123"
+                amount: 31.00
+                method: "pix"
               reserve_minutes: 30
               shipping: 12.00
               customer:
@@ -92,17 +104,21 @@ paths:
               items:
                 - sku: "BEB-001"
                   quantity: 2
-                  unit_price: 9.50
+                  unit_price: 9.50 # só conferência; divergência do preço do canal = 422 PRICE_DIVERGENCE
       responses:
         "201":
-          description: Pedido criado e estoque reservado/baixado atomicamente
+          description: Pedido criado (reserva se pendente; baixa + recebimento online se pago com evidência), com as 4 dimensões
+        "200":
+          description: Replay idempotente do resultado anterior (idempotent_replay=true), sem duplicar pedido/estoque/pagamento
+        "403":
+          description: Integração desativada no ERP (INTEGRATION_DISABLED) ou escopo ausente
         "409":
-          description: Conflito de idempotência (mesma chave com payload diferente)
+          description: IDEMPOTENCY_CONFLICT ou EXTERNAL_ORDER_CONFLICT
         "422":
-          description: Estoque insuficiente ou item inválido
+          description: PAYMENT_EVIDENCE_REQUIRED, PRICE_DIVERGENCE, PRODUCT_NOT_SYNCED, estoque insuficiente ou item inválido
   /v1/orders/{id}/status:
     post:
-      summary: Atualiza status do ciclo de vida do pedido omnichannel
+      summary: Transição da máquina de estados das 4 dimensões (confirmar não declara pago; despachar/concluir exigem pago+baixado)
       parameters:
         - in: path
           name: id
@@ -114,13 +130,41 @@ paths:
           application/json:
             example:
               status: "confirmed"
-              reason: "Pagamento aprovado no checkout"
+              reason: "Pedido aceito pela operação"
       responses:
         "200":
           description: Transição executada atomicamente
+  /v1/orders/{id}/payment-confirm:
+    post:
+      summary: Confirma pagamento com evidência do provedor (baixa estoque e gera recebimento online uma única vez)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: x-idempotency-key
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              payment_evidence:
+                provider: "psp-exemplo"
+                reference: "txid-123"
+                amount: 100.00
+                method: "pix"
+      responses:
+        "200":
+          description: Pagamento confirmado (ou replay da mesma evidência), com as 4 dimensões
+        "409":
+          description: PAYMENT_ALREADY_CONFIRMED com referência diferente
+        "422":
+          description: PAYMENT_EVIDENCE_REQUIRED/INCOMPLETE ou valor divergente do total do ERP
   /v1/orders/{id}/cancel:
     post:
-      summary: Cancela ou estorna total ou parcialmente um pedido omnichannel
+      summary: Cancela total ou parcialmente (items) com compensação de estoque/financeiro; retry seguro com x-idempotency-key
       parameters:
         - in: path
           name: id
@@ -145,7 +189,14 @@ paths:
             example:
               name: "Loja Virtual White Label"
               url: "https://sualoja.com.br"
-              events: ["product.updated", "stock.updated", "price.updated", "order.updated", "order.cancelled"]
+              events:
+                [
+                  "product.updated",
+                  "stock.updated",
+                  "price.updated",
+                  "order.updated",
+                  "order.cancelled",
+                ]
       responses:
         "201":
           description: Endpoint registrado com segredo whsec_

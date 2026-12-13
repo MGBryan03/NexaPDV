@@ -14,6 +14,10 @@ export interface Product20 {
   is_weighted: boolean;
   location: string | null;
   price: number;
+  /** Preço online do canal (38.9); null = usa o preço presencial. */
+  online_price?: number | null;
+  /** Se o produto é sincronizado com o e-commerce White Label (38.9). */
+  sync_online?: boolean;
   cost: number;
   stock: number;
   reserved_stock?: number;

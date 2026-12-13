@@ -25,6 +25,7 @@ import { Route as AuthenticatedMinhaAssinaturaRouteImport } from './routes/_auth
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
 import { Route as AuthenticatedOperacaoRouteImport } from './routes/_authenticated/operacao'
 import { Route as AuthenticatedPdvRouteImport } from './routes/_authenticated/pdv'
+import { Route as AuthenticatedPedidosOnlineRouteImport } from './routes/_authenticated/pedidos-online'
 import { Route as AuthenticatedProdutosRouteImport } from './routes/_authenticated/produtos'
 import { Route as AuthenticatedRelatoriosRouteImport } from './routes/_authenticated/relatorios'
 import { Route as AuthenticatedSuperadminRouteImport } from './routes/_authenticated/superadmin'
@@ -113,6 +114,12 @@ const AuthenticatedPdvRoute = AuthenticatedPdvRouteImport.update({
   path: '/pdv',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedPedidosOnlineRoute =
+  AuthenticatedPedidosOnlineRouteImport.update({
+    id: '/pedidos-online',
+    path: '/pedidos-online',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedProdutosRoute = AuthenticatedProdutosRouteImport.update({
   id: '/produtos',
   path: '/produtos',
@@ -160,6 +167,7 @@ export interface FileRoutesByFullPath {
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/operacao': typeof AuthenticatedOperacaoRoute
   '/pdv': typeof AuthenticatedPdvRoute
+  '/pedidos-online': typeof AuthenticatedPedidosOnlineRoute
   '/produtos': typeof AuthenticatedProdutosRoute
   '/relatorios': typeof AuthenticatedRelatoriosRoute
   '/superadmin': typeof AuthenticatedSuperadminRoute
@@ -183,6 +191,7 @@ export interface FileRoutesByTo {
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/operacao': typeof AuthenticatedOperacaoRoute
   '/pdv': typeof AuthenticatedPdvRoute
+  '/pedidos-online': typeof AuthenticatedPedidosOnlineRoute
   '/produtos': typeof AuthenticatedProdutosRoute
   '/relatorios': typeof AuthenticatedRelatoriosRoute
   '/superadmin': typeof AuthenticatedSuperadminRoute
@@ -208,6 +217,7 @@ export interface FileRoutesById {
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/_authenticated/operacao': typeof AuthenticatedOperacaoRoute
   '/_authenticated/pdv': typeof AuthenticatedPdvRoute
+  '/_authenticated/pedidos-online': typeof AuthenticatedPedidosOnlineRoute
   '/_authenticated/produtos': typeof AuthenticatedProdutosRoute
   '/_authenticated/relatorios': typeof AuthenticatedRelatoriosRoute
   '/_authenticated/superadmin': typeof AuthenticatedSuperadminRoute
@@ -233,6 +243,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/operacao'
     | '/pdv'
+    | '/pedidos-online'
     | '/produtos'
     | '/relatorios'
     | '/superadmin'
@@ -256,6 +267,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/operacao'
     | '/pdv'
+    | '/pedidos-online'
     | '/produtos'
     | '/relatorios'
     | '/superadmin'
@@ -280,6 +292,7 @@ export interface FileRouteTypes {
     | '/_authenticated/onboarding'
     | '/_authenticated/operacao'
     | '/_authenticated/pdv'
+    | '/_authenticated/pedidos-online'
     | '/_authenticated/produtos'
     | '/_authenticated/relatorios'
     | '/_authenticated/superadmin'
@@ -410,6 +423,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPdvRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/pedidos-online': {
+      id: '/_authenticated/pedidos-online'
+      path: '/pedidos-online'
+      fullPath: '/pedidos-online'
+      preLoaderRoute: typeof AuthenticatedPedidosOnlineRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/produtos': {
       id: '/_authenticated/produtos'
       path: '/produtos'
@@ -467,6 +487,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
   AuthenticatedOperacaoRoute: typeof AuthenticatedOperacaoRoute
   AuthenticatedPdvRoute: typeof AuthenticatedPdvRoute
+  AuthenticatedPedidosOnlineRoute: typeof AuthenticatedPedidosOnlineRoute
   AuthenticatedProdutosRoute: typeof AuthenticatedProdutosRoute
   AuthenticatedRelatoriosRoute: typeof AuthenticatedRelatoriosRoute
   AuthenticatedSuperadminRoute: typeof AuthenticatedSuperadminRoute
@@ -487,6 +508,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
   AuthenticatedOperacaoRoute: AuthenticatedOperacaoRoute,
   AuthenticatedPdvRoute: AuthenticatedPdvRoute,
+  AuthenticatedPedidosOnlineRoute: AuthenticatedPedidosOnlineRoute,
   AuthenticatedProdutosRoute: AuthenticatedProdutosRoute,
   AuthenticatedRelatoriosRoute: AuthenticatedRelatoriosRoute,
   AuthenticatedSuperadminRoute: AuthenticatedSuperadminRoute,

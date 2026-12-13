@@ -191,6 +191,54 @@ function minimizeOutboxPayload(payload: unknown, allowedScopes: string[]): unkno
   return clean;
 }
 
+/**
+ * JSON canônico (chaves ordenadas) para o hash de idempotência (38.10):
+ * o mesmo payload com ordem/espaçamento diferente não gera falso conflito.
+ * Espelhado em src/lib/omnichannel-rules.ts (a edge não importa src/).
+ */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value) ?? "null";
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+}
+
+/**
+ * Erros tipados das RPCs (prefixo CODIGO: mensagem) viram HTTP consistente:
+ * conflito de idempotência/pedido/pagamento = 409, validação de negócio =
+ * 422 com code + mensagem, nunca 422 genérico sem o motivo.
+ */
+const RPC_ERROR_STATUS: Record<string, number> = {
+  IDEMPOTENCY_CONFLICT: 409,
+  EXTERNAL_ORDER_CONFLICT: 409,
+  PAYMENT_ALREADY_CONFIRMED: 409,
+  STALE_REVISION: 409,
+  ORDER_NOT_FOUND: 404,
+  PRODUCT_NOT_FOUND: 404,
+};
+
+function rpcError(error: { message?: string } | null): {
+  status: number;
+  body: Record<string, unknown>;
+} {
+  const message = String(error?.message || "Erro ao processar a operação.");
+  const match = message.match(/^([A-Z][A-Z0-9_]+):\s*(.*)$/s);
+  if (match) {
+    const code = match[1];
+    return {
+      status: RPC_ERROR_STATUS[code] ?? 422,
+      body: { error: match[2] || message, code },
+    };
+  }
+  return { status: 422, body: { error: message, code: "BUSINESS_RULE_REJECTED" } };
+}
+
 Deno.serve(async (req) => {
   const { headers: corsHeaders, originAllowed } = buildCorsHeaders(
     req,
@@ -531,7 +579,9 @@ Deno.serve(async (req) => {
   const keyHash = await sha256Hex(rawKey);
   const { data: apiKey } = await supabase
     .from("api_keys")
-    .select("id, company_id, name, scopes, active, revoked_at, expires_at, rate_limit_per_min")
+    .select(
+      "id, company_id, integration_id, integration_connection_id, name, scopes, active, revoked_at, expires_at, rate_limit_per_min",
+    )
     .eq("key_hash", keyHash)
     .maybeSingle();
 
@@ -618,11 +668,50 @@ Deno.serve(async (req) => {
       rateHeaders,
     );
   }
-  // Identificador imutável: não muda se o nome comercial (apiKey.name) for editado
-  const integrationId = `key:${apiKey.id}`;
+  // Identidade estável da integração (38.10): integration_id sobrevive à
+  // rotação da chave; rotacionar a credencial não duplica pedidos nem
+  // perde a chave de idempotência anterior.
+  const integrationId = `key:${apiKey.integration_id || apiKey.id}`;
   const integrationLabel = sanitizeString(apiKey.name || "ecommerce_whitelabel", 64);
   const scopes: string[] = Array.isArray(apiKey.scopes) ? apiKey.scopes : [];
   const hasScope = (required: string) => scopes.includes(required);
+
+  // Conexão desativada na UI desativa a API de verdade (38.9): vínculo
+  // explícito da chave ou, no legado, a conexão ecommerce_generic da
+  // empresa. Sem linha de conexão, a chave sozinha continua valendo.
+  const isEcommerceRoute =
+    path === "/v1/products" ||
+    path === "/v1/stock/sync" ||
+    path === "/v1/orders" ||
+    path.startsWith("/v1/orders/");
+  if (isEcommerceRoute) {
+    let connectionQuery = supabase
+      .from("integration_connections")
+      .select("id, provider, active")
+      .eq("company_id", companyId);
+    connectionQuery = apiKey.integration_connection_id
+      ? connectionQuery.eq("id", apiKey.integration_connection_id)
+      : connectionQuery.eq("provider", "ecommerce_generic");
+    const { data: connection } = await connectionQuery.maybeSingle();
+    if (connection && !connection.active) {
+      await auditReject({
+        companyId,
+        apiKeyId: apiKey.id,
+        status: 403,
+        code: "INTEGRATION_DISABLED",
+        meta: { provider: connection.provider },
+      });
+      return json(
+        {
+          error:
+            "Integração desativada no ERP. Reative a conexão em Integrações & API para voltar a sincronizar.",
+          code: "INTEGRATION_DISABLED",
+        },
+        403,
+        rateHeaders,
+      );
+    }
+  }
 
   const denyScope = async (requiredScope: string) => {
     await auditReject({
@@ -664,6 +753,8 @@ Deno.serve(async (req) => {
         { count: "exact" },
       )
       .eq("company_id", companyId)
+      // sync_online=false não vai para a vitrine (38.9).
+      .eq("sync_online", true)
       .order("updated_at", { ascending: true })
       .range(offset, offset + limit - 1);
 
@@ -673,10 +764,32 @@ Deno.serve(async (req) => {
     if (error) return json({ error: "Erro ao consultar catálogo de produtos." }, 500, rateHeaders);
 
     const rows = Array.isArray(data) ? data : [];
+
+    // Preço do canal definido no ERP (38.9): channel_price do mapping
+    // desta integração tem prioridade sobre online_price/price.
+    const channelPrices = new Map<string, number>();
+    if (rows.length > 0) {
+      const { data: mappings } = await supabase
+        .from("product_external_mappings")
+        .select("product_id, external_product_id, channel_price")
+        .eq("company_id", companyId)
+        .eq("integration_provider", integrationId)
+        .in(
+          "product_id",
+          rows.map((p) => p.id),
+        );
+      for (const m of Array.isArray(mappings) ? mappings : []) {
+        if (m.channel_price !== null && m.channel_price !== undefined) {
+          channelPrices.set(m.product_id, Number(m.channel_price));
+        }
+      }
+    }
+
     const products = rows.map((p) => ({
       ...p,
       pos_price: Number(p.price ?? 0),
-      effective_online_price: Number(p.online_price ?? p.price ?? 0),
+      channel_price: channelPrices.get(p.id) ?? null,
+      effective_online_price: Number(channelPrices.get(p.id) ?? p.online_price ?? p.price ?? 0),
       physical_stock: Number(p.stock ?? 0),
       reserved_stock: Number(p.reserved_stock ?? 0),
       damaged_stock: Number(p.damaged_stock ?? 0),
@@ -699,7 +812,12 @@ Deno.serve(async (req) => {
     );
   }
 
-  // POST /v1/stock/sync
+  // POST /v1/stock/sync — ajuste externo auditado com CAS (38.9).
+  // O ERP é a fonte oficial de estoque: a integração não sobrescreve o
+  // físico em silêncio. Cada item exige expected_revision (a revisão que o
+  // canal leu no catálogo) e motivo; a diferença vira movimentação
+  // `adjustment` no ledger. Revisão defasada/forjada volta como conflito
+  // stale_revision com a revisão atual para o canal reler o catálogo.
   if (req.method === "POST" && path === "/v1/stock/sync") {
     if (!hasScope("stock:write")) return denyScope("stock:write");
 
@@ -735,6 +853,11 @@ Deno.serve(async (req) => {
       const nextStock = Number(item.stock);
       const productId = sanitizeString(item.product_id, 64);
       const sku = sanitizeString(item.sku, 80);
+      const reason = sanitizeString(item.reason ?? body.reason, 300);
+      const expectedRevision =
+        item.expected_revision === undefined || item.expected_revision === null
+          ? null
+          : Number(item.expected_revision);
 
       if (!isFiniteNumber(nextStock) || nextStock < 0 || nextStock > 10_000_000) {
         results.push({
@@ -754,97 +877,72 @@ Deno.serve(async (req) => {
         });
         continue;
       }
-
-      let lookup = supabase
-        .from("products")
-        .select("id, name, sku, stock, reserved_stock, damaged_stock, stock_revision")
-        .eq("company_id", companyId);
-
-      if (productId) lookup = lookup.eq("id", productId);
-      else if (sku) lookup = lookup.eq("sku", sku);
-      else {
+      if (!productId && !sku) {
         results.push({ updated: false, conflict: "missing_identifier" });
         continue;
       }
-
-      const { data: current } = await lookup.maybeSingle();
-      if (!current) {
+      if (expectedRevision === null || !Number.isInteger(expectedRevision)) {
         results.push({
           sku,
           product_id: productId || undefined,
           updated: false,
-          conflict: "not_found",
+          conflict: "expected_revision_required",
+          error: "expected_revision obrigatório (CAS): releia o catálogo e informe a revisão lida.",
         });
         continue;
       }
-
-      if (
-        item.expected_revision !== undefined &&
-        Number(item.expected_revision) < Number(current.stock_revision)
-      ) {
+      if (!reason) {
         results.push({
-          sku: current.sku,
-          product_id: current.id,
+          sku,
+          product_id: productId || undefined,
           updated: false,
-          conflict: "stale_revision",
-          current_revision: current.stock_revision,
+          conflict: "reason_required",
+          error: "reason obrigatório: ajuste externo de estoque é auditado.",
         });
         continue;
       }
 
-      const committedStock =
-        Number(current.reserved_stock || 0) + Number(current.damaged_stock || 0);
-      if (nextStock < committedStock) {
-        results.push({
-          sku: current.sku,
-          product_id: current.id,
-          updated: false,
-          conflict: "below_reserved_stock",
-          reserved_stock: current.reserved_stock,
-          damaged_stock: current.damaged_stock,
-        });
-        continue;
-      }
-
-      const delta = Number((nextStock - Number(current.stock)).toFixed(4));
-      if (delta !== 0) {
-        const { error: txErr } = await supabase.rpc("apply_stock_movement_tx", {
+      const { data: adjusted, error: adjustError } = await supabase.rpc(
+        "adjust_stock_external_tx",
+        {
           p_company_id: companyId,
-          p_product_id: current.id,
-          p_movement_type: "adjustment",
-          p_quantity_delta: delta,
-          p_reference_type: "api_stock_sync",
-          p_reference_id: apiKey.id,
-          p_reason: `Sincronização API (${integrationLabel})`,
-        });
-        if (txErr) {
-          results.push({
-            sku: current.sku,
-            product_id: current.id,
-            updated: false,
-            conflict: "stock_tx_failed",
-          });
-          continue;
-        }
-      }
+          p_product_id: productId || null,
+          p_sku: sku || null,
+          p_target_stock: nextStock,
+          p_expected_revision: expectedRevision,
+          p_integration_provider: integrationId,
+          p_reason: reason,
+          p_idempotency_key: sanitizeString(item.idempotency_key, 128) || null,
+        },
+      );
 
-      const { data: updated } = await supabase
-        .from("products")
-        .update({
-          stock_revision: Number(current.stock_revision) + 1,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", current.id)
-        .eq("company_id", companyId)
-        .select("id, name, sku, stock, reserved_stock, damaged_stock, stock_revision")
-        .maybeSingle();
+      if (adjustError) {
+        const { body: errBody } = rpcError(adjustError);
+        const code = String(errBody.code || "");
+        results.push({
+          sku,
+          product_id: productId || undefined,
+          updated: false,
+          conflict:
+            code === "STALE_REVISION"
+              ? "stale_revision"
+              : code === "PRODUCT_NOT_SYNCED"
+                ? "not_synced"
+                : code === "PRODUCT_NOT_FOUND"
+                  ? "not_found"
+                  : "stock_tx_failed",
+          code,
+          error: errBody.error,
+        });
+        continue;
+      }
 
       results.push({
-        sku: current.sku,
-        product_id: current.id,
-        updated: Boolean(updated),
-        conflict: updated ? null : "concurrent_modification",
-        data: updated,
+        sku: adjusted?.sku ?? sku,
+        product_id: adjusted?.product_id ?? productId,
+        updated: Boolean(adjusted?.updated),
+        conflict: null,
+        data: adjusted,
       });
     }
 
@@ -855,7 +953,11 @@ Deno.serve(async (req) => {
     );
   }
 
-  // POST /v1/orders (vinculado ao integrationId imutável)
+  // POST /v1/orders — idempotência dentro da transação (38.10).
+  // A edge só autentica, valida o formato e calcula o hash canônico; a
+  // chave + hash + resultado são gravados pela RPC na mesma transação do
+  // pedido. Reenvio (ex.: pedido registrado e e-commerce sem resposta)
+  // retorna o resultado anterior; mesma chave com payload diferente = 409.
   if (req.method === "POST" && path === "/v1/orders") {
     if (!hasScope("orders:write")) return denyScope("orders:write");
 
@@ -905,40 +1007,7 @@ Deno.serve(async (req) => {
 
     const idempotencyKey =
       sanitizeString(req.headers.get("x-idempotency-key"), 128) || `order:${externalOrderId}`;
-    const requestHash = await sha256Hex(bounded.text || externalOrderId);
-
-    const { data: existingIdem } = await supabase
-      .from("api_idempotency_keys")
-      .select("request_hash, response_status, response_body")
-      .eq("company_id", companyId)
-      .eq("integration_provider", integrationId)
-      .eq("idempotency_key", idempotencyKey)
-      .maybeSingle();
-
-    if (existingIdem) {
-      if (existingIdem.request_hash !== requestHash) {
-        await auditReject({
-          companyId,
-          apiKeyId: apiKey.id,
-          status: 409,
-          code: "IDEMPOTENCY_CONFLICT",
-          meta: { idempotencyKey },
-        });
-        return json(
-          {
-            error: "Conflito de idempotência: chave já utilizada com payload distinto.",
-            idempotency_key: idempotencyKey,
-          },
-          409,
-          rateHeaders,
-        );
-      }
-      return json(
-        { ...existingIdem.response_body, idempotent_replay: true },
-        existingIdem.response_status,
-        rateHeaders,
-      );
-    }
+    const requestHash = await sha256Hex(canonicalJson(body));
 
     const { data: txResult, error: txError } = await supabase.rpc("create_omnichannel_order_tx", {
       p_company_id: companyId,
@@ -961,34 +1030,29 @@ Deno.serve(async (req) => {
         integration_key_id: apiKey.id,
         integration_label: integrationLabel,
       },
+      p_idempotency_key: idempotencyKey,
+      p_request_hash: requestHash,
+      // Pago só com evidência do provedor (38.11): payment_status=paid
+      // declaratório sem payment_evidence é rejeitado pela RPC.
+      p_payment_evidence:
+        typeof body.payment_evidence === "object" && body.payment_evidence !== null
+          ? body.payment_evidence
+          : null,
     });
 
     if (txError) {
+      const { status, body: errBody } = rpcError(txError);
       await auditReject({
         companyId,
         apiKeyId: apiKey.id,
-        status: 422,
-        code: "ORDER_TX_FAILED",
+        status,
+        code: String(errBody.code || "ORDER_TX_FAILED"),
         meta: { externalOrderId },
       });
-      return json(
-        { error: "Não foi possível registrar o pedido. Verifique os itens e o estoque." },
-        422,
-        rateHeaders,
-      );
+      return json(errBody, status, rateHeaders);
     }
 
-    await supabase.from("api_idempotency_keys").insert({
-      company_id: companyId,
-      integration_provider: integrationId,
-      idempotency_key: idempotencyKey,
-      endpoint: "POST /v1/orders",
-      request_hash: requestHash,
-      response_status: 201,
-      response_body: txResult,
-    });
-
-    return json(txResult, 201, rateHeaders);
+    return json(txResult, txResult?.idempotent_replay ? 200 : 201, rateHeaders);
   }
 
   // GET /v1/orders
@@ -1000,6 +1064,7 @@ Deno.serve(async (req) => {
       .from("omnichannel_orders")
       .select("*, items:omnichannel_order_items(*)")
       .eq("company_id", companyId)
+      .eq("integration_provider", integrationId)
       .order("created_at", { ascending: false })
       .limit(100);
 
@@ -1044,20 +1109,24 @@ Deno.serve(async (req) => {
       return json({ error: "Status inválido.", allowed: allowedStatuses }, 400, rateHeaders);
     }
 
+    const idempotencyKey = sanitizeString(req.headers.get("x-idempotency-key"), 128) || null;
+    const requestHash = await sha256Hex(
+      canonicalJson({ order_id: orderId, status: newStatus, body }),
+    );
     const { data, error } = await supabase.rpc("transition_omnichannel_order_tx", {
       p_company_id: companyId,
       p_order_id: orderId,
       p_new_status: newStatus,
       p_reason: sanitizeString(body.reason, 300) || null,
       p_cancel_items: Array.isArray(body.cancel_items) ? body.cancel_items : null,
+      p_actor: "api",
+      p_idempotency_key: idempotencyKey,
+      p_request_hash: idempotencyKey ? requestHash : null,
     });
 
     if (error) {
-      return json(
-        { error: "Transição de status inválida ou pedido não encontrado." },
-        422,
-        rateHeaders,
-      );
+      const { status, body: errBody } = rpcError(error);
+      return json(errBody, status, rateHeaders);
     }
     return json(data, 200, rateHeaders);
   }
@@ -1078,16 +1147,73 @@ Deno.serve(async (req) => {
       return json({ error: "JSON inválido." }, 400, rateHeaders);
     }
 
+    const idempotencyKey = sanitizeString(req.headers.get("x-idempotency-key"), 128) || null;
+    const requestHash = await sha256Hex(canonicalJson({ order_id: orderId, cancel: true, body }));
     const { data, error } = await supabase.rpc("transition_omnichannel_order_tx", {
       p_company_id: companyId,
       p_order_id: orderId,
       p_new_status: body.refund === true ? "refunded" : "cancelled",
       p_reason: sanitizeString(body.reason, 300) || "Cancelado via API",
       p_cancel_items: Array.isArray(body.items) ? body.items : null,
+      p_actor: "api",
+      p_idempotency_key: idempotencyKey,
+      p_request_hash: idempotencyKey ? requestHash : null,
     });
 
     if (error) {
-      return json({ error: "Não foi possível cancelar o pedido." }, 422, rateHeaders);
+      const { status, body: errBody } = rpcError(error);
+      return json(errBody, status, rateHeaders);
+    }
+    return json(data, 200, rateHeaders);
+  }
+
+  // POST /v1/orders/:id/payment-confirm — pagamento com evidência (38.11).
+  // A integração envia a evidência do provedor (provider, reference,
+  // amount); declaração sem evidência é rejeitada pela RPC. A baixa de
+  // estoque e o recebimento do canal online acontecem uma única vez.
+  const paymentMatch = path.match(/^\/v1\/orders\/([0-9a-f-]{36})\/payment-confirm$/i);
+  if (req.method === "POST" && paymentMatch && isValidUuid(paymentMatch.at(1) ?? "")) {
+    if (!hasScope("orders:write")) return denyScope("orders:write");
+
+    const orderId = paymentMatch.at(1)!;
+    const bounded = await readBoundedText(req, MAX_API_BODY_BYTES);
+    if (!bounded.ok) return json({ error: bounded.error }, bounded.status, rateHeaders);
+
+    let body: Record<string, unknown>;
+    try {
+      body = bounded.text ? (JSON.parse(bounded.text) as Record<string, unknown>) : {};
+    } catch {
+      return json({ error: "JSON inválido." }, 400, rateHeaders);
+    }
+
+    const evidence =
+      typeof body.payment_evidence === "object" && body.payment_evidence !== null
+        ? (body.payment_evidence as Record<string, unknown>)
+        : body;
+    const idempotencyKey = sanitizeString(req.headers.get("x-idempotency-key"), 128) || null;
+    const requestHash = await sha256Hex(
+      canonicalJson({ order_id: orderId, payment_evidence: evidence }),
+    );
+
+    const { data, error } = await supabase.rpc("confirm_omnichannel_payment_tx", {
+      p_company_id: companyId,
+      p_order_id: orderId,
+      p_evidence: evidence,
+      p_actor: "api",
+      p_idempotency_key: idempotencyKey,
+      p_request_hash: idempotencyKey ? requestHash : null,
+    });
+
+    if (error) {
+      const { status, body: errBody } = rpcError(error);
+      await auditReject({
+        companyId,
+        apiKeyId: apiKey.id,
+        status,
+        code: String(errBody.code || "PAYMENT_CONFIRM_FAILED"),
+        meta: { orderId },
+      });
+      return json(errBody, status, rateHeaders);
     }
     return json(data, 200, rateHeaders);
   }
