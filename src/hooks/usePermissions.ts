@@ -138,6 +138,7 @@ export function usePermissions() {
     canMoveStock: isSuperadmin || Boolean(permissions?.can_move_stock),
     canViewCosts: isSuperadmin || Boolean(permissions?.can_view_costs),
     cancelSaleMode: isSuperadmin ? "direct" : (permissions?.cancel_sale_mode ?? "none"),
+    refundSaleMode: isSuperadmin ? "direct" : (permissions?.refund_sale_mode ?? "none"),
     discountMode: isSuperadmin ? "unlimited" : (permissions?.discount_mode ?? "none"),
     maxDiscountPercent: isSuperadmin ? 100 : Number(permissions?.max_discount_percent ?? 0),
     closeCashMode: isSuperadmin ? "full" : (permissions?.close_cash_mode ?? "none"),

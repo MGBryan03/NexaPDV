@@ -286,29 +286,38 @@ export type Database = {
       cash_movements: {
         Row: {
           amount: number;
+          company_id: string | null;
           created_at: string;
           id: string;
           kind: string;
           reason: string | null;
+          refund_id: string | null;
+          sale_id: string | null;
           session_id: string;
           user_id: string | null;
         };
         ComputedFields: never;
         Insert: {
           amount: number;
+          company_id?: string | null;
           created_at?: string;
           id?: string;
           kind: string;
           reason?: string | null;
+          refund_id?: string | null;
+          sale_id?: string | null;
           session_id: string;
           user_id?: string | null;
         };
         Update: {
           amount?: number;
+          company_id?: string | null;
           created_at?: string;
           id?: string;
           kind?: string;
           reason?: string | null;
+          refund_id?: string | null;
+          sale_id?: string | null;
           session_id?: string;
           user_id?: string | null;
         };
@@ -898,6 +907,7 @@ export type Database = {
           party_name: string | null;
           reconciled: boolean;
           reconciled_at: string | null;
+          refund_id: string | null;
           sale_id: string | null;
           source: string | null;
         };
@@ -921,6 +931,7 @@ export type Database = {
           party_name?: string | null;
           reconciled?: boolean;
           reconciled_at?: string | null;
+          refund_id?: string | null;
           sale_id?: string | null;
           source?: string | null;
         };
@@ -943,6 +954,7 @@ export type Database = {
           party_name?: string | null;
           reconciled?: boolean;
           reconciled_at?: string | null;
+          refund_id?: string | null;
           sale_id?: string | null;
           source?: string | null;
         };
@@ -1101,6 +1113,9 @@ export type Database = {
         Row: {
           access_key: string | null;
           authorization_source: string;
+          cancellation_pending: boolean;
+          cancellation_pending_at: string | null;
+          cancellation_pending_reason: string | null;
           cancellation_protocol: string | null;
           cancellation_reason: string | null;
           cancelled_at: string | null;
@@ -1134,6 +1149,9 @@ export type Database = {
         Insert: {
           access_key?: string | null;
           authorization_source?: string;
+          cancellation_pending?: boolean;
+          cancellation_pending_at?: string | null;
+          cancellation_pending_reason?: string | null;
           cancellation_protocol?: string | null;
           cancellation_reason?: string | null;
           cancelled_at?: string | null;
@@ -1166,6 +1184,9 @@ export type Database = {
         Update: {
           access_key?: string | null;
           authorization_source?: string;
+          cancellation_pending?: boolean;
+          cancellation_pending_at?: string | null;
+          cancellation_pending_reason?: string | null;
           cancellation_protocol?: string | null;
           cancellation_reason?: string | null;
           cancelled_at?: string | null;
@@ -4256,8 +4277,89 @@ export type Database = {
           },
         ];
       };
+      sale_refund_allocations: {
+        Row: {
+          amount: number;
+          card_receivable_reduction_amount: number;
+          cash_movement_id: string | null;
+          company_id: string;
+          created_at: string;
+          financial_entry_id: string | null;
+          id: string;
+          method: string;
+          refund_id: string;
+          sale_id: string;
+          status: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount: number;
+          card_receivable_reduction_amount?: number;
+          cash_movement_id?: string | null;
+          company_id: string;
+          created_at?: string;
+          financial_entry_id?: string | null;
+          id?: string;
+          method: string;
+          refund_id: string;
+          sale_id: string;
+          status?: string;
+        };
+        Update: {
+          amount?: number;
+          card_receivable_reduction_amount?: number;
+          cash_movement_id?: string | null;
+          company_id?: string;
+          created_at?: string;
+          financial_entry_id?: string | null;
+          id?: string;
+          method?: string;
+          refund_id?: string;
+          sale_id?: string;
+          status?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sale_refund_allocations_cash_movement_fk";
+            columns: ["cash_movement_id"];
+            isOneToOne: false;
+            referencedRelation: "cash_movements";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_refund_allocations_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_refund_allocations_financial_entry_id_fkey";
+            columns: ["financial_entry_id"];
+            isOneToOne: false;
+            referencedRelation: "financial_entries";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_refund_allocations_refund_id_fkey";
+            columns: ["refund_id"];
+            isOneToOne: false;
+            referencedRelation: "sale_refunds";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_refund_allocations_sale_id_fkey";
+            columns: ["sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       sale_refund_items: {
         Row: {
+          condition: string | null;
+          effective_unit_price: number | null;
           id: string;
           product_id: string;
           quantity: number;
@@ -4266,9 +4368,12 @@ export type Database = {
           sale_item_id: string;
           subtotal: number;
           unit_price: number;
+          variant_id: string | null;
         };
         ComputedFields: never;
         Insert: {
+          condition?: string | null;
+          effective_unit_price?: number | null;
           id?: string;
           product_id: string;
           quantity: number;
@@ -4277,8 +4382,11 @@ export type Database = {
           sale_item_id: string;
           subtotal: number;
           unit_price: number;
+          variant_id?: string | null;
         };
         Update: {
+          condition?: string | null;
+          effective_unit_price?: number | null;
           id?: string;
           product_id?: string;
           quantity?: number;
@@ -4287,6 +4395,7 @@ export type Database = {
           sale_item_id?: string;
           subtotal?: number;
           unit_price?: number;
+          variant_id?: string | null;
         };
         Relationships: [
           {
@@ -4315,40 +4424,79 @@ export type Database = {
       sale_refunds: {
         Row: {
           authorized_by_role: string;
+          authorized_mode: string | null;
+          cash_movement_id: string | null;
+          cash_session_id: string | null;
+          cashback_reversed: number;
           company_id: string;
           created_at: string;
+          fiscal_status: string | null;
+          gross_amount: number | null;
           id: string;
           idempotency_key: string | null;
+          loyalty_points_reversed: number;
           operator_id: string;
+          receivable_reduction_amount: number;
+          refund_method: string | null;
           refund_reason: string;
+          refund_status: string;
           refund_type: string;
           refunded_amount: number;
+          request_hash: string | null;
+          reversal_kind: string | null;
           sale_id: string;
+          warnings: Json;
         };
         ComputedFields: never;
         Insert: {
           authorized_by_role?: string;
+          authorized_mode?: string | null;
+          cash_movement_id?: string | null;
+          cash_session_id?: string | null;
+          cashback_reversed?: number;
           company_id: string;
           created_at?: string;
+          fiscal_status?: string | null;
+          gross_amount?: number | null;
           id?: string;
           idempotency_key?: string | null;
+          loyalty_points_reversed?: number;
           operator_id?: string;
+          receivable_reduction_amount?: number;
+          refund_method?: string | null;
           refund_reason: string;
+          refund_status?: string;
           refund_type: string;
           refunded_amount: number;
+          request_hash?: string | null;
+          reversal_kind?: string | null;
           sale_id: string;
+          warnings?: Json;
         };
         Update: {
           authorized_by_role?: string;
+          authorized_mode?: string | null;
+          cash_movement_id?: string | null;
+          cash_session_id?: string | null;
+          cashback_reversed?: number;
           company_id?: string;
           created_at?: string;
+          fiscal_status?: string | null;
+          gross_amount?: number | null;
           id?: string;
           idempotency_key?: string | null;
+          loyalty_points_reversed?: number;
           operator_id?: string;
+          receivable_reduction_amount?: number;
+          refund_method?: string | null;
           refund_reason?: string;
+          refund_status?: string;
           refund_type?: string;
           refunded_amount?: number;
+          request_hash?: string | null;
+          reversal_kind?: string | null;
           sale_id?: string;
+          warnings?: Json;
         };
         Relationships: [
           {
@@ -4370,13 +4518,21 @@ export type Database = {
       sale_reversals: {
         Row: {
           actor_user_id: string | null;
+          cash_movement_id: string | null;
+          cash_session_id: string | null;
+          cashback_reversed: number;
           company_id: string;
           created_at: string;
+          fiscal_status: string | null;
+          gross_amount: number | null;
           id: string;
           loyalty_points_reversed: number;
           reason: string;
+          receivable_reduction_amount: number;
           refund_amount: number;
+          refund_id: string | null;
           refund_method: string;
+          refund_status: string | null;
           restock_condition: string;
           reversal_key: string;
           reversal_type: string;
@@ -4385,13 +4541,21 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           actor_user_id?: string | null;
+          cash_movement_id?: string | null;
+          cash_session_id?: string | null;
+          cashback_reversed?: number;
           company_id: string;
           created_at?: string;
+          fiscal_status?: string | null;
+          gross_amount?: number | null;
           id?: string;
           loyalty_points_reversed?: number;
           reason: string;
+          receivable_reduction_amount?: number;
           refund_amount?: number;
+          refund_id?: string | null;
           refund_method?: string;
+          refund_status?: string | null;
           restock_condition?: string;
           reversal_key: string;
           reversal_type: string;
@@ -4399,13 +4563,21 @@ export type Database = {
         };
         Update: {
           actor_user_id?: string | null;
+          cash_movement_id?: string | null;
+          cash_session_id?: string | null;
+          cashback_reversed?: number;
           company_id?: string;
           created_at?: string;
+          fiscal_status?: string | null;
+          gross_amount?: number | null;
           id?: string;
           loyalty_points_reversed?: number;
           reason?: string;
+          receivable_reduction_amount?: number;
           refund_amount?: number;
+          refund_id?: string | null;
           refund_method?: string;
+          refund_status?: string | null;
           restock_condition?: string;
           reversal_key?: string;
           reversal_type?: string;
@@ -5514,6 +5686,21 @@ export type Database = {
           p_provider_event_id: string;
           p_raw_payload?: Json;
           p_txid: string;
+        };
+        Returns: Json;
+      };
+      reverse_sale_tx: {
+        Args: {
+          _cash_session_id?: string;
+          _idempotency_key?: string;
+          _items?: Json;
+          _kind: string;
+          _manager_pin?: string;
+          _reason: string;
+          _refund_allocations?: Json;
+          _refund_amount?: number;
+          _refund_method?: string;
+          _sale_id: string;
         };
         Returns: Json;
       };

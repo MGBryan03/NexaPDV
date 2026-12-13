@@ -782,10 +782,10 @@ function CaixaProfissionalPage() {
                   <td className="p-3 text-xs">{dateTime(m.created_at)}</td>
                   <td>
                     <Badge
-                      variant={m.kind === "sangria" ? "destructive" : "default"}
+                      variant={m.kind === "suprimento" ? "default" : "destructive"}
                       className="uppercase"
                     >
-                      {m.kind}
+                      {m.kind.replaceAll("_", " ")}
                     </Badge>
                   </td>
                   <td className="text-xs text-muted-foreground">{m.reason || "—"}</td>

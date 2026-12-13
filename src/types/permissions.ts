@@ -1,4 +1,5 @@
-export type CancelSaleMode = "all" | "auth_required" | "none";
+export type CancelSaleMode = "all" | "auth_required" | "direct" | "pin" | "none";
+export type RefundSaleMode = CancelSaleMode;
 export type DiscountMode = "unlimited" | "limited" | "none";
 export type CloseCashMode = "all" | "own" | "none";
 export type ManageUsersMode = "all" | "limited" | "none";
@@ -14,6 +15,7 @@ export interface CompanyRole {
   can_move_stock: boolean;
   can_view_costs: boolean;
   cancel_sale_mode: CancelSaleMode;
+  refund_sale_mode?: RefundSaleMode;
   discount_mode: DiscountMode;
   max_discount_percent: number;
   close_cash_mode: CloseCashMode;
@@ -36,6 +38,7 @@ export interface UserPermissions {
   can_move_stock: boolean;
   can_view_costs: boolean;
   cancel_sale_mode: CancelSaleMode;
+  refund_sale_mode?: RefundSaleMode;
   discount_mode: DiscountMode;
   max_discount_percent: number;
   close_cash_mode: CloseCashMode;

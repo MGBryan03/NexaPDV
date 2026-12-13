@@ -32,4 +32,11 @@ export const PAYMENT_LABEL: Record<string, string> = {
   credito: "Cartão de Crédito",
   fiado: "Fiado / A Prazo",
   multiplo: "Múltiplas Formas",
+  transferencia: "Transferência",
+  vale_presente: "Vale Presente",
+  vale_alimentacao: "Vale Alimentação",
+  vale_refeicao: "Vale Refeição",
+  credito_cliente: "Crédito do Cliente",
+  conta_receber: "Baixa de Conta a Receber",
+  sem_reembolso: "Sem Reembolso",
 };

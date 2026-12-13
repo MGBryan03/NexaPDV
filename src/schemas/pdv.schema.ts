@@ -54,6 +54,57 @@ export const processRefundSchema = z
     path: ["items"],
   });
 
+export const saleReversalSchema = z
+  .object({
+    saleId: z.string().uuid("Venda inválida."),
+    kind: z.enum(["cancelamento", "devolucao", "estorno_financeiro"]),
+    reason: z.string().trim().min(3, "Informe a justificativa da reversão (mínimo 3 caracteres)."),
+    // PIN só é exigido quando o modo do cargo é 'pin'; o banco valida.
+    managerPin: z
+      .string()
+      .trim()
+      .regex(/^(\d{4,8})?$/, "Digite um PIN numérico válido do gerente (4 a 8 dígitos).")
+      .optional()
+      .default(""),
+    items: z
+      .array(
+        z.object({
+          sale_item_id: z.string().uuid(),
+          quantity: z.number().positive("Quantidade deve ser maior que zero."),
+          condition: z.enum(["revendavel", "danificado", "sem_retorno"]),
+        }),
+      )
+      .nullable(),
+    refundMethod: z
+      .enum([
+        "dinheiro",
+        "pix",
+        "debito",
+        "credito",
+        "transferencia",
+        "vale_presente",
+        "vale_alimentacao",
+        "vale_refeicao",
+        "credito_cliente",
+      ])
+      .nullable()
+      .optional()
+      .default(null),
+    refundAmount: z.number().positive("Informe o valor do estorno.").nullable().optional(),
+    idempotencyKey: z.string().uuid("Chave de reversão inválida."),
+  })
+  .refine((data) => data.kind !== "devolucao" || (data.items !== null && data.items.length > 0), {
+    message: "Selecione pelo menos 1 item para a devolução.",
+    path: ["items"],
+  })
+  .refine(
+    (data) =>
+      data.kind !== "estorno_financeiro" ||
+      (data.items !== null && data.items.length > 0) ||
+      (data.refundAmount !== null && data.refundAmount !== undefined),
+    { message: "Informe o valor do estorno financeiro.", path: ["refundAmount"] },
+  );
+
 export const managerPinSchema = z.object({
   newPin: z
     .string()

@@ -14,17 +14,13 @@ import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { usePermissions } from "@/hooks/usePermissions";
 import { DEFAULT_RECEIPT_SETTINGS, fetchReceiptSettings } from "@/repositories/receipt.repository";
 import { ReceiptPreviewModal } from "@/features/pdv/ReceiptPreviewModal";
+import { RefundDetailsModal, SaleReversalModal } from "@/features/vendas/RefundModals";
+import { formatSaleSummary } from "@/services/sales.service";
+import type { Sale, SaleWithSummary } from "@/types/database";
 import type { PrintableReceiptPayload } from "@/services/receipt.service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
 import { brl, dateTime, errMsg, PAYMENT_LABEL } from "@/utils/format";
 
 export const Route = createFileRoute("/_authenticated/vendas")({
@@ -39,10 +35,16 @@ export const Route = createFileRoute("/_authenticated/vendas")({
 
 interface SaleItemRow {
   id: string;
+  sale_id: string;
   product_id: string;
   product_name: string;
   quantity: number;
+  refunded_qty: number;
   unit_price: number;
+  price: number;
+  variant_id?: string | null;
+  variant_name_snapshot?: string | null;
+  products?: { name: string } | null;
 }
 
 interface SaleRow {
@@ -64,13 +66,18 @@ interface SaleRow {
   customer_name?: string | null;
   customer_address?: string | null;
   customer_phone?: string | null;
+  customer_id?: string | null;
+  total_amount?: number;
+  remaining_amount?: number;
   sale_items?: SaleItemRow[];
+  sale_payments?: Sale["sale_payments"];
+  sale_refunds?: Sale["sale_refunds"];
 }
 
 function VendasPage() {
   const qc = useQueryClient();
-  const { cancelSaleMode, hasPlanBusiness, fiscalIncluded } = usePermissions();
-  const canCancelSales = cancelSaleMode !== "none";
+  const { cancelSaleMode, refundSaleMode, hasPlanBusiness, fiscalIncluded } = usePermissions();
+  const canReverseSales = cancelSaleMode !== "none" || refundSaleMode !== "none";
 
   const { data: sales = [], isLoading } = useQuery({
     queryKey: ["sales"],
@@ -79,7 +86,9 @@ function VendasPage() {
       if (!companyId) return [] as SaleRow[];
       const { data, error } = await supabase
         .from("sales")
-        .select("*, sale_items(*)")
+        .select(
+          "*, sale_items(*, products(name)), sale_payments(id, payment_method, method, amount, status, verified_by_provider), sale_refunds(id, refund_type, reversal_kind, gross_amount, receivable_reduction_amount, refund_method, refund_status, fiscal_status, refunded_amount, refund_reason, created_at, sale_refund_items(sale_item_id, product_id, variant_id, quantity, unit_price, effective_unit_price, subtotal, returned_to_stock, condition, products(name)), sale_refund_allocations(id, method, amount, status, cash_movement_id, financial_entry_id, card_receivable_reduction_amount))",
+        )
         .eq("company_id", companyId)
         .order("created_at", { ascending: false })
         .limit(200);
@@ -148,9 +157,8 @@ function VendasPage() {
 
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"all" | "completed" | "cancelled">("all");
-  const [cancelTarget, setCancelTarget] = useState<SaleRow | null>(null);
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [reversalTarget, setReversalTarget] = useState<SaleWithSummary | null>(null);
+  const [refundDetailsTarget, setRefundDetailsTarget] = useState<SaleWithSummary | null>(null);
 
   const [previewSale, setPreviewSale] = useState<PrintableReceiptPayload | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -202,30 +210,6 @@ function VendasPage() {
       copyNumber: copyCount + 1,
     });
     setPreviewOpen(true);
-  }
-
-  async function handleCancel() {
-    if (!canCancelSales) return toast.error("Seu cargo não tem permissão para cancelar vendas.");
-    if (!cancelTarget) return;
-    if (!reason.trim()) return toast.error("Informe o motivo do cancelamento");
-    setBusy(true);
-    try {
-      const { error } = await supabase.rpc("cancel_sale", {
-        _sale_id: cancelTarget.id,
-        _reason: reason.trim(),
-      });
-      if (error) throw error;
-      qc.invalidateQueries({ queryKey: ["sales"] });
-      qc.invalidateQueries({ queryKey: ["products"] });
-      qc.invalidateQueries({ queryKey: ["session-summary"] });
-      toast.success(`Venda #${cancelTarget.number} cancelada e estoque estornado!`);
-      setCancelTarget(null);
-      setReason("");
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setBusy(false);
-    }
   }
 
   if (isLoading) return null;
@@ -316,9 +300,14 @@ function VendasPage() {
                     {brl(Number(s.total || 0))}
                   </td>
                   <td className="text-center">
-                    {s.status === "completed" ? (
+                    {s.status === "completed" || s.status === "concluida" ? (
                       <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/30">
                         Concluída
+                      </Badge>
+                    ) : s.status === "parcialmente_cancelada" ||
+                      s.status === "partially_refunded" ? (
+                      <Badge className="bg-amber-500/20 text-amber-300 border-amber-500/30">
+                        Parcialmente revertida
                       </Badge>
                     ) : (
                       <Badge variant="destructive">Cancelada</Badge>
@@ -362,17 +351,34 @@ function VendasPage() {
                         </Button>
                       )}
 
-                      {s.status === "completed" && canCancelSales && (
+                      {(s.sale_refunds?.length ?? 0) > 0 && (
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="text-destructive hover:text-destructive"
-                          onClick={() => setCancelTarget(s)}
+                          onClick={() =>
+                            setRefundDetailsTarget(formatSaleSummary(s as unknown as Sale))
+                          }
                         >
-                          <XCircle className="h-4 w-4 mr-1" />
-                          Cancelar
+                          Reversões
                         </Button>
                       )}
+                      {(s.status === "completed" ||
+                        s.status === "concluida" ||
+                        s.status === "parcialmente_cancelada" ||
+                        s.status === "partially_refunded") &&
+                        canReverseSales && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() =>
+                              setReversalTarget(formatSaleSummary(s as unknown as Sale))
+                            }
+                          >
+                            <XCircle className="h-4 w-4 mr-1" />
+                            Reverter
+                          </Button>
+                        )}
                     </div>
                   </td>
                 </tr>
@@ -382,36 +388,27 @@ function VendasPage() {
         </table>
       </div>
 
-      <Dialog
-        open={Boolean(cancelTarget)}
-        onOpenChange={(o) => {
-          if (!o) setCancelTarget(null);
+      <SaleReversalModal
+        sale={reversalTarget}
+        cancelSaleMode={cancelSaleMode}
+        refundSaleMode={refundSaleMode}
+        onClose={() => setReversalTarget(null)}
+        onSuccess={() => {
+          qc.invalidateQueries({ queryKey: ["sales"] });
+          qc.invalidateQueries({ queryKey: ["products"] });
+          qc.invalidateQueries({ queryKey: ["session-summary"] });
+          qc.invalidateQueries({ queryKey: ["fiscal-documents"] });
         }}
-      >
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="uppercase">Cancelar Venda #{cancelTarget?.number}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              O estoque dos itens será estornado automaticamente e o valor será abatido do caixa.
-            </p>
-            <Input
-              placeholder="Motivo obrigatório do cancelamento..."
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setCancelTarget(null)}>
-              Voltar
-            </Button>
-            <Button type="button" variant="destructive" disabled={busy} onClick={handleCancel}>
-              Confirmar Cancelamento
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      />
+
+      <RefundDetailsModal
+        sale={refundDetailsTarget}
+        onClose={() => setRefundDetailsTarget(null)}
+        onPrintVoucher={(sale) => {
+          setRefundDetailsTarget(null);
+          openSaleReceiptPreview(sale as unknown as SaleRow);
+        }}
+      />
 
       <ReceiptPreviewModal
         open={previewOpen}
