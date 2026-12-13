@@ -11,8 +11,12 @@ import {
   Building2,
   CheckCircle2,
   Edit3,
+  ThumbsUp,
+  XCircle,
 } from "lucide-react";
 import {
+  approvePurchaseOrder,
+  cancelPurchaseOrder,
   fetchCostComparisonAndSuggestions,
   listPurchaseOrders,
   listSupplierPayables,
@@ -27,6 +31,16 @@ import {
   type DraftPurchaseItem,
 } from "@/features/purchasing/PurchaseOrderModal";
 import { ReceivePurchaseModal } from "@/features/purchasing/ReceivePurchaseModal";
+import { canCancelOrder, canReceiveOrder } from "@/lib/purchasing-rules";
+
+const PURCHASE_STATUS_LABEL: Record<PurchaseOrderRecord["status"], string> = {
+  draft: "Rascunho",
+  ordered: "Aprovado",
+  partially_received: "Recebido parcial",
+  received: "Recebido",
+  returned: "Devolvido",
+  cancelled: "Cancelado",
+};
 import { usePermissions } from "@/hooks/usePermissions";
 import { PageLoadingSkeleton, PageErrorState } from "@/components/PageFeedback";
 import {
@@ -121,7 +135,7 @@ function PurchasingPage() {
   );
 
   const pendingOrdersCount = useMemo(
-    () => orders.filter((o) => o.status === "ordered" || o.status === "draft").length,
+    () => orders.filter((o) => o.status === "ordered" || o.status === "partially_received").length,
     [orders],
   );
 
@@ -173,6 +187,33 @@ function PurchasingPage() {
       toast.error(errMsg(err));
     } finally {
       setSavingSup(false);
+    }
+  }
+
+  async function handleApproveOrder(o: PurchaseOrderRecord) {
+    try {
+      await approvePurchaseOrder(o.id);
+      toast.success(`Pedido #${o.order_number} aprovado! Recebimento liberado.`);
+      qc.invalidateQueries({ queryKey: ["purchase-orders"] });
+    } catch (err) {
+      toast.error(errMsg(err));
+    }
+  }
+
+  async function handleCancelOrder(o: PurchaseOrderRecord) {
+    const reason = window.prompt(
+      o.status === "partially_received"
+        ? `Motivo do cancelamento do saldo não recebido do pedido #${o.order_number}:`
+        : `Motivo do cancelamento do pedido #${o.order_number}:`,
+    );
+    if (reason === null) return;
+    if (!reason.trim()) return void toast.error("Informe o motivo do cancelamento.");
+    try {
+      await cancelPurchaseOrder(o.id, reason);
+      toast.success(`Pedido #${o.order_number} cancelado.`);
+      qc.invalidateQueries({ queryKey: ["purchase-orders"] });
+    } catch (err) {
+      toast.error(errMsg(err));
     }
   }
 
@@ -317,21 +358,57 @@ function PurchasingPage() {
                       <td className="px-4 py-3 text-xs">{dateTime(o.created_at)}</td>
                       <td className="px-4 py-3 font-bold text-primary">{brl(o.total_amount)}</td>
                       <td className="px-4 py-3">
-                        <Badge variant={o.status === "received" ? "default" : "secondary"}>
-                          {o.status === "received" ? "Recebido" : "Pedido Aberto"}
+                        <Badge
+                          variant={
+                            o.status === "received"
+                              ? "default"
+                              : o.status === "cancelled" || o.status === "returned"
+                                ? "destructive"
+                                : "secondary"
+                          }
+                        >
+                          {PURCHASE_STATUS_LABEL[o.status]}
+                          {o.status === "cancelled" && o.received_amount > 0 ? " (saldo)" : ""}
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={o.status === "received" ? "outline" : "default"}
-                          className="h-8 text-xs"
-                          onClick={() => setSelectedOrder(o)}
-                        >
-                          <PackageCheck className="h-3.5 w-3.5 mr-1" />
-                          {o.status === "received" ? "Detalhes / Devolução" : "Receber Mercadoria"}
-                        </Button>
+                        <div className="flex justify-end gap-1.5">
+                          {o.status === "draft" && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-8 text-xs"
+                              onClick={() => handleApproveOrder(o)}
+                            >
+                              <ThumbsUp className="h-3.5 w-3.5 mr-1" />
+                              Aprovar
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={canReceiveOrder(o.status) ? "default" : "outline"}
+                            className="h-8 text-xs"
+                            onClick={() => setSelectedOrder(o)}
+                          >
+                            <PackageCheck className="h-3.5 w-3.5 mr-1" />
+                            {canReceiveOrder(o.status)
+                              ? "Receber Mercadoria"
+                              : "Detalhes / Devolução"}
+                          </Button>
+                          {canCancelOrder(o.status) && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-8 text-xs text-rose-500"
+                              onClick={() => handleCancelOrder(o)}
+                            >
+                              <XCircle className="h-3.5 w-3.5 mr-1" />
+                              Cancelar
+                            </Button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))

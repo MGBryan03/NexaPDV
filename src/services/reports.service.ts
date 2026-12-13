@@ -1,6 +1,7 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { brl, dateTime, PAYMENT_LABEL } from "@/utils/format";
 import type { ExportColumn } from "@/utils/reportExport";
+import { resolveHistoricalUnitCost } from "@/lib/money";
 
 export type ReportType =
   | "vendas"
@@ -189,7 +190,9 @@ export async function fetchSmartReport(
     const [salesRes, prodsRes] = await Promise.all([
       supabase
         .from("sales")
-        .select("id, created_at, sale_items(product_id, product_name, quantity, unit_price)")
+        .select(
+          "id, created_at, sale_items(product_id, product_name, quantity, unit_price, cost_price)",
+        )
         .eq("company_id", companyId)
         .eq("status", "completed")
         .gte("created_at", startIso)
@@ -212,7 +215,9 @@ export async function fetchSmartReport(
         const info = prodMap.get(it.product_id) || { category: "Geral", cost: 0 };
         const q = Number(it.quantity || 0);
         const r = q * Number(it.unit_price || 0);
-        const c = q * info.cost;
+        // CMV pelo snapshot histórico do item (38.8); custo atual só como
+        // estimativa quando a venda antiga não tem snapshot.
+        const c = q * resolveHistoricalUnitCost(it.cost_price, info.cost);
         const cur = agg.get(it.product_id) || {
           produto: it.product_name,
           categoria: info.category,
@@ -245,6 +250,11 @@ export async function fetchSmartReport(
           label: "Margem Média",
           value: canViewCosts && totRec > 0 ? `${((totLuc / totRec) * 100).toFixed(1)}%` : "—",
         },
+        {
+          // Markup (lucro/custo) é diferente de margem (lucro/receita) — 38.8.
+          label: "Markup Médio",
+          value: canViewCosts && totCus > 0 ? `${((totLuc / totCus) * 100).toFixed(1)}%` : "—",
+        },
       ],
       columns: [
         { key: "produto", label: "Produto" },
@@ -254,10 +264,12 @@ export async function fetchSmartReport(
         { key: "custo", label: "Custo Total" },
         { key: "lucro", label: "Lucro Bruto" },
         { key: "margem", label: "Margem %" },
+        { key: "markup", label: "Markup %" },
       ],
       rows: list.map((i) => {
         const luc = i.receita - i.custo;
         const marg = i.receita > 0 ? ((luc / i.receita) * 100).toFixed(1) + "%" : "0%";
+        const markup = i.custo > 0 ? ((luc / i.custo) * 100).toFixed(1) + "%" : "0%";
         return {
           produto: i.produto,
           categoria: i.categoria,
@@ -266,6 +278,7 @@ export async function fetchSmartReport(
           custo: canViewCosts ? brl(i.custo) : "***",
           lucro: canViewCosts ? brl(luc) : "***",
           margem: canViewCosts ? marg : "***",
+          markup: canViewCosts ? markup : "***",
         };
       }),
     };

@@ -1,5 +1,6 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { PAYMENT_LABEL } from "@/utils/format";
+import { resolveHistoricalUnitCost } from "@/lib/money";
 
 export type DashboardPeriod = "today" | "7d" | "30d" | "month";
 
@@ -107,7 +108,7 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
     supabase
       .from("sales")
       .select(
-        "id, total, subtotal, discount, payment_method, status, created_at, user_id, sale_items(product_id, product_name, quantity, unit_price)",
+        "id, total, subtotal, discount, payment_method, status, created_at, user_id, sale_items(product_id, product_name, quantity, unit_price, cost_price)",
       )
       .eq("company_id", companyId)
       .eq("status", "completed")
@@ -140,6 +141,7 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
       product_name: string;
       quantity: number;
       unit_price: number;
+      cost_price: number | null;
     }>;
   }>;
 
@@ -181,11 +183,14 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
       rev += Number(s.total || 0);
       const items = Array.isArray(s.sale_items) ? s.sale_items : [];
       for (const it of items) {
-        const unitCost = costMap.get(it.product_id) ?? 0;
+        // CMV pelo snapshot histórico do item (38.8): mudar o custo atual
+        // do produto não altera o lucro de vendas passadas.
+        const unitCost = resolveHistoricalUnitCost(it.cost_price, costMap.get(it.product_id));
         totalCost += unitCost * Number(it.quantity || 0);
       }
     }
-    const profit = Math.max(0, rev - totalCost);
+    // Lucro pode ser negativo: prejuízo não vira margem 0% (38.8).
+    const profit = rev - totalCost;
     const count = list.length;
     const ticket = count > 0 ? rev / count : 0;
     return { rev, profit, count, ticket };
@@ -269,7 +274,9 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
 
       if (sDate >= start && sDate <= end) {
         const lineRev = Number(it.quantity || 0) * Number(it.unit_price || 0);
-        const lineCost = Number(it.quantity || 0) * (costMap.get(it.product_id) ?? 0);
+        const lineCost =
+          Number(it.quantity || 0) *
+          resolveHistoricalUnitCost(it.cost_price, costMap.get(it.product_id));
         const existing = prodAgg.get(it.product_id) || {
           id: it.product_id,
           name: it.product_name || "Produto",
@@ -279,7 +286,7 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
         };
         existing.qty += Number(it.quantity || 0);
         existing.revenue += lineRev;
-        existing.profit += Math.max(0, lineRev - lineCost);
+        existing.profit += lineRev - lineCost;
         prodAgg.set(it.product_id, existing);
       }
     }

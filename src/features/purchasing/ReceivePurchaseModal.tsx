@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { PackageCheck, RotateCcw } from "lucide-react";
 import {
@@ -7,12 +7,26 @@ import {
   type PurchaseOrderItemRecord,
   type PurchaseOrderRecord,
 } from "@/services/purchasing.service";
+import { canReceiveOrder, maxReturnable, remainingToReceive } from "@/lib/purchasing-rules";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { brl, errMsg } from "@/utils/format";
 import { toast } from "sonner";
+
+const STATUS_LABEL: Record<PurchaseOrderRecord["status"], string> = {
+  draft: "Rascunho (aguardando aprovação)",
+  ordered: "Aprovado — aguardando recebimento",
+  partially_received: "Recebido parcialmente",
+  received: "Recebido no Estoque",
+  returned: "Devolvido ao fornecedor",
+  cancelled: "Cancelado",
+};
+
+function parseQty(value: string): number {
+  return Number(value.replace(",", "."));
+}
 
 export function ReceivePurchaseModal({
   order,
@@ -22,33 +36,89 @@ export function ReceivePurchaseModal({
   onClose: () => void;
 }) {
   const qc = useQueryClient();
-  const [invoiceNumber, setInvoiceNumber] = useState(order?.invoice_number || "");
-  const [invoiceKey, setInvoiceKey] = useState(order?.invoice_key || "");
-  const [dueDate, setDueDate] = useState(order?.due_date || "");
-  const [createPayable, setCreatePayable] = useState(true);
+  const [invoiceNumber, setInvoiceNumber] = useState("");
+  const [invoiceKey, setInvoiceKey] = useState("");
+  const [dueDate, setDueDate] = useState("");
   const [processing, setProcessing] = useState(false);
+  // Quantidade a receber neste recebimento, por item (parcial permitido).
+  const [receiveQtys, setReceiveQtys] = useState<Record<string, string>>({});
+  const [justification, setJustification] = useState("");
+  // Chaves de idempotência: uma por tentativa, reutilizadas em retry para o
+  // banco reconhecer o reenvio e não duplicar estoque/conta a pagar.
+  const [receiptKey, setReceiptKey] = useState(() => crypto.randomUUID());
+  const [returnKey, setReturnKey] = useState(() => crypto.randomUUID());
 
   const [returnItem, setReturnItem] = useState<PurchaseOrderItemRecord | null>(null);
   const [returnQty, setReturnQty] = useState("1");
   const [returnReason, setReturnReason] = useState("Produto avariado / divergência na entrega");
 
+  const lastOrderIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!order || lastOrderIdRef.current === order.id) return;
+    lastOrderIdRef.current = order.id;
+    setInvoiceNumber(order.invoice_number || "");
+    setInvoiceKey(order.invoice_key || "");
+    setDueDate(order.due_date || "");
+    setJustification("");
+    setReturnItem(null);
+    setReceiptKey(crypto.randomUUID());
+    setReturnKey(crypto.randomUUID());
+    setReceiveQtys(
+      Object.fromEntries((order.items || []).map((it) => [it.id, String(remainingToReceive(it))])),
+    );
+  }, [order]);
+
+  const receiveLines = useMemo(
+    () =>
+      (order?.items || [])
+        .map((it) => ({
+          purchase_order_item_id: it.id,
+          quantity: parseQty(receiveQtys[it.id] ?? "0"),
+        }))
+        .filter((line) => line.quantity > 0),
+    [order, receiveQtys],
+  );
+
+  const totalToReceive = useMemo(() => {
+    const costById = new Map((order?.items || []).map((it) => [it.id, it.unit_cost]));
+    return receiveLines.reduce(
+      (acc, line) => acc + line.quantity * (costById.get(line.purchase_order_item_id) || 0),
+      0,
+    );
+  }, [order, receiveLines]);
+
+  const hasOverReceipt = (order?.items || []).some((it) => {
+    const qty = parseQty(receiveQtys[it.id] ?? "0");
+    return qty > 0 && it.received_quantity + qty > it.quantity;
+  });
+
   if (!order) return null;
+
+  function invalidatePurchasing() {
+    qc.invalidateQueries({ queryKey: ["purchase-orders"] });
+    qc.invalidateQueries({ queryKey: ["supplier-payables"] });
+    qc.invalidateQueries({ queryKey: ["purchasing-analytics"] });
+    qc.invalidateQueries({ queryKey: ["products"] });
+  }
 
   async function handleConfirmReceive() {
     setProcessing(true);
     try {
-      await receivePurchaseOrder({
+      const result = await receivePurchaseOrder({
         order: order!,
+        items: receiveLines,
+        receiptKey,
         invoice_number: invoiceNumber || order!.invoice_number || "",
         invoice_key: invoiceKey || order!.invoice_key || "",
         due_date: dueDate || order!.due_date || null,
-        createPayable,
+        divergence_justification: justification || undefined,
       });
-      toast.success("Mercadorias recebidas! Estoque e Custo Médio atualizados automaticamente.");
-      qc.invalidateQueries({ queryKey: ["purchase-orders"] });
-      qc.invalidateQueries({ queryKey: ["supplier-payables"] });
-      qc.invalidateQueries({ queryKey: ["purchasing-analytics"] });
-      qc.invalidateQueries({ queryKey: ["products"] });
+      toast.success(
+        result.status === "received"
+          ? "Mercadorias recebidas! Estoque e Custo Médio atualizados."
+          : "Recebimento parcial registrado! Estoque e Custo Médio atualizados pela quantidade recebida.",
+      );
+      invalidatePurchasing();
       onClose();
     } catch (err) {
       toast.error(errMsg(err));
@@ -62,17 +132,20 @@ export function ReceivePurchaseModal({
     if (!returnItem) return;
     setProcessing(true);
     try {
-      await registerPurchaseReturn({
+      const result = await registerPurchaseReturn({
         order: order!,
         item: returnItem,
-        returnQty: Number(returnQty.replace(",", ".")),
+        returnQty: parseQty(returnQty),
         reason: returnReason,
+        returnKey,
       });
-      toast.success("Devolução registrada! Estoque e Conta a Pagar ajustados.");
+      toast.success(
+        result.unapplied_credit_amount > 0
+          ? `Devolução registrada! Crédito de ${brl(result.credit_amount)} (${brl(result.unapplied_credit_amount)} como crédito do fornecedor).`
+          : "Devolução registrada! Estoque e Conta a Pagar ajustados.",
+      );
       setReturnItem(null);
-      qc.invalidateQueries({ queryKey: ["purchase-orders"] });
-      qc.invalidateQueries({ queryKey: ["supplier-payables"] });
-      qc.invalidateQueries({ queryKey: ["products"] });
+      invalidatePurchasing();
       onClose();
     } catch (err) {
       toast.error(errMsg(err));
@@ -80,6 +153,9 @@ export function ReceivePurchaseModal({
       setProcessing(false);
     }
   }
+
+  const showReceiveForm = canReceiveOrder(order.status);
+
   return (
     <Dialog open={Boolean(order)} onOpenChange={(o) => !processing && !o && onClose()}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
@@ -87,7 +163,7 @@ export function ReceivePurchaseModal({
           <DialogTitle className="flex items-center gap-2">
             Pedido #{order.order_number} — {order.supplier_name}
             <Badge variant={order.status === "received" ? "default" : "secondary"}>
-              {order.status === "received" ? "Recebido no Estoque" : "Aguardando Recebimento"}
+              {STATUS_LABEL[order.status]}
             </Badge>
           </DialogTitle>
         </DialogHeader>
@@ -100,12 +176,12 @@ export function ReceivePurchaseModal({
                 <tr>
                   <th className="px-3 py-2 text-left">Produto</th>
                   <th className="px-3 py-2 text-right">Pedido</th>
+                  <th className="px-3 py-2 text-right">Recebido</th>
                   <th className="px-3 py-2 text-right">Devolvido</th>
+                  {showReceiveForm && <th className="px-3 py-2 text-right">Receber agora</th>}
                   <th className="px-3 py-2 text-right">Custo Unit.</th>
                   <th className="px-3 py-2 text-right">Total</th>
-                  {order.status === "received" && (
-                    <th className="px-3 py-2 text-right">Devolução</th>
-                  )}
+                  <th className="px-3 py-2 text-right">Devolução</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -113,15 +189,29 @@ export function ReceivePurchaseModal({
                   <tr key={it.id}>
                     <td className="px-3 py-2 font-medium">{it.product_name}</td>
                     <td className="px-3 py-2 text-right">{it.quantity}</td>
+                    <td className="px-3 py-2 text-right">{it.received_quantity || 0}</td>
                     <td className="px-3 py-2 text-right text-rose-500">
                       {it.returned_quantity || 0}
                     </td>
+                    {showReceiveForm && (
+                      <td className="px-3 py-2 text-right">
+                        <Input
+                          value={receiveQtys[it.id] ?? ""}
+                          onChange={(e) =>
+                            setReceiveQtys((prev) => ({ ...prev, [it.id]: e.target.value }))
+                          }
+                          inputMode="decimal"
+                          className="h-7 w-20 text-right text-xs ml-auto"
+                          aria-label={`Quantidade a receber de ${it.product_name}`}
+                        />
+                      </td>
+                    )}
                     <td className="px-3 py-2 text-right">{brl(it.unit_cost)}</td>
                     <td className="px-3 py-2 text-right font-bold">
                       {brl(it.quantity * it.unit_cost)}
                     </td>
-                    {order.status === "received" && (
-                      <td className="px-3 py-2 text-right">
+                    <td className="px-3 py-2 text-right">
+                      {maxReturnable(it) > 0 && (
                         <Button
                           type="button"
                           variant="outline"
@@ -130,13 +220,14 @@ export function ReceivePurchaseModal({
                           onClick={() => {
                             setReturnItem(it);
                             setReturnQty("1");
+                            setReturnKey(crypto.randomUUID());
                           }}
                         >
                           <RotateCcw className="h-3 w-3 mr-1" />
                           Devolver
                         </Button>
-                      </td>
-                    )}
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -150,7 +241,8 @@ export function ReceivePurchaseModal({
               className="rounded-xl border border-rose-500/40 bg-rose-500/5 p-3.5 space-y-2.5"
             >
               <div className="text-xs font-bold text-rose-500">
-                Registrar Devolução ao Fornecedor: {returnItem.product_name}
+                Registrar Devolução ao Fornecedor: {returnItem.product_name} (máximo{" "}
+                {maxReturnable(returnItem)})
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
                 <Input
@@ -179,7 +271,7 @@ export function ReceivePurchaseModal({
           )}
 
           {/* Conferência & Entrada Automática no Estoque */}
-          {order.status !== "received" && (
+          {showReceiveForm && (
             <div className="rounded-xl border bg-muted/30 p-4 space-y-3">
               <div className="text-xs font-bold uppercase text-primary">
                 Conferência de Documento de Entrada & Estoque
@@ -216,19 +308,29 @@ export function ReceivePurchaseModal({
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 text-xs cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={createPayable}
-                  onChange={(e) => setCreatePayable(e.target.checked)}
-                />
-                Lançar automaticamente <strong>{brl(order.total_amount)}</strong> em{" "}
-                <strong>Contas a Pagar</strong>.
-              </label>
+              {hasOverReceipt && (
+                <div>
+                  <label className="text-[11px] font-semibold text-amber-600">
+                    Recebimento acima do autorizado — justificativa obrigatória
+                  </label>
+                  <Input
+                    value={justification}
+                    onChange={(e) => setJustification(e.target.value)}
+                    placeholder="Ex: fornecedor enviou 2 un a mais, conferido na NF"
+                    className="h-9 text-xs"
+                  />
+                </div>
+              )}
+
+              <p className="text-xs text-muted-foreground">
+                A entrada no estoque e o custo médio são atualizados só pela quantidade recebida
+                agora. Será lançada automaticamente uma conta a pagar de{" "}
+                <strong>{brl(totalToReceive)}</strong> (valor efetivamente recebido).
+              </p>
 
               <Button
                 type="button"
-                disabled={processing}
+                disabled={processing || receiveLines.length === 0}
                 onClick={handleConfirmReceive}
                 className="w-full font-bold"
               >
@@ -238,6 +340,19 @@ export function ReceivePurchaseModal({
                   : "Confirmar Recebimento (Dar Entrada no Estoque & Atualizar Custo Médio)"}
               </Button>
             </div>
+          )}
+
+          {order.status === "draft" && (
+            <p className="text-xs text-muted-foreground">
+              Pedido em rascunho: aprove o pedido na lista para autorizar a aquisição e liberar o
+              recebimento. Nenhum estoque foi movimentado.
+            </p>
+          )}
+          {order.status === "cancelled" && order.cancellation_reason && (
+            <p className="text-xs text-muted-foreground">
+              Cancelado{order.received_amount > 0 ? " (saldo não recebido)" : ""}:{" "}
+              {order.cancellation_reason}
+            </p>
           )}
         </div>
       </DialogContent>

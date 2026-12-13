@@ -3290,6 +3290,11 @@ export type Database = {
       };
       purchase_orders: {
         Row: {
+          approved_at: string | null;
+          approved_by: string | null;
+          cancellation_reason: string | null;
+          cancelled_at: string | null;
+          cancelled_by: string | null;
           company_id: string;
           created_at: string;
           due_date: string | null;
@@ -3298,6 +3303,7 @@ export type Database = {
           invoice_number: string | null;
           notes: string | null;
           order_number: number;
+          received_amount: number;
           received_at: string | null;
           status: string;
           supplier_id: string | null;
@@ -3306,6 +3312,11 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          approved_at?: string | null;
+          approved_by?: string | null;
+          cancellation_reason?: string | null;
+          cancelled_at?: string | null;
+          cancelled_by?: string | null;
           company_id: string;
           created_at?: string;
           due_date?: string | null;
@@ -3314,6 +3325,7 @@ export type Database = {
           invoice_number?: string | null;
           notes?: string | null;
           order_number?: number;
+          received_amount?: number;
           received_at?: string | null;
           status?: string;
           supplier_id?: string | null;
@@ -3321,6 +3333,11 @@ export type Database = {
           total_amount?: number;
         };
         Update: {
+          approved_at?: string | null;
+          approved_by?: string | null;
+          cancellation_reason?: string | null;
+          cancelled_at?: string | null;
+          cancelled_by?: string | null;
           company_id?: string;
           created_at?: string;
           due_date?: string | null;
@@ -3329,6 +3346,7 @@ export type Database = {
           invoice_number?: string | null;
           notes?: string | null;
           order_number?: number;
+          received_amount?: number;
           received_at?: string | null;
           status?: string;
           supplier_id?: string | null;
@@ -3357,7 +3375,9 @@ export type Database = {
           company_id: string;
           created_at: string;
           divergence_notes: string | null;
+          due_date: string | null;
           id: string;
+          invoice_key: string | null;
           invoice_number: string | null;
           purchase_order_id: string;
           receipt_key: string;
@@ -3369,7 +3389,9 @@ export type Database = {
           company_id: string;
           created_at?: string;
           divergence_notes?: string | null;
+          due_date?: string | null;
           id?: string;
+          invoice_key?: string | null;
           invoice_number?: string | null;
           purchase_order_id: string;
           receipt_key: string;
@@ -3380,7 +3402,9 @@ export type Database = {
           company_id?: string;
           created_at?: string;
           divergence_notes?: string | null;
+          due_date?: string | null;
           id?: string;
+          invoice_key?: string | null;
           invoice_number?: string | null;
           purchase_order_id?: string;
           receipt_key?: string;
@@ -3393,6 +3417,84 @@ export type Database = {
             columns: ["company_id"];
             isOneToOne: false;
             referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "purchase_receipts_purchase_order_id_fkey";
+            columns: ["purchase_order_id"];
+            isOneToOne: false;
+            referencedRelation: "purchase_orders";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      purchase_returns: {
+        Row: {
+          applied_credit_amount: number;
+          company_id: string;
+          created_at: string;
+          credit_amount: number;
+          id: string;
+          purchase_order_id: string;
+          purchase_order_item_id: string;
+          quantity: number;
+          reason: string;
+          return_key: string;
+          returned_by: string | null;
+          unapplied_credit_amount: number;
+          unit_cost: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          applied_credit_amount?: number;
+          company_id: string;
+          created_at?: string;
+          credit_amount?: number;
+          id?: string;
+          purchase_order_id: string;
+          purchase_order_item_id: string;
+          quantity: number;
+          reason: string;
+          return_key: string;
+          returned_by?: string | null;
+          unapplied_credit_amount?: number;
+          unit_cost?: number;
+        };
+        Update: {
+          applied_credit_amount?: number;
+          company_id?: string;
+          created_at?: string;
+          credit_amount?: number;
+          id?: string;
+          purchase_order_id?: string;
+          purchase_order_item_id?: string;
+          quantity?: number;
+          reason?: string;
+          return_key?: string;
+          returned_by?: string | null;
+          unapplied_credit_amount?: number;
+          unit_cost?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "purchase_returns_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "purchase_returns_purchase_order_id_fkey";
+            columns: ["purchase_order_id"];
+            isOneToOne: false;
+            referencedRelation: "purchase_orders";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "purchase_returns_purchase_order_item_id_fkey";
+            columns: ["purchase_order_item_id"];
+            isOneToOne: false;
+            referencedRelation: "purchase_order_items";
             referencedColumns: ["id"];
           },
         ];
@@ -4716,6 +4818,7 @@ export type Database = {
           paid: boolean;
           paid_at: string | null;
           purchase_order_id: string | null;
+          purchase_receipt_id: string | null;
           supplier_name: string;
         };
         ComputedFields: never;
@@ -4730,6 +4833,7 @@ export type Database = {
           paid?: boolean;
           paid_at?: string | null;
           purchase_order_id?: string | null;
+          purchase_receipt_id?: string | null;
           supplier_name: string;
         };
         Update: {
@@ -4743,6 +4847,7 @@ export type Database = {
           paid?: boolean;
           paid_at?: string | null;
           purchase_order_id?: string | null;
+          purchase_receipt_id?: string | null;
           supplier_name?: string;
         };
         Relationships: [
@@ -4758,6 +4863,13 @@ export type Database = {
             columns: ["purchase_order_id"];
             isOneToOne: false;
             referencedRelation: "purchase_orders";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "supplier_payables_purchase_receipt_id_fkey";
+            columns: ["purchase_receipt_id"];
+            isOneToOne: false;
+            referencedRelation: "purchase_receipts";
             referencedColumns: ["id"];
           },
         ];
@@ -5081,6 +5193,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      approve_purchase_order_tx: {
+        Args: { p_purchase_order_id: string };
+        Returns: Json;
+      };
       assert_same_tenant_fk: {
         Args: { _expected_company_id: string; _fk_id: string; _label: string; _table: unknown };
         Returns: undefined;
@@ -5096,6 +5212,10 @@ export type Database = {
         }[];
       };
       auth_company_id: { Args: Record<PropertyKey, never>; Returns: string };
+      cancel_purchase_order_tx: {
+        Args: { p_purchase_order_id: string; p_reason: string };
+        Returns: Json;
+      };
       cancel_sale: { Args: { _reason?: string; _sale_id: string }; Returns: undefined };
       check_rate_limit: {
         Args: { _action: string; _max_requests: number; _window_seconds: number };
@@ -5147,6 +5267,18 @@ export type Database = {
           p_idempotency_key: string;
           p_reason: string;
           p_transaction_id: string;
+        };
+        Returns: Json;
+      };
+      create_purchase_order_tx: {
+        Args: {
+          p_due_date?: string;
+          p_invoice_key?: string;
+          p_invoice_number?: string;
+          p_items: Json;
+          p_notes?: string;
+          p_supplier_id?: string;
+          p_supplier_name: string;
         };
         Returns: Json;
       };
@@ -5241,6 +5373,22 @@ export type Database = {
         };
         Returns: Json;
       };
+      purchasing_actor_company_id: {
+        Args: { p_permissions: string[] };
+        Returns: string;
+      };
+      receive_purchase_order_tx: {
+        Args: {
+          p_divergence_justification?: string;
+          p_due_date?: string;
+          p_invoice_key?: string;
+          p_invoice_number?: string;
+          p_items: Json;
+          p_purchase_order_id: string;
+          p_receipt_key: string;
+        };
+        Returns: Json;
+      };
       record_audit_event: {
         Args: {
           p_action: string;
@@ -5286,6 +5434,16 @@ export type Database = {
           p_snapshot_id: string;
           p_source_origin?: string;
           p_terminal_id?: string;
+        };
+        Returns: Json;
+      };
+      register_purchase_return_tx: {
+        Args: {
+          p_purchase_order_id: string;
+          p_purchase_order_item_id: string;
+          p_quantity: number;
+          p_reason: string;
+          p_return_key: string;
         };
         Returns: Json;
       };

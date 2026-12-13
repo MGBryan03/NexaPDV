@@ -1,4 +1,13 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import {
+  remainingToReceive,
+  validatePurchaseReturn,
+  validateReceipt,
+  type PurchaseOrderStatus,
+  type ReceiptLineInput,
+} from "@/lib/purchasing-rules";
+
+export type { PurchaseOrderStatus, ReceiptLineInput };
 
 export interface SupplierRecord {
   id: string;
@@ -33,12 +42,18 @@ export interface PurchaseOrderRecord {
   order_number: number;
   supplier_id: string | null;
   supplier_name: string;
-  status: "draft" | "ordered" | "received" | "returned" | "cancelled";
+  status: PurchaseOrderStatus;
   invoice_number: string | null;
   invoice_key: string | null;
   total_amount: number;
+  received_amount: number;
   due_date: string | null;
   notes: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  cancelled_by: string | null;
+  cancelled_at: string | null;
+  cancellation_reason: string | null;
   received_at: string | null;
   created_at: string;
   items?: PurchaseOrderItemRecord[];
@@ -47,6 +62,7 @@ export interface PurchaseOrderRecord {
 export interface SupplierPayableRecord {
   id: string;
   purchase_order_id: string | null;
+  purchase_receipt_id: string | null;
   supplier_name: string;
   document_number: string | null;
   description: string | null;
@@ -156,10 +172,47 @@ export async function listPurchaseOrders(): Promise<PurchaseOrderRecord[]> {
   return ((ordersRes.data || []) as PurchaseOrderRecord[]).map((o) => ({
     ...o,
     total_amount: Number(o.total_amount || 0),
+    received_amount: Number(o.received_amount || 0),
     items: itemsByOrder.get(o.id) || [],
   }));
 }
 
+export interface PurchaseOrderTxResult {
+  ok: boolean;
+  idempotent_replay?: boolean;
+  order_id: string;
+  order_number?: number;
+  status: PurchaseOrderStatus;
+  total_amount?: number;
+  received_amount?: number;
+}
+
+export interface ReceivePurchaseResult {
+  ok: boolean;
+  idempotent_replay: boolean;
+  receipt_id: string;
+  order_id: string;
+  status: PurchaseOrderStatus;
+  total_received: number;
+  payable_id: string | null;
+}
+
+export interface PurchaseReturnResult {
+  ok: boolean;
+  idempotent_replay: boolean;
+  return_id: string;
+  order_id: string;
+  status: PurchaseOrderStatus;
+  credit_amount: number;
+  applied_credit_amount: number;
+  unapplied_credit_amount: number;
+}
+
+/**
+ * Cria o pedido como intenção (status "draft"): não movimenta estoque nem
+ * gera obrigação. A aquisição só é autorizada em `approvePurchaseOrder` e a
+ * entrada de estoque só acontece no recebimento efetivo (38.7).
+ */
 export async function createPurchaseOrder(params: {
   supplier_id?: string | null;
   supplier_name: string;
@@ -168,193 +221,122 @@ export async function createPurchaseOrder(params: {
   due_date?: string | null;
   notes?: string;
   items: Array<{ product_id: string; product_name: string; quantity: number; unit_cost: number }>;
-}) {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
+}): Promise<PurchaseOrderTxResult> {
   if (!params.items.length) throw new Error("Adicione pelo menos 1 produto ao pedido.");
 
-  const total = params.items.reduce((acc, it) => acc + it.quantity * it.unit_cost, 0);
-
-  const { data: order, error: ordErr } = await supabase
-    .from("purchase_orders")
-    .insert({
-      company_id: companyId,
-      supplier_id: params.supplier_id || null,
-      supplier_name: params.supplier_name.trim(),
-      status: "ordered",
-      invoice_number: params.invoice_number?.trim() || null,
-      invoice_key: params.invoice_key?.trim() || null,
-      total_amount: total,
-      due_date: params.due_date || null,
-      notes: params.notes?.trim() || null,
-    })
-    .select()
-    .single();
-
-  if (ordErr) throw ordErr;
-
-  const rows = params.items.map((it) => ({
-    company_id: companyId,
-    purchase_order_id: order.id,
-    product_id: it.product_id,
-    product_name: it.product_name,
-    quantity: Number(it.quantity),
-    unit_cost: Number(it.unit_cost),
-  }));
-
-  const { error: itErr } = await supabase.from("purchase_order_items").insert(rows);
-  if (itErr) throw itErr;
+  const { data, error } = await supabase.rpc("create_purchase_order_tx", {
+    p_supplier_name: params.supplier_name.trim(),
+    p_items: params.items.map((it) => ({
+      product_id: it.product_id,
+      quantity: Number(it.quantity),
+      unit_cost: Number(it.unit_cost),
+    })),
+    p_supplier_id: params.supplier_id || undefined,
+    p_invoice_number: params.invoice_number?.trim() || undefined,
+    p_invoice_key: params.invoice_key?.trim() || undefined,
+    p_due_date: params.due_date || undefined,
+    p_notes: params.notes?.trim() || undefined,
+  });
+  if (error) throw new Error(error.message);
+  return data as unknown as PurchaseOrderTxResult;
 }
 
+/** Aprova o pedido (draft → ordered), autorizando a aquisição. */
+export async function approvePurchaseOrder(orderId: string): Promise<PurchaseOrderTxResult> {
+  const { data, error } = await supabase.rpc("approve_purchase_order_tx", {
+    p_purchase_order_id: orderId,
+  });
+  if (error) throw new Error(error.message);
+  return data as unknown as PurchaseOrderTxResult;
+}
+
+/**
+ * Cancela o que ainda é reversível: pedido sem recebimento cancela inteiro;
+ * parcialmente recebido cancela só o saldo (o que entrou permanece).
+ */
+export async function cancelPurchaseOrder(
+  orderId: string,
+  reason: string,
+): Promise<PurchaseOrderTxResult> {
+  if (!reason.trim()) throw new Error("Informe o motivo do cancelamento do pedido.");
+  const { data, error } = await supabase.rpc("cancel_purchase_order_tx", {
+    p_purchase_order_id: orderId,
+    p_reason: reason.trim(),
+  });
+  if (error) throw new Error(error.message);
+  return data as unknown as PurchaseOrderTxResult;
+}
+
+/**
+ * Recebe mercadoria pela RPC transacional: entrada de estoque pelo núcleo
+ * (custo médio recalculado), registro idempotente em purchase_receipts e
+ * conta a pagar pelo valor efetivamente recebido — tudo ou nada.
+ *
+ * `receiptKey` deve ser gerada uma vez por tentativa de recebimento e
+ * reutilizada em retry (ex.: resposta perdida): o banco reconhece a chave e
+ * retorna o resultado anterior sem duplicar estoque nem conta a pagar.
+ * Sem `items`, recebe o saldo restante de todos os itens.
+ */
 export async function receivePurchaseOrder(params: {
   order: PurchaseOrderRecord;
+  items?: ReceiptLineInput[];
+  receiptKey: string;
   invoice_number?: string;
   invoice_key?: string;
   due_date?: string | null;
-  createPayable: boolean;
-}) {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
-  if (params.order.status === "received") throw new Error("Este pedido já foi recebido.");
-
+  divergence_justification?: string;
+}): Promise<ReceivePurchaseResult> {
   const items = params.order.items || [];
-  for (const item of items) {
-    const { data: prod } = await supabase
-      .from("products")
-      .select("id, stock, cost")
-      .eq("id", item.product_id)
-      .eq("company_id", companyId)
-      .single();
+  const lines =
+    params.items ??
+    items
+      .map((it) => ({ purchase_order_item_id: it.id, quantity: remainingToReceive(it) }))
+      .filter((line) => line.quantity > 0);
 
-    if (prod) {
-      const oldStock = Math.max(0, Number(prod.stock || 0));
-      const oldCost = Math.max(0, Number(prod.cost || 0));
-      const inQty = Number(item.quantity || 0);
-      const inCost = Number(item.unit_cost || 0);
-      const newStock = oldStock + inQty;
-      // Cálculo do Custo Médio Ponderado
-      const avgCost =
-        newStock > 0
-          ? Number(((oldStock * oldCost + inQty * inCost) / newStock).toFixed(2))
-          : inCost;
+  // Falha cedo com a mesma regra/mensagem da RPC; a validação definitiva,
+  // com lock e dados atuais do banco, é a da função transacional.
+  validateReceipt(params.order.status, items, lines, params.divergence_justification);
 
-      await supabase
-        .from("products")
-        .update({ stock: newStock, cost: avgCost })
-        .eq("id", prod.id)
-        .eq("company_id", companyId);
-
-      await supabase.from("stock_movements").insert({
-        product_id: prod.id,
-        kind: "in",
-        quantity: inQty,
-        reason: `Compra #${params.order.order_number} - ${params.order.supplier_name}${
-          params.invoice_number ? ` (NF ${params.invoice_number})` : ""
-        }`,
-      });
-    }
-
-    await supabase
-      .from("purchase_order_items")
-      .update({ received_quantity: item.quantity })
-      .eq("id", item.id)
-      .eq("company_id", companyId);
-  }
-
-  const finalDueDate = params.due_date || params.order.due_date || null;
-  const finalInvoice = params.invoice_number?.trim() || params.order.invoice_number || null;
-
-  const { error: upErr } = await supabase
-    .from("purchase_orders")
-    .update({
-      status: "received",
-      invoice_number: finalInvoice,
-      invoice_key: params.invoice_key?.trim() || params.order.invoice_key || null,
-      due_date: finalDueDate,
-      received_at: new Date().toISOString(),
-    })
-    .eq("id", params.order.id)
-    .eq("company_id", companyId);
-  if (upErr) throw upErr;
-
-  if (params.createPayable && params.order.total_amount > 0) {
-    await supabase.from("supplier_payables").insert({
-      company_id: companyId,
-      purchase_order_id: params.order.id,
-      supplier_name: params.order.supplier_name,
-      document_number: finalInvoice || `PC-${params.order.order_number}`,
-      description: `Pedido de Compra #${params.order.order_number} (${params.order.supplier_name})`,
-      amount: params.order.total_amount,
-      due_date: finalDueDate,
-      paid: false,
-    });
-  }
+  const { data, error } = await supabase.rpc("receive_purchase_order_tx", {
+    p_purchase_order_id: params.order.id,
+    p_receipt_key: params.receiptKey,
+    p_items: lines.map((line) => ({
+      purchase_order_item_id: line.purchase_order_item_id,
+      quantity: line.quantity,
+    })),
+    p_invoice_number: params.invoice_number?.trim() || undefined,
+    p_invoice_key: params.invoice_key?.trim() || undefined,
+    p_due_date: params.due_date || undefined,
+    p_divergence_justification: params.divergence_justification?.trim() || undefined,
+  });
+  if (error) throw new Error(error.message);
+  return data as unknown as ReceivePurchaseResult;
 }
+
+/**
+ * Devolve mercadoria ao fornecedor pela RPC transacional: baixa de estoque
+ * pelo núcleo com recálculo do custo médio e crédito aplicado às contas a
+ * pagar abertas do pedido (excedente vira crédito registrado do fornecedor).
+ * `returnKey` segue a mesma regra de idempotência do recebimento.
+ */
 export async function registerPurchaseReturn(params: {
   order: PurchaseOrderRecord;
   item: PurchaseOrderItemRecord;
   returnQty: number;
   reason: string;
-}) {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
+  returnKey: string;
+}): Promise<PurchaseReturnResult> {
+  validatePurchaseReturn(params.item, params.returnQty, params.reason);
 
-  const qty = Number(params.returnQty || 0);
-  const maxReturnable =
-    Number(params.item.received_quantity || params.item.quantity) -
-    Number(params.item.returned_quantity || 0);
-  if (qty <= 0 || qty > maxReturnable) {
-    throw new Error(`Quantidade inválida para devolução (máximo disponível: ${maxReturnable}).`);
-  }
-
-  const { data: prod } = await supabase
-    .from("products")
-    .select("id, stock")
-    .eq("id", params.item.product_id)
-    .eq("company_id", companyId)
-    .single();
-
-  if (prod) {
-    const nextStock = Math.max(0, Number(prod.stock || 0) - qty);
-    await supabase
-      .from("products")
-      .update({ stock: nextStock })
-      .eq("id", prod.id)
-      .eq("company_id", companyId);
-
-    await supabase.from("stock_movements").insert({
-      product_id: prod.id,
-      kind: "out",
-      quantity: qty,
-      reason: `Devolução Compra #${params.order.order_number} (${params.order.supplier_name}): ${params.reason}`,
-    });
-  }
-
-  await supabase
-    .from("purchase_order_items")
-    .update({ returned_quantity: Number(params.item.returned_quantity || 0) + qty })
-    .eq("id", params.item.id)
-    .eq("company_id", companyId);
-
-  const returnCredit = qty * Number(params.item.unit_cost || 0);
-  if (returnCredit > 0) {
-    const { data: openPayables } = await supabase
-      .from("supplier_payables")
-      .select("id, amount")
-      .eq("company_id", companyId)
-      .eq("purchase_order_id", params.order.id)
-      .eq("paid", false)
-      .limit(1);
-
-    if (openPayables && openPayables.length > 0) {
-      const p = openPayables[0];
-      const nextAmt = Math.max(0, Number(p.amount || 0) - returnCredit);
-      await supabase
-        .from("supplier_payables")
-        .update({ amount: nextAmt, paid: nextAmt === 0 })
-        .eq("id", p.id);
-    }
-  }
+  const { data, error } = await supabase.rpc("register_purchase_return_tx", {
+    p_purchase_order_id: params.order.id,
+    p_purchase_order_item_id: params.item.id,
+    p_quantity: Number(params.returnQty),
+    p_reason: params.reason.trim(),
+    p_return_key: params.returnKey,
+  });
+  if (error) throw new Error(error.message);
+  return data as unknown as PurchaseReturnResult;
 }
 
 export async function listSupplierPayables(): Promise<SupplierPayableRecord[]> {

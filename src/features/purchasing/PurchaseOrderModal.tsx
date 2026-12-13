@@ -123,7 +123,9 @@ export function PurchaseOrderModal({
         notes,
         items,
       });
-      toast.success("Pedido de compra registrado com sucesso!");
+      toast.success(
+        "Pedido criado como rascunho. Aprove o pedido na lista para autorizar a compra.",
+      );
       qc.invalidateQueries({ queryKey: ["purchase-orders"] });
       onClose();
     } catch (err) {

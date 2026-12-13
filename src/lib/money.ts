@@ -54,11 +54,106 @@ export function allocateDiscountCents(
   return allocated;
 }
 
+function round4(value: number): number {
+  return Math.round((value + Number.EPSILON) * 10000) / 10000;
+}
+
+function round2(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+/**
+ * Custo médio ponderado após uma entrada valorada (38.8), espelhando a regra
+ * do núcleo SQL `apply_stock_movement_tx`: saldo anterior negativo tem peso
+ * 0 e o resultado tem 4 casas. Ex.: 100 un a R$ 5 + 100 un a R$ 7 → R$ 6.
+ */
+export function calculateWeightedAverageCost(
+  currentStock: number,
+  currentUnitCost: number,
+  incomingQuantity: number,
+  incomingUnitCost: number,
+): number {
+  const stock = Math.max(0, Number(currentStock || 0));
+  const cost = Math.max(0, Number(currentUnitCost || 0));
+  const inQty = Number(incomingQuantity || 0);
+  const inCost = Math.max(0, Number(incomingUnitCost || 0));
+  if (inQty <= 0) return round4(cost);
+  if (stock + inQty <= 0) return round4(inCost);
+  return round4((stock * cost + inQty * inCost) / (stock + inQty));
+}
+
+/**
+ * Custo médio após uma saída valorada (ex.: devolução ao fornecedor pelo
+ * custo da compra original): remove quantidade x custo do valor em estoque e
+ * recalcula a média do saldo restante, com piso 0. Sem saldo restante,
+ * mantém o custo vigente. Espelha o ramo de delta negativo do núcleo SQL.
+ */
+export function calculateAverageCostAfterRemoval(
+  currentStock: number,
+  currentUnitCost: number,
+  removedQuantity: number,
+  removedUnitCost: number,
+): number {
+  const stock = Number(currentStock || 0);
+  const cost = Math.max(0, Number(currentUnitCost || 0));
+  const outQty = Number(removedQuantity || 0);
+  const outCost = Math.max(0, Number(removedUnitCost || 0));
+  const remaining = stock - outQty;
+  if (outQty <= 0 || stock <= 0 || remaining <= 0) return round4(cost);
+  return round4(Math.max(0, stock * cost - outQty * outCost) / remaining);
+}
+
+export interface PricingAnalysis {
+  unitCost: number;
+  salePrice: number;
+  unitProfit: number;
+  /** Margem bruta: lucro / preço de venda. */
+  marginPercent: number;
+  /** Markup: lucro / custo. Não confundir com margem (38.8). */
+  markupPercent: number;
+  isLoss: boolean;
+}
+
+/**
+ * Margem × markup de um preço (38.8). Ex.: custo R$ 6, venda R$ 10 →
+ * lucro R$ 4, margem 40%, markup 66,7%.
+ */
+export function analyzePricing(unitCost: number, salePrice: number): PricingAnalysis {
+  const cost = Number(unitCost || 0);
+  const price = Number(salePrice || 0);
+  const profit = roundMoney(price - cost);
+  return {
+    unitCost: round4(cost),
+    salePrice: roundMoney(price),
+    unitProfit: profit,
+    marginPercent: price > 0 ? round2((profit / price) * 100) : 0,
+    markupPercent: cost > 0 ? round2((profit / cost) * 100) : 0,
+    isLoss: profit < 0,
+  };
+}
+
+/**
+ * Custo unitário para CMV/margem de uma venda já realizada: o snapshot
+ * histórico gravado no item (`sale_items.cost_price`, fase 36.9) é a fonte
+ * oficial — alterar o custo atual do produto não muda resultado histórico
+ * (38.8). O custo atual só entra como estimativa quando não há snapshot.
+ */
+export function resolveHistoricalUnitCost(
+  costPriceSnapshot: number | null | undefined,
+  currentUnitCost: number | null | undefined,
+): number {
+  if (costPriceSnapshot !== null && costPriceSnapshot !== undefined) {
+    return Number(costPriceSnapshot || 0);
+  }
+  return Number(currentUnitCost || 0);
+}
+
 export interface MarginAnalysis {
   netRevenue: number;
   cmvCost: number;
   grossProfit: number;
   marginPercent: number;
+  markupPercent: number;
   isLoss: boolean;
 }
 
@@ -72,12 +167,15 @@ export function calculateItemMargin(
   const profitCents = revCents - costCents;
   const marginPercent =
     revCents > 0 ? Math.round(((profitCents / revCents) * 100 + Number.EPSILON) * 100) / 100 : 0;
+  const markupPercent =
+    costCents > 0 ? Math.round(((profitCents / costCents) * 100 + Number.EPSILON) * 100) / 100 : 0;
 
   return {
     netRevenue: fromCents(revCents),
     cmvCost: fromCents(costCents),
     grossProfit: fromCents(profitCents),
     marginPercent,
+    markupPercent,
     isLoss: costCents > 0 && profitCents < 0,
   };
 }
