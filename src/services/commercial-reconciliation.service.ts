@@ -2,7 +2,9 @@ import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { roundMoney, subMoney } from "@/lib/money";
 
 export type StockMovementType =
+  | "opening"
   | "purchase"
+  | "purchase_return"
   | "sale"
   | "return"
   | "cancellation"
@@ -53,6 +55,10 @@ export async function recordAuditStockMovement(params: {
   idempotencyKey?: string;
   reason?: string;
   updateAvgCost?: boolean;
+  /** Reserva/liberação sem tocar o físico (38.3). */
+  reservedDelta?: number;
+  /** Avaria sem baixar o físico (38.3). */
+  damagedDelta?: number;
 }) {
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
@@ -70,6 +76,8 @@ export async function recordAuditStockMovement(params: {
     p_reason: params.reason ?? undefined,
     p_actor_user_id: userRes?.user?.id ?? undefined,
     p_update_avg_cost: Boolean(params.updateAvgCost),
+    p_reserved_delta: Number(params.reservedDelta || 0),
+    p_damaged_delta: Number(params.damagedDelta || 0),
   });
 
   if (error) throw new Error(error.message);

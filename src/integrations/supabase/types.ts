@@ -3076,6 +3076,7 @@ export type Database = {
           company_id: string | null;
           cost: number;
           created_at: string;
+          damaged_stock: number;
           ibs_cst: string | null;
           ibs_rate: number | null;
           icms_rate: number | null;
@@ -3124,6 +3125,7 @@ export type Database = {
           company_id?: string | null;
           cost?: number;
           created_at?: string;
+          damaged_stock?: number;
           ibs_cst?: string | null;
           ibs_rate?: number | null;
           icms_rate?: number | null;
@@ -3171,6 +3173,7 @@ export type Database = {
           company_id?: string | null;
           cost?: number;
           created_at?: string;
+          damaged_stock?: number;
           ibs_cst?: string | null;
           ibs_rate?: number | null;
           icms_rate?: number | null;
@@ -4601,11 +4604,15 @@ export type Database = {
       stock_ledger: {
         Row: {
           actor_user_id: string | null;
+          available_after: number | null;
           balance_after: number;
           balance_before: number;
           batch_code: string | null;
           company_id: string;
           created_at: string;
+          damaged_after: number | null;
+          damaged_delta: number;
+          divergence_quantity: number;
           expires_at: string | null;
           id: string;
           idempotency_key: string | null;
@@ -4615,16 +4622,22 @@ export type Database = {
           reason: string | null;
           reference_id: string;
           reference_type: string;
+          reserved_after: number | null;
+          reserved_delta: number;
           unit_cost: number;
         };
         ComputedFields: never;
         Insert: {
           actor_user_id?: string | null;
+          available_after?: number | null;
           balance_after: number;
           balance_before: number;
           batch_code?: string | null;
           company_id: string;
           created_at?: string;
+          damaged_after?: number | null;
+          damaged_delta?: number;
+          divergence_quantity?: number;
           expires_at?: string | null;
           id?: string;
           idempotency_key?: string | null;
@@ -4634,15 +4647,21 @@ export type Database = {
           reason?: string | null;
           reference_id: string;
           reference_type: string;
+          reserved_after?: number | null;
+          reserved_delta?: number;
           unit_cost?: number;
         };
         Update: {
           actor_user_id?: string | null;
+          available_after?: number | null;
           balance_after?: number;
           balance_before?: number;
           batch_code?: string | null;
           company_id?: string;
           created_at?: string;
+          damaged_after?: number | null;
+          damaged_delta?: number;
+          divergence_quantity?: number;
           expires_at?: string | null;
           id?: string;
           idempotency_key?: string | null;
@@ -4652,6 +4671,8 @@ export type Database = {
           reason?: string | null;
           reference_id?: string;
           reference_type?: string;
+          reserved_after?: number | null;
+          reserved_delta?: number;
           unit_cost?: number;
         };
         Relationships: [
@@ -5133,6 +5154,40 @@ export type Database = {
       };
     };
     Views: {
+      vw_product_availability: {
+        Row: {
+          active: boolean | null;
+          available_stock: number | null;
+          barcode: string | null;
+          category: string | null;
+          company_id: string | null;
+          cost: number | null;
+          damaged_stock: number | null;
+          in_transit_stock: number | null;
+          min_stock: number | null;
+          name: string | null;
+          online_price: number | null;
+          physical_stock: number | null;
+          price: number | null;
+          product_id: string | null;
+          reserved_stock: number | null;
+          sku: string | null;
+          stock_revision: number | null;
+          sync_online: boolean | null;
+          unit: string | null;
+          updated_at: string | null;
+        };
+        ComputedFields: never;
+        Relationships: [
+          {
+            foreignKeyName: "products_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       vw_managerial_dre_summary: {
         Row: {
           cancelled_sales_amount: number | null;
@@ -5180,7 +5235,9 @@ export type Database = {
       apply_stock_movement_tx: {
         Args: {
           p_actor_user_id?: string;
+          p_allow_negative?: boolean;
           p_company_id: string;
+          p_damaged_delta?: number;
           p_idempotency_key?: string;
           p_movement_type: string;
           p_product_id: string;
@@ -5188,6 +5245,7 @@ export type Database = {
           p_reason?: string;
           p_reference_id?: string;
           p_reference_type?: string;
+          p_reserved_delta?: number;
           p_unit_cost?: number;
           p_update_avg_cost?: boolean;
         };
@@ -5224,6 +5282,7 @@ export type Database = {
       checkout_sale_v2: {
         Args: {
           _allow_partial?: boolean;
+          _client_operation_id?: string;
           _customer_address?: string;
           _customer_name?: string;
           _customer_phone?: string;
@@ -5231,6 +5290,8 @@ export type Database = {
           _discount?: number;
           _idempotency_key?: string;
           _items: Json;
+          _offline_created_at?: string;
+          _offline_terminal_id?: string;
           _payments: Json;
           _service_fee?: number;
           _split_people?: number;
@@ -5268,6 +5329,10 @@ export type Database = {
           p_reason: string;
           p_transaction_id: string;
         };
+        Returns: Json;
+      };
+      create_products_with_opening_stock_tx: {
+        Args: { p_products: Json };
         Returns: Json;
       };
       create_purchase_order_tx: {

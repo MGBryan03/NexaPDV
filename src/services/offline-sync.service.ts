@@ -701,12 +701,13 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
 
       try {
         // 1. Prevenção de duplicidade pelo mesmo identificador permanente
-        const { data: existingSale } = await supabase
+        const { data: existingSale, error: existingError } = await supabase
           .from("sales")
           .select("id")
           .eq("company_id", companyId)
           .eq("client_operation_id", op.client_operation_id)
           .maybeSingle();
+        if (existingError) throw existingError;
 
         if (existingSale) {
           await markQueueItem(companyId, op.client_operation_id, "duplicate_ignored");
@@ -714,36 +715,12 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
           continue;
         }
 
-        // 2. Avalia divergência de estoque sem sobrescrever o estoque central com dado antigo
+        // 2. Registra a venda no servidor com o mesmo client_operation_id.
+        // A baixa passa pelo núcleo na mesma transação (38.2/38.4): como a
+        // venda já aconteceu fisicamente, acima do disponível ela não é
+        // rejeitada nem truncada — a divergência quantificada é gravada no
+        // ledger e em offline_stock_divergences pelo próprio checkout.
         const items: OfflineSaleItemPayload[] = op.payload?.items || [];
-        const conflictItems: Array<{
-          product_id: string;
-          product_name: string;
-          central_stock: number;
-          sold_qty: number;
-        }> = [];
-
-        for (const item of items) {
-          if (!item.product_id) continue;
-          const { data: prod } = await supabase
-            .from("products")
-            .select("id, name, stock")
-            .eq("id", item.product_id)
-            .maybeSingle();
-
-          const centralStock = Number(prod?.stock ?? 0);
-          const soldQty = Number(item.quantity || 1);
-          if (prod && centralStock < soldQty) {
-            conflictItems.push({
-              product_id: prod.id,
-              product_name: prod.name,
-              central_stock: centralStock,
-              sold_qty: soldQty,
-            });
-          }
-        }
-
-        // 3. Registra venda no servidor com o mesmo client_operation_id (idempotência transacional)
         const paymentsList =
           Array.isArray(op.payload.payments) && op.payload.payments.length > 0
             ? op.payload.payments
@@ -754,7 +731,7 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
                 },
               ];
 
-        const checkoutRes = await checkoutSaleV2({
+        await checkoutSaleV2({
           items: items.map((it) => ({
             id: it.product_id,
             qty: Number(it.quantity || 1),
@@ -769,47 +746,33 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
           customer_name: op.payload.customer_name || "",
           customer_address: op.payload.customer_address || "",
           customer_phone: op.payload.customer_phone || "",
+          client_operation_id: op.client_operation_id,
+          offline_terminal_id: op.terminal_id,
+          offline_created_at: op.payload.offline_created_at || op.created_at,
         });
 
-        const saleId = checkoutRes?.sale_id || null;
-        if (saleId) {
-          await supabase
-            .from("sales")
-            .update({
-              client_operation_id: op.client_operation_id,
-              synced_from_offline: true,
-              offline_terminal_id: op.terminal_id,
-              offline_created_at: op.payload.offline_created_at || op.created_at,
-            })
-            .eq("id", saleId);
-        }
+        // 3. Divergências registradas na transação definem o conflito.
+        const { data: divergences, error: divergenceError } = await supabase
+          .from("offline_stock_divergences")
+          .select("product_name, central_stock_at_sync, sold_offline_qty")
+          .eq("company_id", companyId)
+          .eq("client_operation_id", op.client_operation_id)
+          .eq("resolution_status", "pending_review");
+        if (divergenceError) throw divergenceError;
 
-        // Registra divergências de estoque para reconciliação auditada
-        for (const cItem of conflictItems) {
-          await supabase.rpc("record_offline_stock_divergence", {
-            p_company_id: companyId,
-            p_terminal_id: op.terminal_id,
-            p_client_operation_id: op.client_operation_id,
-            p_sale_id: saleId || "",
-            p_product_id: cItem.product_id,
-            p_product_name: cItem.product_name,
-            p_expected_local_stock: 0,
-            p_central_stock: cItem.central_stock,
-            p_sold_qty: cItem.sold_qty,
-          });
-        }
-
+        const conflictItems = divergences || [];
         const hasConflict = conflictItems.length > 0;
         const finalStatus: OfflineQueueStatus = hasConflict ? "conflict" : "synced";
         const conflictSummary = hasConflict
           ? conflictItems
               .map(
-                (c) => `${c.product_name}: central (${c.central_stock}) < vendido (${c.sold_qty})`,
+                (c) =>
+                  `${c.product_name}: central (${c.central_stock_at_sync}) < vendido offline (${c.sold_offline_qty})`,
               )
               .join(" | ")
           : null;
 
-        await supabase.from("offline_sync_logs").insert({
+        const { error: logError } = await supabase.from("offline_sync_logs").insert({
           company_id: companyId,
           terminal_id: op.terminal_id,
           client_operation_id: op.client_operation_id,
@@ -819,6 +782,7 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
           conflict_details: conflictSummary,
           resolution_status: hasConflict ? "pending_review" : "resolved",
         });
+        if (logError) throw logError;
 
         // Somente marca como sincronizado após confirmação persistente no servidor
         await markQueueItem(companyId, op.client_operation_id, finalStatus, conflictSummary);

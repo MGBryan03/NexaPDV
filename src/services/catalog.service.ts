@@ -1,4 +1,5 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import { availableStock } from "@/lib/stock-rules";
 
 export interface Product20 {
   id: string;
@@ -15,6 +16,8 @@ export interface Product20 {
   price: number;
   cost: number;
   stock: number;
+  reserved_stock?: number;
+  damaged_stock?: number;
   min_stock: number;
   ideal_stock: number;
   active: boolean;
@@ -105,27 +108,40 @@ export async function importCatalogFromCsvText(text: string): Promise<number> {
       location: cleanStr(cols[8]) || null,
       cost: parseNum(cols[9]),
       price: parseNum(cols[10]),
-      stock: parseNum(cols[11]),
+      opening_stock: parseNum(cols[11]),
+      opening_reason: "Saldo inicial (importação CSV)",
       min_stock: parseNum(cols[12]),
       ideal_stock: parseNum(cols[13]),
       active: cleanStr(cols[14]).toUpperCase() !== "NAO",
     };
   });
 
-  const { error } = await supabase.from("products").insert(records);
+  // 38.2: produto nasce zerado e o saldo da planilha entra como
+  // movimentação de abertura no ledger, na mesma transação.
+  const { data, error } = await supabase.rpc("create_products_with_opening_stock_tx", {
+    p_products: records,
+  });
   if (error) throw error;
-  return records.length;
+  const created = (data as { created?: number } | null)?.created;
+  return typeof created === "number" ? created : records.length;
 }
 
 export function computeReplenishmentSuggestions(products: Product20[]) {
+  // Reposição olha o disponível (38.3), não o físico com reserva/avaria.
+  const availableOf = (p: Product20) =>
+    availableStock({
+      physical: Number(p.stock || 0),
+      reserved: Number(p.reserved_stock || 0),
+      damaged: Number(p.damaged_stock || 0),
+    });
   return products
-    .filter((p) => p.active && Number(p.stock) <= Number(p.min_stock))
+    .filter((p) => p.active && availableOf(p) <= Number(p.min_stock))
     .map((p) => {
       const target =
         Number(p.ideal_stock) > Number(p.min_stock)
           ? Number(p.ideal_stock)
           : Math.max(1, Number(p.min_stock) * 2);
-      const suggestedQty = Math.max(1, Number((target - Number(p.stock)).toFixed(3)));
+      const suggestedQty = Math.max(1, Number((target - availableOf(p)).toFixed(3)));
       const estimatedCost = Number((suggestedQty * Number(p.cost || 0)).toFixed(2));
       return {
         ...p,
@@ -134,5 +150,5 @@ export function computeReplenishmentSuggestions(products: Product20[]) {
         estimatedCost,
       };
     })
-    .sort((a, b) => Number(a.stock) - Number(b.stock));
+    .sort((a, b) => availableOf(a) - availableOf(b));
 }

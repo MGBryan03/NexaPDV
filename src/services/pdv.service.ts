@@ -1,6 +1,7 @@
 import { finalizeSaleRpc } from "@/repositories/pdv.repository";
 import { finalizeSaleSchema } from "@/schemas/pdv.schema";
 import { roundMoney } from "@/utils/format";
+import { availableStock } from "@/lib/stock-rules";
 import type { FinalizeSaleResult, PaymentMethod, Product } from "@/types/database";
 import type { ReceiptData } from "@/components/Receipt";
 
@@ -36,9 +37,16 @@ export function calculateCartTotals(
 export function addProductToCart(cart: CartItem[], product: Product): CartItem[] {
   const existing = cart.find((item) => item.id === product.id);
   const nextQty = (existing?.qty ?? 0) + 1;
+  // 38.3: o PDV vende contra o disponível (físico - reservado - avariado),
+  // nunca contra o físico puro — reserva online não é consumida no balcão.
+  const available = availableStock({
+    physical: Number(product.stock || 0),
+    reserved: Number(product.reserved_stock || 0),
+    damaged: Number(product.damaged_stock || 0),
+  });
 
-  if (nextQty > product.stock) {
-    throw new Error(`Estoque insuficiente: ${product.name} (${product.stock} un)`);
+  if (nextQty > available) {
+    throw new Error(`Estoque insuficiente: ${product.name} (${available} un disponíveis)`);
   }
 
   if (existing) {
@@ -52,7 +60,7 @@ export function addProductToCart(cart: CartItem[], product: Product): CartItem[]
       name: product.name,
       price: Number(product.price),
       qty: 1,
-      stock: product.stock,
+      stock: available,
     },
   ];
 }

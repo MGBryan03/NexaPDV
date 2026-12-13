@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { productsQuery } from "@/lib/data";
+import { availableStock } from "@/lib/stock-rules";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
   addProductBarcode,
@@ -132,7 +133,7 @@ function ProdutosPage20() {
 
   // Modal de Movimentação / Perdas e Avarias
   const [stockModalProduct, setStockModalProduct] = useState<Product20 | null>(null);
-  const [mvKind, setMvKind] = useState<"in" | "out" | "loss" | "adjust">("in");
+  const [mvKind, setMvKind] = useState<"in" | "out" | "loss" | "damage" | "adjust">("in");
   const [mvQty, setMvQty] = useState("");
   const [mvReason, setMvReason] = useState("");
 
@@ -168,7 +169,16 @@ function ProdutosPage20() {
   }, [categories, products]);
 
   const criticalProducts = useMemo(
-    () => products.filter((p) => p.active && Number(p.stock) <= Number(p.min_stock)),
+    () =>
+      products.filter(
+        (p) =>
+          p.active &&
+          availableStock({
+            physical: Number(p.stock || 0),
+            reserved: Number(p.reserved_stock || 0),
+            damaged: Number(p.damaged_stock || 0),
+          }) <= Number(p.min_stock),
+      ),
     [products],
   );
 
@@ -177,7 +187,15 @@ function ProdutosPage20() {
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
-      if (onlyCritical && Number(p.stock) > Number(p.min_stock)) return false;
+      if (
+        onlyCritical &&
+        availableStock({
+          physical: Number(p.stock || 0),
+          reserved: Number(p.reserved_stock || 0),
+          damaged: Number(p.damaged_stock || 0),
+        }) > Number(p.min_stock)
+      )
+        return false;
       if (catFilter !== "all" && p.category !== catFilter) return false;
       if (!q) return true;
       const extraMatch = allBarcodes.some(
@@ -262,18 +280,22 @@ function ProdutosPage20() {
         location: location.trim() || null,
         cost: num(cost),
         price: num(price),
-        stock: num(stock),
         min_stock: num(minStock),
         ideal_stock: num(idealStock),
         active,
       };
 
       if (editing) {
+        // 38.2: estoque não muda pelo cadastro — só pelo modal de
+        // movimentação (núcleo/ledger). O campo é somente leitura na edição.
         const { error } = await supabase.from("products").update(payload).eq("id", editing.id);
         if (error) throw error;
         toast.success("Produto atualizado!");
       } else {
-        const { error } = await supabase.from("products").insert(payload);
+        // Saldo inicial entra como movimentação de abertura no ledger.
+        const { error } = await supabase.rpc("create_products_with_opening_stock_tx", {
+          p_products: [{ ...payload, opening_stock: num(stock) }],
+        });
         if (error) throw error;
         toast.success("Produto cadastrado!");
       }
@@ -293,9 +315,12 @@ function ProdutosPage20() {
 
     try {
       const reasonText =
-        mvKind === "loss"
-          ? `[PERDA/AVARIA] ${mvReason.trim() || "Quebra/Vencimento"}`
-          : mvReason.trim();
+        mvReason.trim() ||
+        (mvKind === "loss"
+          ? "Perda registrada"
+          : mvKind === "damage"
+            ? "Avaria registrada"
+            : "Movimentação manual");
 
       const { error } = await supabase.rpc("adjust_stock", {
         _kind: mvKind,
@@ -552,7 +577,12 @@ function ProdutosPage20() {
               </thead>
               <tbody>
                 {filteredProducts.map((p) => {
-                  const isLow = Number(p.stock) <= Number(p.min_stock);
+                  const available = availableStock({
+                    physical: Number(p.stock || 0),
+                    reserved: Number(p.reserved_stock || 0),
+                    damaged: Number(p.damaged_stock || 0),
+                  });
+                  const isLow = available <= Number(p.min_stock);
                   const extraCount = allBarcodes.filter((b) => b.product_id === p.id).length;
                   const varCount = allVariants.filter((v) => v.product_id === p.id).length;
                   return (
@@ -593,8 +623,15 @@ function ProdutosPage20() {
                       </td>
                       <td className="text-right font-mono">
                         <span className={isLow ? "text-destructive font-bold" : "font-semibold"}>
-                          {Number(p.stock)} {p.unit}
+                          {available} {p.unit}
                         </span>
+                        {(Number(p.reserved_stock || 0) > 0 ||
+                          Number(p.damaged_stock || 0) > 0) && (
+                          <div className="text-[10px] text-muted-foreground">
+                            físico {Number(p.stock)} · reservado {Number(p.reserved_stock || 0)} ·
+                            avariado {Number(p.damaged_stock || 0)}
+                          </div>
+                        )}
                       </td>
                       <td className="p-2 text-right whitespace-nowrap space-x-1">
                         {canMoveStock && (
@@ -985,11 +1022,12 @@ function ProdutosPage20() {
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleStockAdjustment} className="space-y-3">
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-5 gap-1.5">
               {[
                 { id: "in", label: "Entrada" },
                 { id: "out", label: "Saída" },
-                { id: "loss", label: "Perda/Avaria" },
+                { id: "loss", label: "Perda" },
+                { id: "damage", label: "Avaria" },
                 { id: "adjust", label: "Ajuste Final" },
               ].map((k) => (
                 <Button
@@ -1013,7 +1051,9 @@ function ProdutosPage20() {
               placeholder={
                 mvKind === "loss"
                   ? "Motivo da perda (ex: Quebra, Vencimento)"
-                  : "Observação (opcional)"
+                  : mvKind === "damage"
+                    ? "Motivo da avaria (sai do disponível, fica no físico)"
+                    : "Motivo da movimentação"
               }
               value={mvReason}
               onChange={(e) => setMvReason(e.target.value)}
@@ -1159,11 +1199,19 @@ function ProdutosPage20() {
               </div>
 
               <div className="space-y-1">
-                <Label className="text-xs">Estoque Atual</Label>
+                <Label className="text-xs">
+                  {editing ? "Estoque Físico (somente leitura)" : "Estoque Inicial (abertura)"}
+                </Label>
                 <Input
                   inputMode="decimal"
                   value={stock}
                   onChange={(e) => setStock(e.target.value)}
+                  readOnly={Boolean(editing)}
+                  title={
+                    editing
+                      ? "Estoque muda pelo botão Estoque / Avaria (movimentação auditável)"
+                      : undefined
+                  }
                 />
               </div>
 

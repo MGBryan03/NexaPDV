@@ -464,33 +464,32 @@ export async function fetchSmartReport(
   }
 
   if (type === "perdas") {
-    const prodRes = await supabase
-      .from("products")
-      .select("id, name, cost")
-      .eq("company_id", companyId);
-    const prodIds = (prodRes.data || []).map((p) => p.id);
-    const movRes =
-      prodIds.length > 0
-        ? await supabase
-            .from("stock_movements")
-            .select("product_id, quantity, reason, created_at, kind")
-            .in("product_id", prodIds)
-            .in("kind", ["out", "loss", "perda"])
-            .gte("created_at", startIso)
-            .lte("created_at", endIso)
-            .order("created_at", { ascending: false })
-        : { data: [], error: null };
+    // 38.2: fonte oficial é o stock_ledger (stock_movements é legado).
+    const { data: movData, error: movError } = await supabase
+      .from("stock_ledger")
+      .select(
+        "product_id, movement_type, quantity_delta, damaged_delta, unit_cost, reason, created_at, products(name)",
+      )
+      .eq("company_id", companyId)
+      .in("movement_type", ["loss", "damage"])
+      .gte("created_at", startIso)
+      .lte("created_at", endIso)
+      .order("created_at", { ascending: false });
+    if (movError) throw movError;
 
-    const pMap = new Map<string, { name: string; cost: number }>();
-    (prodRes.data || []).forEach((p) =>
-      pMap.set(p.id, { name: p.name, cost: Number(p.cost || 0) }),
-    );
-
-    const list = movRes.data || [];
-    const totalPrejuizo = list.reduce((a, m) => {
-      const p = pMap.get(m.product_id);
-      return a + Number(m.quantity || 0) * (p?.cost || 0);
-    }, 0);
+    const list = (movData || []).map((m) => ({
+      product_id: m.product_id,
+      // Perda sai do físico; avaria sai do disponível (damaged_delta).
+      quantity:
+        m.movement_type === "damage"
+          ? Number(m.damaged_delta || 0)
+          : Math.abs(Number(m.quantity_delta || 0)),
+      reason: m.reason,
+      created_at: m.created_at,
+      unit_cost: Number(m.unit_cost || 0),
+      product_name: (m.products as { name?: string } | null)?.name || "Produto",
+    }));
+    const totalPrejuizo = list.reduce((a, m) => a + m.quantity * m.unit_cost, 0);
 
     return {
       title: meta.title,
@@ -506,17 +505,13 @@ export async function fetchSmartReport(
         { key: "motivo", label: "Motivo / Observação" },
         { key: "custo", label: "Impacto Custo" },
       ],
-      rows: list.map((m) => {
-        const p = pMap.get(m.product_id);
-        const q = Number(m.quantity || 0);
-        return {
-          data: dateTime(m.created_at),
-          produto: p?.name || "Produto",
-          qtd: q,
-          motivo: m.reason || "Baixa / Avaria",
-          custo: canViewCosts ? brl(q * (p?.cost || 0)) : "***",
-        };
-      }),
+      rows: list.map((m) => ({
+        data: dateTime(m.created_at),
+        produto: m.product_name,
+        qtd: m.quantity,
+        motivo: m.reason || "Baixa / Avaria",
+        custo: canViewCosts ? brl(m.quantity * m.unit_cost) : "***",
+      })),
     };
   }
   if (type === "clientes") {
@@ -634,32 +629,26 @@ export async function fetchSmartReport(
     };
   }
 
-  // Relatório: Compras / Reposições de Estoque
-  const prodRes = await supabase
-    .from("products")
-    .select("id, name, cost")
-    .eq("company_id", companyId);
-  const prodIdsIn = (prodRes.data || []).map((p) => p.id);
-  const movRes =
-    prodIdsIn.length > 0
-      ? await supabase
-          .from("stock_movements")
-          .select("product_id, quantity, reason, created_at, kind")
-          .in("product_id", prodIdsIn)
-          .in("kind", ["in", "entrada", "purchase"])
-          .gte("created_at", startIso)
-          .lte("created_at", endIso)
-          .order("created_at", { ascending: false })
-      : { data: [], error: null };
+  // Relatório: Compras / Reposições de Estoque (fonte oficial: stock_ledger)
+  const { data: movData, error: movError } = await supabase
+    .from("stock_ledger")
+    .select("product_id, quantity_delta, unit_cost, reason, created_at, products(name)")
+    .eq("company_id", companyId)
+    .in("movement_type", ["purchase", "opening"])
+    .gte("created_at", startIso)
+    .lte("created_at", endIso)
+    .order("created_at", { ascending: false });
+  if (movError) throw movError;
 
-  const pMap = new Map<string, { name: string; cost: number }>();
-  (prodRes.data || []).forEach((p) => pMap.set(p.id, { name: p.name, cost: Number(p.cost || 0) }));
-
-  const list = movRes.data || [];
-  const totalInvestido = list.reduce((a, m) => {
-    const p = pMap.get(m.product_id);
-    return a + Number(m.quantity || 0) * (p?.cost || 0);
-  }, 0);
+  const list = (movData || []).map((m) => ({
+    product_id: m.product_id,
+    quantity: Number(m.quantity_delta || 0),
+    reason: m.reason,
+    created_at: m.created_at,
+    unit_cost: Number(m.unit_cost || 0),
+    product_name: (m.products as { name?: string } | null)?.name || "Produto",
+  }));
+  const totalInvestido = list.reduce((a, m) => a + m.quantity * m.unit_cost, 0);
 
   return {
     title: meta.title,
@@ -675,16 +664,12 @@ export async function fetchSmartReport(
       { key: "fornecedor", label: "Fornecedor / Observação" },
       { key: "custo", label: "Valor Estimado" },
     ],
-    rows: list.map((m) => {
-      const p = pMap.get(m.product_id);
-      const q = Number(m.quantity || 0);
-      return {
-        data: dateTime(m.created_at),
-        produto: p?.name || "Produto",
-        qtd: q,
-        fornecedor: m.reason || "Reposição de estoque",
-        custo: canViewCosts ? brl(q * (p?.cost || 0)) : "***",
-      };
-    }),
+    rows: list.map((m) => ({
+      data: dateTime(m.created_at),
+      produto: m.product_name,
+      qtd: m.quantity,
+      fornecedor: m.reason || "Reposição de estoque",
+      custo: canViewCosts ? brl(m.quantity * m.unit_cost) : "***",
+    })),
   };
 }

@@ -660,7 +660,7 @@ Deno.serve(async (req) => {
     let query = supabase
       .from("products")
       .select(
-        "id, name, sku, barcode, price, online_price, stock, reserved_stock, stock_revision, category, unit, active, sync_online, updated_at",
+        "id, name, sku, barcode, price, online_price, stock, reserved_stock, damaged_stock, stock_revision, category, unit, active, sync_online, updated_at",
         { count: "exact" },
       )
       .eq("company_id", companyId)
@@ -679,7 +679,10 @@ Deno.serve(async (req) => {
       effective_online_price: Number(p.online_price ?? p.price ?? 0),
       physical_stock: Number(p.stock ?? 0),
       reserved_stock: Number(p.reserved_stock ?? 0),
-      available_stock: Math.max(0, Number(p.stock ?? 0) - Number(p.reserved_stock ?? 0)),
+      damaged_stock: Number(p.damaged_stock ?? 0),
+      // Disponível oficial (38.3), sem truncar: divergência fica visível.
+      available_stock:
+        Number(p.stock ?? 0) - Number(p.reserved_stock ?? 0) - Number(p.damaged_stock ?? 0),
     }));
 
     return json(
@@ -754,7 +757,7 @@ Deno.serve(async (req) => {
 
       let lookup = supabase
         .from("products")
-        .select("id, name, sku, stock, reserved_stock, stock_revision")
+        .select("id, name, sku, stock, reserved_stock, damaged_stock, stock_revision")
         .eq("company_id", companyId);
 
       if (productId) lookup = lookup.eq("id", productId);
@@ -789,13 +792,16 @@ Deno.serve(async (req) => {
         continue;
       }
 
-      if (nextStock < Number(current.reserved_stock || 0)) {
+      const committedStock =
+        Number(current.reserved_stock || 0) + Number(current.damaged_stock || 0);
+      if (nextStock < committedStock) {
         results.push({
           sku: current.sku,
           product_id: current.id,
           updated: false,
           conflict: "below_reserved_stock",
           reserved_stock: current.reserved_stock,
+          damaged_stock: current.damaged_stock,
         });
         continue;
       }
@@ -830,7 +836,7 @@ Deno.serve(async (req) => {
         })
         .eq("id", current.id)
         .eq("company_id", companyId)
-        .select("id, name, sku, stock, reserved_stock, stock_revision")
+        .select("id, name, sku, stock, reserved_stock, damaged_stock, stock_revision")
         .maybeSingle();
 
       results.push({

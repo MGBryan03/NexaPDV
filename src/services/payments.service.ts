@@ -14,6 +14,10 @@ export interface CheckoutSaleV2Input {
   customer_name?: string;
   customer_address?: string;
   customer_phone?: string;
+  /** Sincronização offline (38.4): terminal provisionado + operação. */
+  client_operation_id?: string;
+  offline_terminal_id?: string;
+  offline_created_at?: string;
 }
 
 export async function checkoutSaleV2(input: CheckoutSaleV2Input) {
@@ -40,6 +44,9 @@ export async function checkoutSaleV2(input: CheckoutSaleV2Input) {
     _customer_name: input.customer_name || undefined,
     _customer_address: input.customer_address || undefined,
     _customer_phone: input.customer_phone || undefined,
+    _client_operation_id: input.client_operation_id || undefined,
+    _offline_terminal_id: input.offline_terminal_id || undefined,
+    _offline_created_at: input.offline_created_at || undefined,
   });
 
   if (error) throw error;

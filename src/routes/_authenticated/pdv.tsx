@@ -20,6 +20,7 @@ import {
 } from "@/repositories/receipt.repository";
 import { executeReceiptPrint, type PrintableReceiptPayload } from "@/services/receipt.service";
 import { checkoutSaleV2 } from "@/services/payments.service";
+import { availableStock } from "@/lib/stock-rules";
 import { enqueueOfflineSale } from "@/services/offline-sync.service";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -298,7 +299,11 @@ function PDVPage() {
           name: `${p.name} (${qty}${p.unit || "KG"})`,
           price: Number(p.price),
           qty,
-          stock: Number(p.stock),
+          stock: availableStock({
+            physical: Number(p.stock || 0),
+            reserved: Number(p.reserved_stock || 0),
+            damaged: Number(p.damaged_stock || 0),
+          }),
         },
       ];
     });
@@ -882,17 +887,22 @@ function PDVPage() {
         <div className="grid flex-1 grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3 xl:grid-cols-4 content-start">
           {displayedProducts.map((p) => {
             const varCount = allVariants.filter((v) => v.product_id === p.id).length;
+            const available = availableStock({
+              physical: Number(p.stock || 0),
+              reserved: Number(p.reserved_stock || 0),
+              damaged: Number(p.damaged_stock || 0),
+            });
             return (
               <div
                 key={p.id}
                 role="button"
                 tabIndex={0}
-                onClick={() => p.stock > 0 && handleAddProduct(p)}
+                onClick={() => available > 0 && handleAddProduct(p)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && p.stock > 0) handleAddProduct(p);
+                  if (e.key === "Enter" && available > 0) handleAddProduct(p);
                 }}
                 className={`relative flex flex-col justify-between rounded-xl border bg-card p-3.5 text-left transition cursor-pointer ${
-                  p.stock <= 0 ? "opacity-40 pointer-events-none" : "hover:border-primary"
+                  available <= 0 ? "opacity-40 pointer-events-none" : "hover:border-primary"
                 }`}
               >
                 <div className="flex items-start justify-between gap-1">
@@ -929,7 +939,7 @@ function PDVPage() {
                     {brl(p.price)}
                     {p.is_weighted ? `/${p.unit || "KG"}` : ""}
                   </span>
-                  <span className="text-xs text-muted-foreground">Est: {p.stock}</span>
+                  <span className="text-xs text-muted-foreground">Disp: {available}</span>
                 </div>
               </div>
             );

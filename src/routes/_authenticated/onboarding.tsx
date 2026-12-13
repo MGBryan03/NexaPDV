@@ -309,16 +309,19 @@ function OnboardingWizardPage() {
     setImportingProducts(true);
     try {
       const payload = parsedProducts.map((p) => ({
-        company_id: companyId,
         name: p.name,
         barcode: p.barcode || null,
         price: p.price,
         cost: p.cost,
-        stock: p.stock,
+        opening_stock: p.stock,
+        opening_reason: "Saldo inicial (implantação)",
         active: true,
       }));
 
-      const { error } = await supabase.from("products").insert(payload);
+      // 38.2: saldo inicial como movimentação de abertura no ledger.
+      const { error } = await supabase.rpc("create_products_with_opening_stock_tx", {
+        p_products: payload,
+      });
       if (error) throw error;
 
       markMilestonesDone([6, 7]);
