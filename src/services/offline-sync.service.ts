@@ -147,7 +147,7 @@ export function assertOperationAllowedOffline(op: OfflineRestrictedOperation): v
   throw new Error(messages[op] || "Operação não permitida em modo offline.");
 }
 
-function fromBase64Url(b64url: string): Uint8Array {
+function fromBase64Url(b64url: string): Uint8Array<ArrayBuffer> {
   const b64 = b64url.replace(/-/g, "+").replace(/_/g, "/");
   const pad = b64.length % 4 === 0 ? "" : "=".repeat(4 - (b64.length % 4));
   const bin = atob(b64 + pad);

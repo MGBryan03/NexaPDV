@@ -977,6 +977,18 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"platform_staff": {
+                  Row: {
+                    "active": boolean,"created_at": string,"granted_by": string | null,"mfa_enforced": boolean,"notes": string | null,"platform_role": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "active"?: boolean,"created_at"?: string,"granted_by"?: string | null,"mfa_enforced"?: boolean,"notes"?: string | null,"platform_role": string,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "active"?: boolean,"created_at"?: string,"granted_by"?: string | null,"mfa_enforced"?: boolean,"notes"?: string | null,"platform_role"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: []
                 },"product_barcodes": {
                   Row: {
                     "barcode": string,"company_id": string,"created_at": string,"id": string,"label": string | null,"product_id": string
@@ -1833,6 +1845,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"support_access_sessions": {
+                  Row: {
+                    "company_id": string,"created_at": string,"expires_at": string,"id": string,"permissions": (string)[],"reason": string,"revoked_at": string | null,"staff_email": string,"staff_role": string,"staff_user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"expires_at": string,"id"?: string,"permissions"?: (string)[],"reason": string,"revoked_at"?: string | null,"staff_email": string,"staff_role": string,"staff_user_id": string
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"expires_at"?: string,"id"?: string,"permissions"?: (string)[],"reason"?: string,"revoked_at"?: string | null,"staff_email"?: string,"staff_role"?: string,"staff_user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "support_access_sessions_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"user_profiles": {
                   Row: {
                     "company_id": string | null,"created_at": string,"email": string | null,"full_name": string | null,"id": string,"is_superadmin": boolean,"role": string,"role_id": string | null,"status": string
@@ -1974,6 +2006,9 @@ isOneToOne: false
 "get_company_cash_registers":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"get_company_license_state":
+{ Args: { "_company_id": string }; Returns: Json
+                           },
 "get_company_payment_fees":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
@@ -1982,6 +2017,9 @@ isOneToOne: false
                            },
 "get_my_permissions":
 { Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"get_platform_role":
+{ Args: Record<PropertyKey, never>; Returns: string
                            },
 "get_top_selling_products":
 { Args: { "_limit"?: number }; Returns: {
@@ -1993,6 +2031,12 @@ isOneToOne: false
                            },
 "invite_company_member":
 { Args: { "_email": string,"_full_name": string,"_role_id": string }; Returns: string
+                           },
+"is_nexa_admin":
+{ Args: Record<PropertyKey, never>; Returns: boolean
+                           },
+"is_nexa_staff":
+{ Args: Record<PropertyKey, never>; Returns: boolean
                            },
 "is_nexapdv_superadmin":
 { Args: Record<PropertyKey, never>; Returns: boolean
@@ -2030,11 +2074,17 @@ isOneToOne: false
 "release_expired_stock_reservations":
 { Args: Record<PropertyKey, never>; Returns: number
                            },
+"request_support_access_session":
+{ Args: { "_company_id": string,"_duration_minutes"?: number,"_permissions"?: (string)[],"_reason": string }; Returns: Json
+                           },
 "review_cash_session":
 { Args: { "_notes"?: string,"_session_id": string }; Returns: undefined
                            },
 "revoke_member_sessions":
 { Args: { "_member_id": string }; Returns: undefined
+                           },
+"revoke_support_access_session":
+{ Args: { "_session_id": string }; Returns: undefined
                            },
 "run_commercial_integrity_audit":
 { Args: { "p_company_id": string }; Returns: Json
@@ -2065,6 +2115,9 @@ isOneToOne: false
                            },
 "superadmin_update_subscription":
 { Args: { "_company_id": string,"_contract_address"?: string,"_expires_at": string,"_justification": string,"_notes": string,"_owner_document"?: string,"_owner_email"?: string,"_owner_name"?: string,"_owner_phone"?: string,"_plan_code": string,"_status": string }; Returns: undefined
+                           },
+"superadmin_verify_access":
+{ Args: { "_record_audit"?: boolean }; Returns: Json
                            },
 "toggle_product_favorite":
 { Args: { "_product_id": string }; Returns: boolean

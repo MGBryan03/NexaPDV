@@ -77,12 +77,30 @@ export interface SuperAdminAuditRow {
   created_at: string;
 }
 
+export type PlatformRole = "nexa_admin" | "nexa_support";
+
+export interface SupportAccessSessionRow {
+  id: string;
+  staff_user_id: string;
+  staff_email: string;
+  staff_role: PlatformRole;
+  company_id: string;
+  company_name?: string | null;
+  reason: string;
+  permissions: string[];
+  expires_at: string;
+  revoked_at: string | null;
+  created_at: string;
+}
+
 export interface SuperAdminOverview {
+  platform_role: PlatformRole | null;
   companies: SaasCompanyRow[];
   plans: SaasPlanRow[];
   announcements: SaasAnnouncementRow[];
   logs: SaasSystemLogRow[];
   audits: SuperAdminAuditRow[];
+  support_sessions: SupportAccessSessionRow[];
 }
 
 export async function fetchSuperAdminOverview(): Promise<SuperAdminOverview> {
@@ -90,11 +108,13 @@ export async function fetchSuperAdminOverview(): Promise<SuperAdminOverview> {
   if (error) throw new Error(error.message);
   const payload = (data || {}) as Partial<SuperAdminOverview>;
   return {
+    platform_role: payload.platform_role || null,
     companies: payload.companies || [],
     plans: payload.plans || [],
     announcements: payload.announcements || [],
     logs: payload.logs || [],
     audits: payload.audits || [],
+    support_sessions: payload.support_sessions || [],
   };
 }
 
@@ -313,7 +333,7 @@ export async function requestSupportAccessSession(params: {
     _duration_minutes: params.durationMinutes,
   });
   if (error) throw new Error(error.message);
-  return data as SupportAccessSessionRow;
+  return data as unknown as SupportAccessSessionRow;
 }
 
 export async function revokeSupportAccessSession(sessionId: string): Promise<void> {
