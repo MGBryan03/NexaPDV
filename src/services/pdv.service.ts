@@ -11,6 +11,14 @@ export interface CartItem {
   price: number;
   qty: number;
   stock: number;
+  /** Variação vendida (38.5): baixa o saldo da variação e o físico do pai. */
+  variant_id?: string | null;
+  variant_name?: string | null;
+}
+
+/** Identidade da linha do carrinho: produto + variação. */
+export function cartItemKey(item: Pick<CartItem, "id" | "variant_id">): string {
+  return `${item.id}:${item.variant_id || ""}`;
 }
 
 export function parseCurrencyInput(raw: string): number {
@@ -34,44 +42,54 @@ export function calculateCartTotals(
   return { subtotal, discount, total, amountPaid, change };
 }
 
-export function addProductToCart(cart: CartItem[], product: Product): CartItem[] {
-  const existing = cart.find((item) => item.id === product.id);
+export function addProductToCart(
+  cart: CartItem[],
+  product: Product,
+  variant?: { id: string; name: string; price?: number | null; stock: number } | null,
+): CartItem[] {
+  const key = cartItemKey({ id: product.id, variant_id: variant?.id ?? null });
+  const existing = cart.find((item) => cartItemKey(item) === key);
   const nextQty = (existing?.qty ?? 0) + 1;
   // 38.3: o PDV vende contra o disponível (físico - reservado - avariado),
   // nunca contra o físico puro — reserva online não é consumida no balcão.
-  const available = availableStock({
-    physical: Number(product.stock || 0),
-    reserved: Number(product.reserved_stock || 0),
-    damaged: Number(product.damaged_stock || 0),
-  });
+  const available = variant
+    ? Number(variant.stock || 0)
+    : availableStock({
+        physical: Number(product.stock || 0),
+        reserved: Number(product.reserved_stock || 0),
+        damaged: Number(product.damaged_stock || 0),
+      });
 
   if (nextQty > available) {
     throw new Error(`Estoque insuficiente: ${product.name} (${available} un disponíveis)`);
   }
 
   if (existing) {
-    return cart.map((item) => (item.id === product.id ? { ...item, qty: nextQty } : item));
+    return cart.map((item) => (cartItemKey(item) === key ? { ...item, qty: nextQty } : item));
   }
 
   return [
     ...cart,
     {
       id: product.id,
-      name: product.name,
-      price: Number(product.price),
+      name: variant ? `${product.name} — ${variant.name}` : product.name,
+      price: variant?.price != null ? Number(variant.price) : Number(product.price),
       qty: 1,
       stock: available,
+      variant_id: variant?.id ?? null,
+      variant_name: variant?.name ?? null,
     },
   ];
 }
 
 export function updateCartItemQty(
   cart: CartItem[],
-  productId: string,
+  productIdOrKey: string,
   nextQty: number,
 ): CartItem[] {
   return cart.flatMap((item) => {
-    if (item.id !== productId) return [item];
+    if (cartItemKey(item) !== productIdOrKey && item.id !== productIdOrKey) return [item];
+    if (item.variant_id && item.id === productIdOrKey) return [item];
     if (nextQty <= 0) return [];
     if (nextQty > item.stock) {
       throw new Error(`Estoque insuficiente (${item.stock} un disponíveis)`);

@@ -210,6 +210,11 @@ export type Database = {
           sale_id: string | null;
           settled: boolean;
           settled_at: string | null;
+          sale_payment_id: string | null;
+          installment_number: number;
+          installment_count: number;
+          fee_amount: number;
+          status: string;
         };
         ComputedFields: never;
         Insert: {
@@ -227,6 +232,11 @@ export type Database = {
           sale_id?: string | null;
           settled?: boolean;
           settled_at?: string | null;
+          sale_payment_id?: string | null;
+          installment_number?: number;
+          installment_count?: number;
+          fee_amount?: number;
+          status?: string;
         };
         Update: {
           bank_account_id?: string | null;
@@ -243,6 +253,11 @@ export type Database = {
           sale_id?: string | null;
           settled?: boolean;
           settled_at?: string | null;
+          sale_payment_id?: string | null;
+          installment_number?: number;
+          installment_count?: number;
+          fee_amount?: number;
+          status?: string;
         };
         Relationships: [
           {
@@ -883,6 +898,8 @@ export type Database = {
           party_name: string | null;
           reconciled: boolean;
           reconciled_at: string | null;
+          sale_id: string | null;
+          source: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -904,6 +921,8 @@ export type Database = {
           party_name?: string | null;
           reconciled?: boolean;
           reconciled_at?: string | null;
+          sale_id?: string | null;
+          source?: string | null;
         };
         Update: {
           amount?: number;
@@ -924,6 +943,8 @@ export type Database = {
           party_name?: string | null;
           reconciled?: boolean;
           reconciled_at?: string | null;
+          sale_id?: string | null;
+          source?: string | null;
         };
         Relationships: [
           {
@@ -3016,6 +3037,7 @@ export type Database = {
           product_id: string;
           sku: string | null;
           stock: number;
+          stock_initialized: boolean;
         };
         ComputedFields: never;
         Insert: {
@@ -3029,6 +3051,7 @@ export type Database = {
           product_id: string;
           sku?: string | null;
           stock?: number;
+          stock_initialized?: boolean;
         };
         Update: {
           active?: boolean;
@@ -3041,6 +3064,7 @@ export type Database = {
           product_id?: string;
           sku?: string | null;
           stock?: number;
+          stock_initialized?: boolean;
         };
         Relationships: [
           {
@@ -4077,6 +4101,8 @@ export type Database = {
           unit_cost_at_sale: number;
           unit_price: number;
           unit_snapshot: string | null;
+          variant_id: string | null;
+          variant_name_snapshot: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -4099,6 +4125,8 @@ export type Database = {
           unit_cost_at_sale?: number;
           unit_price?: number;
           unit_snapshot?: string | null;
+          variant_id?: string | null;
+          variant_name_snapshot?: string | null;
         };
         Update: {
           cancelled_quantity?: number;
@@ -4120,6 +4148,8 @@ export type Database = {
           unit_cost_at_sale?: number;
           unit_price?: number;
           unit_snapshot?: string | null;
+          variant_id?: string | null;
+          variant_name_snapshot?: string | null;
         };
         Relationships: [
           {
@@ -4154,6 +4184,13 @@ export type Database = {
           reconciled_at: string | null;
           reference_code: string | null;
           sale_id: string;
+          status: string;
+          capture_mode: string;
+          verified_by_provider: boolean;
+          amount_received: number | null;
+          change_amount: number;
+          confirmed_at: string | null;
+          confirmation_source: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -4171,6 +4208,13 @@ export type Database = {
           reconciled_at?: string | null;
           reference_code?: string | null;
           sale_id: string;
+          status?: string;
+          capture_mode?: string;
+          verified_by_provider?: boolean;
+          amount_received?: number | null;
+          change_amount?: number;
+          confirmed_at?: string | null;
+          confirmation_source?: string | null;
         };
         Update: {
           amount?: number;
@@ -4187,6 +4231,13 @@ export type Database = {
           reconciled_at?: string | null;
           reference_code?: string | null;
           sale_id?: string;
+          status?: string;
+          capture_mode?: string;
+          verified_by_provider?: boolean;
+          amount_received?: number | null;
+          change_amount?: number;
+          confirmed_at?: string | null;
+          confirmation_source?: string | null;
         };
         Relationships: [
           {
@@ -4414,6 +4465,8 @@ export type Database = {
           total: number;
           total_amount: number;
           user_id: string;
+          customer_id: string | null;
+          terminal_id: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -4452,6 +4505,8 @@ export type Database = {
           total?: number;
           total_amount?: number;
           user_id?: string;
+          customer_id?: string | null;
+          terminal_id?: string | null;
         };
         Update: {
           amount_paid?: number;
@@ -4489,6 +4544,8 @@ export type Database = {
           total?: number;
           total_amount?: number;
           user_id?: string;
+          customer_id?: string | null;
+          terminal_id?: string | null;
         };
         Relationships: [
           {
@@ -5282,25 +5339,47 @@ export type Database = {
       checkout_sale_v2: {
         Args: {
           _allow_partial?: boolean;
+          _cash_session_id?: string;
           _client_operation_id?: string;
           _customer_address?: string;
+          _customer_id?: string;
           _customer_name?: string;
           _customer_phone?: string;
           _delivery_fee?: number;
           _discount?: number;
           _idempotency_key?: string;
           _items: Json;
+          _offline_auth_jti?: string;
           _offline_created_at?: string;
           _offline_terminal_id?: string;
           _payments: Json;
+          _receivable_due_days?: number;
           _service_fee?: number;
           _split_people?: number;
           _surcharge?: number;
+          _terminal_id?: string;
         };
         Returns: {
+          amount_applied: number;
+          change_amount: number;
+          idempotent_replay: boolean;
           number: number;
+          receipt_number: number | null;
+          remaining_amount: number;
           sale_id: string;
+          total: number;
         }[];
+      };
+      create_product_variant_tx: {
+        Args: {
+          _barcode?: string;
+          _name: string;
+          _opening_stock?: number;
+          _price?: number;
+          _product_id: string;
+          _sku?: string;
+        };
+        Returns: string;
       };
       create_omnichannel_order_tx: {
         Args: {

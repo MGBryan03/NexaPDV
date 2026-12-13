@@ -5,7 +5,13 @@ export type AdvancedPaymentMethod =
 
 export interface PaymentSplitItem {
   method: AdvancedPaymentMethod;
+  /** Valor entregue pelo cliente; o servidor calcula o aplicado líquido de troco. */
   amount: number;
+  installments?: number;
+  /** Estado honesto (38.13); confirmado por provedor nunca vem do cliente. */
+  status?: "manual_registered" | "charge_generated";
+  reference_code?: string;
+  brand?: string;
 }
 export interface PaymentFeeConfig {
   id: string;
@@ -47,8 +53,16 @@ export interface SalePaymentItem {
 export interface SalePaymentRecord {
   id: string;
   sale_id: string;
+  /** Fonte oficial da modalidade (38.13); `method` é espelho legado. */
   payment_method: AdvancedPaymentMethod;
+  method?: AdvancedPaymentMethod | null;
+  /** Valor aplicado à venda, líquido de troco. */
   amount: number;
+  amount_received?: number | null;
+  change_amount?: number;
+  status?: "manual_registered" | "charge_generated" | "provider_confirmed";
+  capture_mode?: string;
+  verified_by_provider?: boolean;
   installments: number;
   card_fee_percent: number;
   card_fee_amount: number;

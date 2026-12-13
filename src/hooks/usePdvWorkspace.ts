@@ -46,6 +46,9 @@ export const SHORTCUT_LABELS: Record<PdvShortcutAction, string> = {
 
 export interface SuspendedSale {
   id: string;
+  /** Identificador permanente da operação (38.6), preservado ao retomar. */
+  operationId?: string;
+  attemptedFingerprint?: string | null;
   label: string;
   createdAt: string;
   cart: CartItem[];
@@ -105,6 +108,8 @@ export function usePdvWorkspace() {
   const suspendCurrentSale = useCallback(
     (params: {
       label?: string;
+      operationId?: string;
+      attemptedFingerprint?: string | null;
       discount: string;
       customerName: string;
       customerAddress: string;
@@ -113,6 +118,8 @@ export function usePdvWorkspace() {
       if (cart.length === 0) return false;
       const item: SuspendedSale = {
         id: crypto.randomUUID(),
+        operationId: params.operationId,
+        attemptedFingerprint: params.attemptedFingerprint ?? null,
         label:
           params.label?.trim() ||
           params.customerName.trim() ||

@@ -153,16 +153,15 @@ export async function addProductVariant(params: {
   price?: number | null;
   stock: number;
 }): Promise<void> {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
-  const { error } = await supabase.from("product_variants").insert({
-    company_id: companyId,
-    product_id: params.product_id,
-    name: params.name.trim(),
-    sku: params.sku?.trim() || null,
-    barcode: params.barcode?.trim() || null,
-    price: params.price ?? null,
-    stock: params.stock,
+  // Saldo de abertura da variação é alocado do físico do pai no servidor
+  // (38.5), com permissão validada no banco — sem escrita direta de estoque.
+  const { error } = await supabase.rpc("create_product_variant_tx", {
+    _product_id: params.product_id,
+    _name: params.name.trim(),
+    _sku: params.sku?.trim() || undefined,
+    _barcode: params.barcode?.trim() || undefined,
+    _price: params.price ?? undefined,
+    _opening_stock: Number(params.stock || 0),
   });
   if (error) throw error;
 }

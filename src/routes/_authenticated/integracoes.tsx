@@ -38,11 +38,7 @@ import {
   saveIntegrationConnection,
   type IntegrationConnectionRecord,
 } from "@/services/integrations.service";
-import {
-  createDynamicPixCharge,
-  confirmPixChargeManuallyOrWebhook,
-  type DynamicPixCharge,
-} from "@/services/pix-dynamic.service";
+import { createStaticPixCharge, type StaticPixCharge } from "@/services/pix-static.service";
 import {
   getHardwareProfile,
   saveHardwareProfile,
@@ -96,10 +92,10 @@ function IntegracoesApiPage() {
   const [whatsPhone, setWhatsPhone] = useState("");
   const [deliveryHubUrl, setDeliveryHubUrl] = useState("");
 
-  // Pix Dinâmico Test state
+  // Pix Estático (teste) state
   const [pixKeyTest, setPixKeyTest] = useState("");
   const [pixAmountTest, setPixAmountTest] = useState("15.00");
-  const [activePixTest, setActivePixTest] = useState<DynamicPixCharge | null>(null);
+  const [activePixTest, setActivePixTest] = useState<StaticPixCharge | null>(null);
   const [pixQrDataUrl, setPixQrDataUrl] = useState<string>("");
 
   // Balança & Gaveta state
@@ -217,7 +213,7 @@ function IntegracoesApiPage() {
       return;
     }
     try {
-      const charge = await createDynamicPixCharge({
+      const charge = await createStaticPixCharge({
         companyId,
         pixKey: pixKeyTest,
         merchantName: company?.name || "NEXAPDV",
@@ -226,7 +222,7 @@ function IntegracoesApiPage() {
       const qrUrl = await QRCode.toDataURL(charge.copy_paste, { width: 220, margin: 1 });
       setPixQrDataUrl(qrUrl);
       setActivePixTest(charge);
-      toast.success("Cobrança Pix dinâmica gerada!");
+      toast.success("Cobrança Pix estática gerada (aguardando confirmação manual)!");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao gerar Pix.");
     }
@@ -242,7 +238,7 @@ function IntegracoesApiPage() {
     { id: "connectors", label: "Canais & E-commerce", icon: ShoppingBag },
     { id: "apikeys", label: "Chaves de API", icon: Key },
     { id: "webhooks", label: "Webhooks", icon: Webhook },
-    { id: "pix", label: "Pix Dinâmico", icon: QrCode },
+    { id: "pix", label: "Pix Estático", icon: QrCode },
     { id: "hardware", label: "Balança & Gaveta", icon: Scale },
     { id: "docs", label: "Documentação API", icon: BookOpen },
   ];
@@ -682,18 +678,20 @@ function IntegracoesApiPage() {
         </div>
       )}
 
-      {/* ABA 4: PIX DINÂMICO COM CONFIRMAÇÃO EFETIVA */}
+      {/* ABA 4: PIX ESTÁTICO COM CONFIRMAÇÃO MANUAL */}
       {tab === "pix" && (
         <div className="rounded-2xl border bg-card p-5 space-y-5">
           <div className="space-y-1">
             <h2 className="text-base font-bold flex items-center gap-2">
               <DollarSign className="h-5 w-5 text-emerald-500" />
-              Pix Dinâmico com Confirmação Efetiva
+              Pix Estático com Confirmação Manual
             </h2>
             <p className="text-xs text-muted-foreground">
-              Gera BR Code EMV único por venda (<code className="font-mono">txid</code>) e aguarda a
-              confirmação automática via webhook bancário (
-              <code className="font-mono">POST /v1/webhooks/pix-confirm</code>).
+              Gera BR Code EMV local a partir da chave da loja e do valor (
+              <code className="font-mono">txid</code> de referência). Não é cobrança dinâmica de
+              provedor e não há confirmação automática: o operador confere o recebimento no banco e
+              confirma manualmente na venda, registrado como confirmação manual — nunca como
+              confirmado pelo provedor.
             </p>
           </div>
 
@@ -724,7 +722,9 @@ function IntegracoesApiPage() {
                   TXID: <code className="font-mono font-bold">{activePixTest.txid}</code>
                 </div>
                 <Badge variant={activePixTest.status === "paid" ? "default" : "secondary"}>
-                  {activePixTest.status === "paid" ? "PAGO CONFIRMADO" : "AGUARDANDO PAGAMENTO"}
+                  {activePixTest.status === "paid"
+                    ? "CONFIRMADO PELO PROVEDOR"
+                    : "COBRANÇA GERADA — AGUARDANDO CONFIRMAÇÃO MANUAL"}
                 </Badge>
               </div>
 
@@ -733,7 +733,7 @@ function IntegracoesApiPage() {
                   <div className="rounded-xl bg-white p-2.5 shadow-sm shrink-0">
                     <img
                       src={pixQrDataUrl}
-                      alt="QR Code Pix Dinâmico"
+                      alt="QR Code Pix Estático"
                       className="h-40 w-40 object-contain"
                     />
                   </div>
@@ -763,17 +763,11 @@ function IntegracoesApiPage() {
               </div>
 
               {activePixTest.status !== "paid" && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={async () => {
-                    await confirmPixChargeManuallyOrWebhook(activePixTest.txid);
-                    setActivePixTest({ ...activePixTest, status: "paid" });
-                    toast.success("Pagamento Pix confirmado!");
-                  }}
-                >
-                  Simular Confirmação Bancária (Webhook)
-                </Button>
+                <p className="text-[11px] text-muted-foreground">
+                  Para registrar o recebimento, confira o valor no aplicativo do banco e confirme
+                  manualmente no fechamento da venda. Não existe botão de confirmação bancária: só
+                  um provedor integrado, via webhook assinado, pode marcar esta cobrança como paga.
+                </p>
               )}
             </div>
           )}

@@ -25,6 +25,7 @@ export async function finalizeSaleRpc(params: {
     ],
     _discount: Number(params.discount || 0),
     _idempotency_key: params.idempotencyKey,
+    _client_operation_id: params.idempotencyKey,
     _customer_name: params.customerName || undefined,
     _customer_address: params.customerAddress || undefined,
     _customer_phone: params.customerPhone || undefined,

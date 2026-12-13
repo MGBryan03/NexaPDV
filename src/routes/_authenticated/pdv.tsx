@@ -12,7 +12,6 @@ import {
   type ProductVariant,
 } from "@/repositories/catalog.repository";
 import {
-  allocateReceiptNumber,
   DEFAULT_RECEIPT_SETTINGS,
   fetchReceiptSettings,
   registerReceiptPrint,
@@ -21,7 +20,14 @@ import {
 import { executeReceiptPrint, type PrintableReceiptPayload } from "@/services/receipt.service";
 import { checkoutSaleV2 } from "@/services/payments.service";
 import { availableStock } from "@/lib/stock-rules";
-import { enqueueOfflineSale } from "@/services/offline-sync.service";
+import {
+  clearCheckoutOperation,
+  ensureCheckoutOperation,
+  markCheckoutAttempted,
+  restoreCheckoutOperation,
+  saleFingerprint,
+} from "@/lib/checkout-operation";
+import { enqueueOfflineSale, getOfflineEngineInfo } from "@/services/offline-sync.service";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -50,14 +56,19 @@ import {
   issueFiscalFromSale,
   printFiscalDanfe,
 } from "@/services/fiscal.service";
-import { productsQuery, openSessionQuery } from "@/lib/data";
+import { productsQuery, ownOpenSessionQuery } from "@/lib/data";
 import { usePermissions } from "@/hooks/usePermissions";
 import { usePdvWorkspace } from "@/hooks/usePdvWorkspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { SuspendedSalesModal, ShortcutsModal } from "@/features/pdv/PdvWorkspaceModals";
-import { addProductToCart, calculateCartTotals, updateCartItemQty } from "@/services/pdv.service";
+import {
+  addProductToCart,
+  calculateCartTotals,
+  cartItemKey,
+  updateCartItemQty,
+} from "@/services/pdv.service";
 import { brl, errMsg } from "@/utils/format";
 import type { PaymentMethod } from "@/types/database";
 
@@ -92,7 +103,7 @@ function PDVPage() {
     isLoading: loadingPerms,
   } = usePermissions();
   const { data: products = [] } = useQuery(productsQuery);
-  const { data: session, isLoading } = useQuery(openSessionQuery);
+  const { data: session, isLoading } = useQuery(ownOpenSessionQuery);
   const { data: extraBarcodes = [] } = useQuery({
     queryKey: ["product-barcodes"],
     queryFn: fetchAllProductBarcodes,
@@ -168,7 +179,6 @@ function PDVPage() {
   const [customerName, setCustomerName] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
-  const [idempotencyKey, setIdempotencyKey] = useState("");
 
   const scanRef = useRef<HTMLInputElement>(null);
   const discountRef = useRef<HTMLInputElement>(null);
@@ -312,23 +322,18 @@ function PDVPage() {
   }
 
   function handleSelectVariant(p: WeightedProduct, v: ProductVariant) {
-    const unitPrice = v.price != null ? Number(v.price) : Number(p.price);
-    setCart((prev) => {
-      const existing = prev.find((i) => i.id === p.id);
-      if (existing) {
-        return prev.map((i) => (i.id === p.id ? { ...i, qty: i.qty + 1 } : i));
-      }
-      return [
-        ...prev,
-        {
-          id: p.id,
-          name: `${p.name} — ${v.name}`,
-          price: unitPrice,
-          qty: 1,
+    try {
+      setCart((c) =>
+        addProductToCart(c, p as ExtendedProduct, {
+          id: v.id,
+          name: v.name,
+          price: v.price,
           stock: Number(v.stock),
-        },
-      ];
-    });
+        }),
+      );
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
     setVariantProduct(null);
     scanRef.current?.focus();
   }
@@ -360,9 +365,9 @@ function PDVPage() {
     else toast.error("Produto não encontrado");
   }
 
-  function handleQtyChange(id: string, delta: number) {
+  function handleQtyChange(key: string, currentQty: number, delta: number) {
     try {
-      setCart((c) => updateCartItemQty(c, id, delta));
+      setCart((c) => updateCartItemQty(c, key, currentQty + delta));
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -372,19 +377,37 @@ function PDVPage() {
     const parsed = Math.max(0, Number(editingQtyValue.replace(",", ".")) || 0);
     setEditingQtyId(null);
     if (parsed === 0) {
-      setCart((c) => c.filter((x) => x.id !== id));
+      setCart((c) => c.filter((x) => cartItemKey(x) !== id));
       return;
     }
     if (parsed > maxStock) {
       toast.error("Estoque insuficiente");
       return;
     }
-    setCart((c) => c.map((x) => (x.id === id ? { ...x, qty: parsed } : x)));
+    setCart((c) => c.map((x) => (cartItemKey(x) === id ? { ...x, qty: parsed } : x)));
+  }
+
+  function currentFingerprint() {
+    return saleFingerprint({
+      items: cart.map((c) => ({ id: c.id, variantId: c.variant_id, qty: c.qty })),
+      discount: disc,
+      customerName,
+      customerPhone,
+    });
   }
 
   function handleSuspendSale() {
     if (!cart.length) return toast.error("O carrinho está vazio.");
-    suspendCurrentSale({ discount, customerName, customerPhone, customerAddress });
+    const operation = ensureCheckoutOperation({ fingerprint: currentFingerprint() });
+    suspendCurrentSale({
+      discount,
+      customerName,
+      customerPhone,
+      customerAddress,
+      operationId: operation.operationId,
+      attemptedFingerprint: operation.attemptedFingerprint,
+    });
+    clearCheckoutOperation({ operationId: operation.operationId });
     setCart([]);
     setDiscount("");
     setCustomerName("");
@@ -401,8 +424,20 @@ function PDVPage() {
     setCustomerName(restored.customerName);
     setCustomerPhone(restored.customerPhone);
     setCustomerAddress(restored.customerAddress);
+    if (restored.operationId) {
+      restoreCheckoutOperation({
+        operationId: restored.operationId,
+        attemptedFingerprint: restored.attemptedFingerprint ?? null,
+      });
+    }
     setSuspendedOpen(false);
     toast.success("Venda retomada no caixa!");
+  }
+
+  function handleClearCart() {
+    // Cancelamento explícito da venda: descarta o identificador da operação.
+    clearCheckoutOperation();
+    setCart([]);
   }
 
   function openPaymentModal() {
@@ -417,7 +452,7 @@ function PDVPage() {
       );
     }
 
-    setIdempotencyKey(`sale-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    ensureCheckoutOperation({ fingerprint: currentFingerprint() });
     setMethod("dinheiro");
     setPaid("");
     setPayOpen(true);
@@ -457,7 +492,7 @@ function PDVPage() {
       } else if (e.key === legacyShortcuts.clear_sale && cart.length && !e.ctrlKey) {
         if ((e.target as HTMLElement)?.tagName === "INPUT") return;
         e.preventDefault();
-        setCart([]);
+        handleClearCart();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -489,28 +524,48 @@ function PDVPage() {
     setBusy(true);
 
     try {
-      const key = idempotencyKey || `sale-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      // 38.6: um único identificador permanente, persistido antes da
+      // tentativa e reutilizado online, na fila offline e em retries.
+      const fingerprint = currentFingerprint();
+      const operation = ensureCheckoutOperation({ fingerprint });
+      const operationKey = operation.operationId;
+      markCheckoutAttempted({ operationId: operationKey, fingerprint });
       const primaryPaymentLabel =
         payload.payments.length > 1
           ? "multiplo"
           : (payload.payments[0]?.method as PaymentMethod) || "dinheiro";
 
       let saleId = "";
-      let saleNumber = Math.floor(Date.now() / 1000) % 100000;
+      let saleNumber = 0;
+      let receiptNumber: number | null = null;
       let isOfflineSale = false;
+      let terminalId: string | null = null;
+      try {
+        terminalId = (await getOfflineEngineInfo()).terminalId;
+      } catch {
+        terminalId = null;
+      }
 
       // Helper para gravar a venda no motor local quando estiver sem internet
       const saveSaleLocally = async () => {
+        // Mesma operação da tentativa online: se o servidor já registrou a
+        // venda e a resposta se perdeu, a sincronização devolve a venda
+        // existente em vez de criar uma segunda.
         const offlineRes = await enqueueOfflineSale({
-          client_operation_id: crypto.randomUUID(),
+          client_operation_id: operationKey,
           total: payload.grandTotal,
           discount: disc,
           surcharge: payload.surcharge,
           delivery_fee: payload.deliveryFee,
           service_fee: payload.serviceFee,
+          split_people: payload.splitPeople,
+          allow_partial: payload.allowPartial,
+          cash_session_id: session.id,
           payment_method: primaryPaymentLabel,
           payments: payload.payments,
           customer_name: customerName || null,
+          customer_address: customerAddress || null,
+          customer_phone: customerPhone || null,
           notes: [
             customerName ? `Cliente: ${customerName}` : "",
             customerPhone ? `Tel: ${customerPhone}` : "",
@@ -520,6 +575,7 @@ function PDVPage() {
             .join(" | "),
           items: cart.map((c) => ({
             product_id: c.id,
+            variant_id: c.variant_id || null,
             name: c.name,
             quantity: c.qty,
             unit_price: c.price,
@@ -536,7 +592,12 @@ function PDVPage() {
       } else {
         try {
           const res = await checkoutSaleV2({
-            items: cart.map((c) => ({ id: c.id, qty: c.qty, price: c.price })),
+            items: cart.map((c) => ({
+              id: c.id,
+              variant_id: c.variant_id || null,
+              qty: c.qty,
+              price: c.price,
+            })),
             payments: payload.payments,
             discount: disc,
             surcharge: payload.surcharge,
@@ -544,13 +605,16 @@ function PDVPage() {
             service_fee: payload.serviceFee,
             split_people: payload.splitPeople,
             allow_partial: payload.allowPartial,
-            idempotency_key: key,
+            client_operation_id: operationKey,
             customer_name: customerName,
             customer_address: customerAddress,
             customer_phone: customerPhone,
+            cash_session_id: session.id,
+            terminal_id: terminalId,
           });
           saleId = res.sale_id;
           saleNumber = Number(res.number || 1);
+          receiptNumber = res.receipt_number;
         } catch (netErr) {
           const netMessage =
             netErr && typeof netErr === "object" && "message" in netErr
@@ -565,14 +629,9 @@ function PDVPage() {
         }
       }
 
-      let permanentReceiptNum = saleNumber;
-      if (!isOfflineSale && saleId) {
-        try {
-          permanentReceiptNum = await allocateReceiptNumber(saleId);
-        } catch {
-          // fallback para saleNumber caso necessário
-        }
-      }
+      // Comprovante alocado na transação do checkout; offline, o cupom é
+      // provisório e identificado pela operação, sem número fictício.
+      const permanentReceiptNum = receiptNumber ?? saleNumber;
 
       const receiptPayload: PrintableReceiptPayload = {
         saleId,
@@ -603,7 +662,9 @@ function PDVPage() {
       setCustomerName("");
       setCustomerAddress("");
       setCustomerPhone("");
-      setIdempotencyKey("");
+      // Confirmada no servidor ou enfileirada offline: a operação termina e
+      // a próxima venda nasce com um identificador novo.
+      clearCheckoutOperation({ operationId: operationKey });
 
       if (!isOfflineSale) {
         qc.invalidateQueries({ queryKey: ["products"] });
@@ -639,9 +700,9 @@ function PDVPage() {
 
       toast.success(
         isOfflineSale
-          ? `Venda #${permanentReceiptNum} salva no modo OFFLINE! Será sincronizada quando a internet voltar.`
+          ? `Venda salva no modo OFFLINE (operação ${operationKey.slice(0, 8)})! Será sincronizada quando a internet voltar.`
           : payload.remaining > 0.009
-            ? `Venda #${permanentReceiptNum} confirmada com saldo pendente de ${brl(payload.remaining)}!`
+            ? `Venda #${permanentReceiptNum} confirmada com saldo a receber de ${brl(payload.remaining)}!`
             : `Venda #${permanentReceiptNum} confirmada!`,
       );
 
@@ -950,7 +1011,7 @@ function PDVPage() {
         <div className="flex items-center justify-between border-b pb-3">
           <h2 className="text-xl font-bold uppercase">Cupom Atual</h2>
           {cart.length > 0 && (
-            <Button variant="ghost" size="sm" onClick={() => setCart([])}>
+            <Button variant="ghost" size="sm" onClick={handleClearCart}>
               Limpar ({legacyShortcuts.clear_sale || "ESC"})
             </Button>
           )}
@@ -963,7 +1024,10 @@ function PDVPage() {
             </p>
           )}
           {cart.map((c) => (
-            <div key={c.id} className="flex items-center gap-2 rounded-lg bg-muted/40 p-2.5">
+            <div
+              key={cartItemKey(c)}
+              className="flex items-center gap-2 rounded-lg bg-muted/40 p-2.5"
+            >
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{c.name}</div>
                 <div className="text-xs text-muted-foreground">{brl(c.price)} un.</div>
@@ -973,19 +1037,19 @@ function PDVPage() {
                   size="icon"
                   variant="outline"
                   className="h-7 w-7"
-                  onClick={() => handleQtyChange(c.id, -1)}
+                  onClick={() => handleQtyChange(cartItemKey(c), c.qty, -1)}
                 >
                   <Minus className="h-3 w-3" />
                 </Button>
-                {editingQtyId === c.id ? (
+                {editingQtyId === cartItemKey(c) ? (
                   <Input
                     autoFocus
                     inputMode="decimal"
                     value={editingQtyValue}
                     onChange={(e) => setEditingQtyValue(e.target.value)}
-                    onBlur={() => commitManualQty(c.id, c.stock)}
+                    onBlur={() => commitManualQty(cartItemKey(c), c.stock)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") commitManualQty(c.id, c.stock);
+                      if (e.key === "Enter") commitManualQty(cartItemKey(c), c.stock);
                       if (e.key === "Escape") setEditingQtyId(null);
                     }}
                     className="h-7 w-14 text-center text-xs px-1 font-bold"
@@ -995,7 +1059,7 @@ function PDVPage() {
                     type="button"
                     title="Clique para digitar a quantidade"
                     onClick={() => {
-                      setEditingQtyId(c.id);
+                      setEditingQtyId(cartItemKey(c));
                       setEditingQtyValue(String(c.qty));
                     }}
                     className="w-10 text-center text-sm font-bold hover:text-primary hover:underline cursor-pointer"
@@ -1007,7 +1071,7 @@ function PDVPage() {
                   size="icon"
                   variant="outline"
                   className="h-7 w-7"
-                  onClick={() => handleQtyChange(c.id, 1)}
+                  onClick={() => handleQtyChange(cartItemKey(c), c.qty, 1)}
                 >
                   <Plus className="h-3 w-3" />
                 </Button>
@@ -1015,7 +1079,7 @@ function PDVPage() {
                   size="icon"
                   variant="ghost"
                   className="h-7 w-7 text-destructive"
-                  onClick={() => setCart((x) => x.filter((i) => i.id !== c.id))}
+                  onClick={() => setCart((x) => x.filter((i) => cartItemKey(i) !== cartItemKey(c)))}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>

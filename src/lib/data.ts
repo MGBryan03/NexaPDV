@@ -103,6 +103,34 @@ export const openSessionQuery = {
   },
 };
 
+/**
+ * Sessão de caixa DO OPERADOR (38.5): o PDV só vende na própria sessão;
+ * a sessão de outro operador não é emprestada em silêncio.
+ */
+export const ownOpenSessionQuery = {
+  queryKey: ["open-session-own"],
+  queryFn: async () => {
+    const companyId = await getCurrentCompanyId();
+    if (!companyId) return null;
+    const {
+      data: { session: authSession },
+    } = await supabase.auth.getSession();
+    const uid = authSession?.user?.id;
+    if (!uid) return null;
+    const { data, error } = await supabase
+      .from("cash_sessions")
+      .select("*")
+      .eq("company_id", companyId)
+      .eq("status", "open")
+      .eq("user_id", uid)
+      .order("opened_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    return data;
+  },
+};
+
 // Processa o resumo financeiro filtrando estritamente pela empresa e pelo turno ativo
 export async function sessionSummary(sessionId: string, openingAmount: number) {
   const status = await checkUserStatus();

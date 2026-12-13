@@ -23,6 +23,7 @@ import { Label } from "@/components/ui/label";
 import { brl } from "@/utils/format";
 import { usePermissions } from "@/hooks/usePermissions";
 import type { AdvancedPaymentMethod, PaymentSplitItem } from "@/repositories/payments.repository";
+import { evaluatePayments, MAX_INSTALLMENTS } from "@/lib/payment-rules";
 
 export interface AdvancedPaymentConfirmPayload {
   payments: PaymentSplitItem[];
@@ -44,7 +45,7 @@ const METHOD_CARDS: {
   icon: typeof Banknote;
 }[] = [
   { id: "dinheiro", label: "Dinheiro", shortcut: "F1", icon: Banknote },
-  { id: "pix", label: "PIX", shortcut: "F2", icon: QrCode },
+  { id: "pix", label: "Pix estático", shortcut: "F2", icon: QrCode },
   { id: "debito", label: "Débito", shortcut: "F3", icon: CreditCard },
   { id: "credito", label: "Crédito", shortcut: "F4", icon: CreditCard },
   { id: "vale_presente", label: "Vale-Presente", shortcut: "F5", icon: Gift },
@@ -87,6 +88,10 @@ export function PaymentModal({
   const [selectedMethod, setSelectedMethod] = useState<AdvancedPaymentMethod>("dinheiro");
   const [amountInput, setAmountInput] = useState("");
   const [payments, setPayments] = useState<PaymentSplitItem[]>([]);
+  const [installments, setInstallments] = useState(1);
+  // Pix estático não tem confirmação automática: o operador confere o
+  // recebimento no banco e confirma manualmente, registrado como tal.
+  const [pixManuallyConfirmed, setPixManuallyConfirmed] = useState(false);
 
   const { hasPlanPro, hasPlanBusiness } = usePermissions();
 
@@ -151,6 +156,8 @@ export function PaymentModal({
     setAllowPartial(false);
     setSelectedMethod("dinheiro");
     setPayments([]);
+    setInstallments(1);
+    setPixManuallyConfirmed(false);
     setAmountInput(baseAfterDiscount.toFixed(2).replace(".", ","));
   }, [open, baseAfterDiscount]);
 
@@ -179,15 +186,26 @@ export function PaymentModal({
   function handleAddPayment() {
     const val = Math.max(0, Number(amountInput.replace(",", ".")) || 0);
     if (val <= 0) return;
+    const paymentInstallments = selectedMethod === "credito" ? installments : 1;
 
     setPayments((prev) => {
-      const existing = prev.find((p) => p.method === selectedMethod);
+      const existing = prev.find(
+        (p) => p.method === selectedMethod && (p.installments || 1) === paymentInstallments,
+      );
       if (existing) {
         return prev.map((p) =>
-          p.method === selectedMethod ? { ...p, amount: Number((p.amount + val).toFixed(2)) } : p,
+          p === existing ? { ...p, amount: Number((p.amount + val).toFixed(2)) } : p,
         );
       }
-      return [...prev, { method: selectedMethod, amount: Number(val.toFixed(2)) }];
+      return [
+        ...prev,
+        {
+          method: selectedMethod,
+          amount: Number(val.toFixed(2)),
+          installments: paymentInstallments,
+          status: "manual_registered" as const,
+        },
+      ];
     });
   }
 
@@ -202,7 +220,14 @@ export function PaymentModal({
     if (finalPayments.length === 0) {
       const val = Math.max(0, Number(amountInput.replace(",", ".")) || 0);
       if (val > 0) {
-        finalPayments = [{ method: selectedMethod, amount: Number(val.toFixed(2)) }];
+        finalPayments = [
+          {
+            method: selectedMethod,
+            amount: Number(val.toFixed(2)),
+            installments: selectedMethod === "credito" ? installments : 1,
+            status: "manual_registered" as const,
+          },
+        ];
       }
     }
 
@@ -216,7 +241,13 @@ export function PaymentModal({
         ? Number(Math.min(cashSum, paidSum - grandTotal).toFixed(2))
         : 0;
 
-    if (!allowPartial && paidSum + 0.009 < grandTotal) return;
+    const evaluation = evaluatePayments({
+      total: grandTotal,
+      payments: finalPayments,
+      allowPartial,
+    });
+    if (!evaluation.valid) return;
+    if (finalPayments.some((p) => p.method === "pix") && !pixManuallyConfirmed) return;
 
     onConfirm({
       payments: finalPayments,
@@ -246,9 +277,30 @@ export function PaymentModal({
       ? Number(Math.min(effectiveCash, effectivePaid - grandTotal).toFixed(2))
       : 0;
 
+  const pixInvolved =
+    payments.some((p) => p.method === "pix") ||
+    (payments.length === 0 && selectedMethod === "pix" && typedAmount > 0);
+  const effectiveEvaluation = evaluatePayments({
+    total: grandTotal,
+    payments:
+      payments.length > 0
+        ? payments
+        : typedAmount > 0
+          ? [
+              {
+                method: selectedMethod,
+                amount: typedAmount,
+                installments: selectedMethod === "credito" ? installments : 1,
+              },
+            ]
+          : [],
+    allowPartial,
+  });
   const canFinish =
     !busy &&
     grandTotal >= 0 &&
+    effectiveEvaluation.valid &&
+    (!pixInvolved || pixManuallyConfirmed) &&
     (allowPartial ? effectivePaid > 0 || grandTotal === 0 : effectivePaid + 0.009 >= grandTotal);
 
   return (
@@ -434,6 +486,45 @@ export function PaymentModal({
             </div>
           </div>
 
+          {selectedMethod === "credito" && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2">
+              <Label className="text-xs text-muted-foreground">Parcelas no cartão de crédito</Label>
+              <select
+                value={installments}
+                onChange={(e) => setInstallments(Number(e.target.value))}
+                className="h-9 rounded-md border bg-background px-2 text-sm font-semibold"
+                aria-label="Número de parcelas"
+              >
+                {Array.from({ length: MAX_INSTALLMENTS }, (_, i) => i + 1).map((n) => (
+                  <option key={n} value={n}>
+                    {n}x
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {pixInvolved && (
+            <label className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={pixManuallyConfirmed}
+                onChange={(e) => setPixManuallyConfirmed(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-primary"
+              />
+              <span className="text-xs">
+                <strong>Pix estático — confirmação manual.</strong> Não há confirmação automática do
+                banco: confira o recebimento no aplicativo bancário e confirme aqui. O pagamento
+                será registrado como confirmado manualmente pelo operador, nunca como confirmado
+                pelo provedor.
+              </span>
+            </label>
+          )}
+
+          {!effectiveEvaluation.valid && effectivePaid > 0 && (
+            <p className="text-xs text-destructive">{effectiveEvaluation.errors[0]}</p>
+          )}
+
           {/* Lista de pagamentos já adicionados (pagamento misto) */}
           {payments.length > 0 && (
             <div className="space-y-1.5 rounded-xl border bg-muted/20 p-2.5">
@@ -450,7 +541,12 @@ export function PaymentModal({
                   >
                     <div className="flex items-center gap-2 font-medium">
                       <Icon className="h-4 w-4 text-primary" />
-                      <span>{meta?.label || p.method}</span>
+                      <span>
+                        {meta?.label || p.method}
+                        {p.method === "credito" && (p.installments || 1) > 1
+                          ? ` ${p.installments}x`
+                          : ""}
+                      </span>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-bold text-primary">{brl(p.amount)}</span>
@@ -499,7 +595,8 @@ export function PaymentModal({
                   Permitir pagamento parcial (saldo pendente)
                 </div>
                 <div className="text-[11px] text-muted-foreground">
-                  Permite concluir a venda registrando o saldo restante em aberto para o cliente.
+                  Permite concluir a venda registrando o saldo restante como conta a receber do
+                  cliente, com vencimento.
                 </div>
               </div>
               <input

@@ -109,6 +109,7 @@ export type OfflineQueueStatus =
 
 export interface OfflineSaleItemPayload {
   product_id: string;
+  variant_id?: string | null;
   name?: string;
   quantity?: number;
   unit_price?: number;
@@ -128,6 +129,10 @@ export interface OfflineSalePayload {
   surcharge?: number;
   delivery_fee?: number;
   service_fee?: number;
+  split_people?: number;
+  allow_partial?: boolean;
+  /** Sessão de caixa original da venda offline (38.5/38.18). */
+  cash_session_id?: string | null;
   payment_method?: string;
   payments?: PaymentSplitItem[];
   customer_name?: string | null;
@@ -731,9 +736,10 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
                 },
               ];
 
-        await checkoutSaleV2({
+        const checkoutResult = await checkoutSaleV2({
           items: items.map((it) => ({
             id: it.product_id,
+            variant_id: it.variant_id || null,
             qty: Number(it.quantity || 1),
             price: Number(it.unit_price || 0),
           })),
@@ -742,14 +748,25 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
           surcharge: Number(op.payload.surcharge || 0),
           delivery_fee: Number(op.payload.delivery_fee || 0),
           service_fee: Number(op.payload.service_fee || 0),
-          idempotency_key: op.client_operation_id,
+          split_people: Number(op.payload.split_people || 1),
+          allow_partial: Boolean(op.payload.allow_partial),
           customer_name: op.payload.customer_name || "",
           customer_address: op.payload.customer_address || "",
           customer_phone: op.payload.customer_phone || "",
+          // Mesmo identificador permanente da tentativa online (38.6): se a
+          // venda já foi registrada, o servidor devolve o replay.
           client_operation_id: op.client_operation_id,
+          cash_session_id: op.payload.cash_session_id || null,
+          terminal_id: op.terminal_id,
           offline_terminal_id: op.terminal_id,
           offline_created_at: op.payload.offline_created_at || op.created_at,
+          offline_auth_jti: op.offline_auth_jti || op.payload.offline_auth_jti || null,
         });
+        if (checkoutResult.idempotent_replay) {
+          await markQueueItem(companyId, op.client_operation_id, "duplicate_ignored");
+          duplicates++;
+          continue;
+        }
 
         // 3. Divergências registradas na transação definem o conflito.
         const { data: divergences, error: divergenceError } = await supabase
