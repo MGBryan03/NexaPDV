@@ -1,4 +1,5 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import { fetchAllPages } from "@/services/reporting.service";
 
 export interface CustomerRecord {
   id: string;
@@ -65,29 +66,39 @@ export async function listCustomersWithStats(): Promise<CustomerRecord[]> {
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
 
-  const [custRes, salesRes] = await Promise.all([
+  const [custRes, facts] = await Promise.all([
     supabase
       .from("customers")
       .select("*")
       .eq("company_id", companyId)
       .order("full_name", { ascending: true }),
-    supabase
-      .from("sales")
-      .select("customer_name, customer_phone, total, created_at")
-      .eq("company_id", companyId)
-      .eq("status", "completed"),
+    // Definição oficial (38.17): líquido da venda presencial/online pago,
+    // devolução parcial pelo líquido, paginação explícita com total.
+    fetchAllPages((from, to) =>
+      supabase
+        .from("vw_commercial_sale_facts")
+        .select("customer_name, net_amount, occurred_at, counts_in_sales_count", {
+          count: "exact",
+        })
+        .eq("company_id", companyId)
+        .eq("counts_in_sales_count", true)
+        .order("occurred_at", { ascending: true })
+        .range(from, to),
+    ),
   ]);
 
   if (custRes.error) throw custRes.error;
 
   const salesByName = new Map<string, { total: number; count: number; last: string | null }>();
-  for (const s of salesRes.data || []) {
+  for (const s of facts.rows) {
     const key = (s.customer_name || "").trim().toLowerCase();
     if (!key) continue;
     const cur = salesByName.get(key) || { total: 0, count: 0, last: null };
-    cur.total += Number(s.total || 0);
+    cur.total += Number(s.net_amount || 0);
     cur.count += 1;
-    if (!cur.last || new Date(s.created_at) > new Date(cur.last)) cur.last = s.created_at;
+    if (s.occurred_at && (!cur.last || new Date(s.occurred_at) > new Date(cur.last))) {
+      cur.last = s.occurred_at;
+    }
     salesByName.set(key, cur);
   }
 

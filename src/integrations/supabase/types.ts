@@ -5596,6 +5596,57 @@ export type Database = {
       };
     };
     Views: {
+      vw_commercial_sale_facts: {
+        Row: {
+          channel: string | null;
+          cmv_estimated_amount: number | null;
+          cmv_known_cost: number | null;
+          company_id: string | null;
+          competence_date: string | null;
+          counts_in_sales_count: boolean | null;
+          customer_name: string | null;
+          customer_phone: string | null;
+          discount_amount: number | null;
+          gross_amount: number | null;
+          has_estimated_cost: boolean | null;
+          is_cancelled: boolean | null;
+          net_amount: number | null;
+          occurred_at: string | null;
+          operator_id: string | null;
+          order_id: string | null;
+          primary_payment_method: string | null;
+          reference_number: string | null;
+          refunds_amount: number | null;
+          sale_id: string | null;
+          status: string | null;
+          total_amount: number | null;
+        };
+        ComputedFields: never;
+        Relationships: [];
+      };
+      vw_inventory_valuation: {
+        Row: {
+          active: boolean | null;
+          available_stock: number | null;
+          available_value_cost: number | null;
+          available_value_price: number | null;
+          category: string | null;
+          company_id: string | null;
+          cost: number | null;
+          damaged_stock: number | null;
+          in_transit_stock: number | null;
+          min_stock: number | null;
+          name: string | null;
+          physical_stock: number | null;
+          price: number | null;
+          product_id: string | null;
+          reserved_stock: number | null;
+          sku: string | null;
+          stock_value_cost: number | null;
+        };
+        ComputedFields: never;
+        Relationships: [];
+      };
       vw_product_availability: {
         Row: {
           active: boolean | null;
@@ -5705,6 +5756,18 @@ export type Database = {
       };
       get_cash_session_summary: {
         Args: { _session_id: string };
+        Returns: Json;
+      };
+      commercial_indicators_json: {
+        Args: { _can_cost: boolean; _comp: string; _from: string; _to: string };
+        Returns: Json;
+      };
+      get_commercial_indicators: {
+        Args: { _from: string; _to: string };
+        Returns: Json;
+      };
+      get_dashboard_indicators: {
+        Args: { _period: string };
         Returns: Json;
       };
       get_dre_report: { Args: { _month: string }; Returns: Json };

@@ -1,15 +1,23 @@
-import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { PAYMENT_LABEL } from "@/utils/format";
-import { resolveHistoricalUnitCost } from "@/lib/money";
+import { dashboardCoreFromIndicators, type DashboardPeriod } from "@/lib/reporting-rules";
+import { fetchDashboardIndicators } from "@/services/reporting.service";
 
-export type DashboardPeriod = "today" | "7d" | "30d" | "month";
+export type { DashboardPeriod };
 
 export interface DashboardMetrics {
+  /** Faturamento líquido oficial (38.17): bruto - descontos - devoluções. */
   revenue: number;
   revenueDeltaPct: number;
+  grossRevenue: number;
+  refundsDeduction: number;
+  onlineNetRevenue: number;
   grossProfit: number;
   grossProfitDeltaPct: number;
   marginPct: number;
+  markupPct: number;
+  /** Vendas legadas sem snapshot de custo: CMV estimado, explicitado. */
+  estimatedCostSalesCount: number;
+  cmvEstimatedAmount: number;
   salesCount: number;
   salesCountDelta: number;
   avgTicket: number;
@@ -40,369 +48,104 @@ const PAYMENT_COLORS: Record<string, string> = {
   vale_alimentacao: "#a855f7",
   vale_refeicao: "#ec4899",
   fiado: "#ef4444",
-  multiplo: "#06b6d4",
+  online: "#06b6d4",
 };
 
-function getPeriodBounds(period: DashboardPeriod): {
-  start: Date;
-  end: Date;
-  prevStart: Date;
-  prevEnd: Date;
-} {
-  const now = new Date();
-  const end = new Date(now);
-  const start = new Date(now);
-
-  if (period === "today") {
-    start.setHours(0, 0, 0, 0);
-    const prevStart = new Date(start);
-    prevStart.setDate(prevStart.getDate() - 1);
-    const prevEnd = new Date(start.getTime() - 1);
-    return { start, end, prevStart, prevEnd };
-  }
-
-  if (period === "7d") {
-    start.setDate(start.getDate() - 6);
-    start.setHours(0, 0, 0, 0);
-    const prevEnd = new Date(start.getTime() - 1);
-    const prevStart = new Date(prevEnd);
-    prevStart.setDate(prevStart.getDate() - 6);
-    prevStart.setHours(0, 0, 0, 0);
-    return { start, end, prevStart, prevEnd };
-  }
-
-  if (period === "month") {
-    start.setDate(1);
-    start.setHours(0, 0, 0, 0);
-    const prevEnd = new Date(start.getTime() - 1);
-    const prevStart = new Date(prevEnd.getFullYear(), prevEnd.getMonth(), 1, 0, 0, 0, 0);
-    return { start, end, prevStart, prevEnd };
-  }
-
-  start.setDate(start.getDate() - 29);
-  start.setHours(0, 0, 0, 0);
-  const prevEnd = new Date(start.getTime() - 1);
-  const prevStart = new Date(prevEnd);
-  prevStart.setDate(prevStart.getDate() - 29);
-  prevStart.setHours(0, 0, 0, 0);
-  return { start, end, prevStart, prevEnd };
-}
-
-function calcDeltaPct(current: number, previous: number): number {
-  if (previous <= 0) return current > 0 ? 100 : 0;
-  return Number((((current - previous) / previous) * 100).toFixed(1));
-}
+/**
+ * Dashboard consome SOMENTE os indicadores oficiais do banco (38.17):
+ * mesmo número do relatório de vendas para o mesmo período, devolução
+ * parcial pelo líquido, online pago incluído e identificado, pagamentos
+ * pela modalidade real aplicada e período no fuso da empresa.
+ */
 export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<DashboardMetrics> {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) {
-    throw new Error("Empresa não identificada.");
-  }
-
-  const { start, end, prevStart } = getPeriodBounds(period);
-  const sixtyDaysAgo = new Date();
-  sixtyDaysAgo.setDate(sixtyDaysAgo.getDate() - 60);
-
-  const fetchSince = prevStart < sixtyDaysAgo ? prevStart : sixtyDaysAgo;
-
-  const [salesRes, productsRes, profilesRes, cashMovesRes, cashPaymentsRes] = await Promise.all([
-    supabase
-      .from("sales")
-      .select(
-        "id, total, subtotal, discount, payment_method, status, created_at, user_id, sale_items(product_id, product_name, quantity, unit_price, cost_price)",
-      )
-      .eq("company_id", companyId)
-      .eq("status", "completed")
-      .gte("created_at", fetchSince.toISOString())
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("products")
-      .select("id, name, stock, cost, price, active")
-      .eq("company_id", companyId)
-      .eq("active", true),
-    supabase.from("user_profiles").select("id, full_name, email").eq("company_id", companyId),
-    supabase
-      .from("cash_movements")
-      .select("kind, amount, created_at, cash_sessions!inner(company_id)")
-      .eq("cash_sessions.company_id", companyId)
-      .gte("created_at", start.toISOString()),
-    // Dinheiro líquido das vendas do período (definição oficial da gaveta,
-    // 38.14): Pix/cartão/fiado não são saldo de caixa físico.
-    supabase
-      .from("sale_payments")
-      .select("amount, method, payment_method, sales!inner(company_id, created_at)")
-      .eq("sales.company_id", companyId)
-      .gte("sales.created_at", start.toISOString())
-      .lte("sales.created_at", end.toISOString()),
-  ]);
-
-  const allSales = (salesRes.data || []) as Array<{
-    id: string;
-    total: number;
-    subtotal: number;
-    discount: number;
-    payment_method: string;
-    status: string;
-    created_at: string;
-    user_id?: string | null;
-    sale_items?: Array<{
-      product_id: string;
-      product_name: string;
-      quantity: number;
-      unit_price: number;
-      cost_price: number | null;
-    }>;
-  }>;
-
-  const products = (productsRes.data || []) as Array<{
-    id: string;
-    name: string;
-    stock: number;
-    cost: number;
-    price: number;
-    active: boolean;
-  }>;
-
-  const profiles = (profilesRes.data || []) as Array<{
-    id: string;
-    full_name?: string | null;
-    email?: string | null;
-  }>;
-
-  const costMap = new Map<string, number>();
-  products.forEach((p) => costMap.set(p.id, Number(p.cost || 0)));
-
-  const profileMap = new Map<string, string>();
-  profiles.forEach((u) => profileMap.set(u.id, u.full_name || u.email || "Operador"));
-
-  const currentSales = allSales.filter((s) => {
-    const d = new Date(s.created_at);
-    return d >= start && d <= end;
-  });
-
-  const previousSales = allSales.filter((s) => {
-    const d = new Date(s.created_at);
-    return d >= prevStart && d < start;
-  });
-
-  function summarizeSales(list: typeof allSales) {
-    let rev = 0;
-    let totalCost = 0;
-    for (const s of list) {
-      rev += Number(s.total || 0);
-      const items = Array.isArray(s.sale_items) ? s.sale_items : [];
-      for (const it of items) {
-        // CMV pelo snapshot histórico do item (38.8): mudar o custo atual
-        // do produto não altera o lucro de vendas passadas.
-        const unitCost = resolveHistoricalUnitCost(it.cost_price, costMap.get(it.product_id));
-        totalCost += unitCost * Number(it.quantity || 0);
-      }
-    }
-    // Lucro pode ser negativo: prejuízo não vira margem 0% (38.8).
-    const profit = rev - totalCost;
-    const count = list.length;
-    const ticket = count > 0 ? rev / count : 0;
-    return { rev, profit, count, ticket };
-  }
-
-  const cur = summarizeSales(currentSales);
-  const prev = summarizeSales(previousSales);
-  const marginPct = cur.rev > 0 ? Number(((cur.profit / cur.rev) * 100).toFixed(1)) : 0;
+  const ind = await fetchDashboardIndicators(period);
+  const core = dashboardCoreFromIndicators(ind);
 
   const dayNames = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-  const chartSeries: { label: string; fullLabel: string; value: number; count: number }[] = [];
-
+  let chartSeries: DashboardMetrics["chartSeries"];
   if (period === "today") {
+    chartSeries = [];
     for (let h = 8; h <= 23; h += 2) {
-      const bucketSales = currentSales.filter((s) => {
-        const hr = new Date(s.created_at).getHours();
-        return hr >= h && hr < h + 2;
-      });
-      const val = bucketSales.reduce((acc, s) => acc + Number(s.total || 0), 0);
+      const bucket = ind.hourly_series.filter((p) => p.hour >= h && p.hour < h + 2);
       chartSeries.push({
         label: `${String(h).padStart(2, "0")}h`,
         fullLabel: `${String(h).padStart(2, "0")}:00 - ${String(h + 2).padStart(2, "0")}:00`,
-        value: Number(val.toFixed(2)),
-        count: bucketSales.length,
+        value: bucket.reduce((acc, p) => acc + p.net_revenue, 0),
+        count: bucket.reduce((acc, p) => acc + p.sales_count, 0),
       });
     }
   } else {
-    const daysCount = period === "7d" ? 7 : period === "month" ? new Date().getDate() : 14;
-    for (let i = daysCount - 1; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const y = d.getFullYear();
-      const m = d.getMonth();
-      const day = d.getDate();
-
-      const daySales = currentSales.filter((s) => {
-        const sd = new Date(s.created_at);
-        return sd.getFullYear() === y && sd.getMonth() === m && sd.getDate() === day;
-      });
-      const val = daySales.reduce((acc, s) => acc + Number(s.total || 0), 0);
-      const shortLabel =
-        period === "7d"
-          ? dayNames[d.getDay()]
-          : `${String(day).padStart(2, "0")}/${String(m + 1).padStart(2, "0")}`;
-      chartSeries.push({
-        label: shortLabel,
-        fullLabel: `${dayNames[d.getDay()]}, ${String(day).padStart(2, "0")}/${String(m + 1).padStart(2, "0")}`,
-        value: Number(val.toFixed(2)),
-        count: daySales.length,
-      });
-    }
-  }
-  const payMap = new Map<string, number>();
-  for (const s of currentSales) {
-    const m = s.payment_method || "dinheiro";
-    payMap.set(m, (payMap.get(m) || 0) + Number(s.total || 0));
-  }
-  const paymentBreakdown = Array.from(payMap.entries())
-    .map(([method, total]) => ({
-      method,
-      label: (PAYMENT_LABEL as Record<string, string>)[method] || method.toUpperCase(),
-      total: Number(total.toFixed(2)),
-      pct: cur.rev > 0 ? Number(((total / cur.rev) * 100).toFixed(1)) : 0,
-      color: PAYMENT_COLORS[method] || "#10b981",
-    }))
-    .sort((a, b) => b.total - a.total);
-
-  const prodAgg = new Map<
-    string,
-    { id: string; name: string; qty: number; revenue: number; profit: number }
-  >();
-  const lastSaleDateMap = new Map<string, Date>();
-
-  for (const s of allSales) {
-    const sDate = new Date(s.created_at);
-    const items = Array.isArray(s.sale_items) ? s.sale_items : [];
-    for (const it of items) {
-      if (!it.product_id) continue;
-      const prevDate = lastSaleDateMap.get(it.product_id);
-      if (!prevDate || sDate > prevDate) lastSaleDateMap.set(it.product_id, sDate);
-
-      if (sDate >= start && sDate <= end) {
-        const lineRev = Number(it.quantity || 0) * Number(it.unit_price || 0);
-        const lineCost =
-          Number(it.quantity || 0) *
-          resolveHistoricalUnitCost(it.cost_price, costMap.get(it.product_id));
-        const existing = prodAgg.get(it.product_id) || {
-          id: it.product_id,
-          name: it.product_name || "Produto",
-          qty: 0,
-          revenue: 0,
-          profit: 0,
-        };
-        existing.qty += Number(it.quantity || 0);
-        existing.revenue += lineRev;
-        existing.profit += lineRev - lineCost;
-        prodAgg.set(it.product_id, existing);
-      }
-    }
-  }
-
-  const topProducts = Array.from(prodAgg.values())
-    .sort((a, b) => b.revenue - a.revenue)
-    .slice(0, 6);
-
-  const nowMs = Date.now();
-  const stagnantProducts = products
-    .filter((p) => Number(p.stock || 0) > 0)
-    .map((p) => {
-      const lastDate = lastSaleDateMap.get(p.id);
-      const days = lastDate
-        ? Math.floor((nowMs - lastDate.getTime()) / (1000 * 60 * 60 * 24))
-        : null;
+    chartSeries = ind.daily_series.map((p) => {
+      const d = new Date(`${p.date}T00:00:00Z`);
+      const day = String(d.getUTCDate()).padStart(2, "0");
+      const month = String(d.getUTCMonth() + 1).padStart(2, "0");
       return {
-        id: p.id,
-        name: p.name,
-        stock: Number(p.stock || 0),
-        cost: Number(p.cost || 0),
-        totalCost: Number(p.stock || 0) * Number(p.cost || 0),
-        daysSinceLastSale: days,
+        label: period === "7d" ? dayNames[d.getUTCDay()] : `${day}/${month}`,
+        fullLabel: `${dayNames[d.getUTCDay()]}, ${day}/${month}`,
+        value: p.net_revenue,
+        count: p.sales_count,
       };
-    })
-    .filter((p) => p.daysSinceLastSale === null || p.daysSinceLastSale >= 15)
-    .sort((a, b) => b.totalCost - a.totalCost)
-    .slice(0, 6);
-
-  const opAgg = new Map<
-    string,
-    { id: string; name: string; salesCount: number; revenue: number }
-  >();
-  for (const s of currentSales) {
-    const uid = s.user_id || "operador";
-    const existing = opAgg.get(uid) || {
-      id: uid,
-      name: profileMap.get(uid) || "Operador do Caixa",
-      salesCount: 0,
-      revenue: 0,
-    };
-    existing.salesCount += 1;
-    existing.revenue += Number(s.total || 0);
-    opAgg.set(uid, existing);
+    });
   }
-  const operators = Array.from(opAgg.values())
-    .map((o) => ({
-      ...o,
-      avgTicket: o.salesCount > 0 ? o.revenue / o.salesCount : 0,
-    }))
-    .sort((a, b) => b.revenue - a.revenue);
 
-  const hourAgg = new Map<number, { count: number; revenue: number }>();
-  for (const s of currentSales) {
-    const hr = new Date(s.created_at).getHours();
-    const curHr = hourAgg.get(hr) || { count: 0, revenue: 0 };
-    curHr.count += 1;
-    curHr.revenue += Number(s.total || 0);
-    hourAgg.set(hr, curHr);
-  }
-  const peakHours = Array.from(hourAgg.entries())
-    .map(([hr, data]) => ({
-      hourLabel: `${String(hr).padStart(2, "0")}:00 às ${String((hr + 1) % 24).padStart(2, "0")}:00`,
-      count: data.count,
-      revenue: data.revenue,
-    }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 5);
+  const totalReceived = ind.payments_by_method.reduce((acc, p) => acc + p.net_received_amount, 0);
+  const paymentBreakdown = ind.payments_by_method.map((p) => ({
+    method: p.method,
+    label: (PAYMENT_LABEL as Record<string, string>)[p.method] || p.method.toUpperCase(),
+    total: p.net_received_amount,
+    pct: totalReceived > 0 ? Number(((p.net_received_amount / totalReceived) * 100).toFixed(1)) : 0,
+    color: PAYMENT_COLORS[p.method] || "#10b981",
+  }));
 
-  const moves = (cashMovesRes.data || []) as Array<{ kind: string; amount: number }>;
-  const sumKind = (kinds: string[]) =>
-    moves.filter((m) => kinds.includes(m.kind)).reduce((acc, m) => acc + Number(m.amount || 0), 0);
-  const suprimentos = sumKind(["suprimento", "in"]);
-  const sangrias = sumKind(["sangria", "out"]);
-  const cashRefunds = sumKind(["estorno_venda"]);
-  const titleReceipts = sumKind(["recebimento_titulo"]);
-  const titlePayments = sumKind(["pagamento_titulo"]);
+  const topProducts = [...ind.products]
+    .sort((a, b) => b.revenue - a.revenue)
+    .slice(0, 6)
+    .map((p) => ({
+      id: p.product_id ?? p.product_name,
+      name: p.product_name,
+      qty: p.quantity,
+      revenue: p.revenue,
+      profit: p.gross_profit ?? 0,
+    }));
 
-  const cashSales = (
-    (cashPaymentsRes.data || []) as Array<{
-      amount: number;
-      method: string | null;
-      payment_method: string | null;
-    }>
-  )
-    .filter((p) => (p.payment_method || p.method) === "dinheiro")
-    .reduce((acc, p) => acc + Number(p.amount || 0), 0);
+  const stagnantProducts = ind.stagnant_products.slice(0, 6).map((p) => ({
+    id: p.product_id,
+    name: p.product_name,
+    stock: p.stock,
+    cost: p.cost ?? 0,
+    totalCost: p.total_cost ?? 0,
+    daysSinceLastSale: p.days_since_last_sale,
+  }));
 
-  // Movimento líquido da gaveta no período (sem saldo inicial): não é
-  // faturamento — venda Pix/cartão/online não entra aqui.
-  const cashInflows = cashSales + suprimentos + titleReceipts;
-  const cashOutflows = sangrias + cashRefunds + titlePayments;
-  const cashBalance = cashInflows - cashOutflows;
+  const operators = ind.operators.map((o) => ({
+    id: o.operator_id ?? o.channel,
+    name: o.operator_name,
+    salesCount: o.sales_count,
+    revenue: o.net_revenue,
+    avgTicket: o.avg_ticket,
+  }));
+
+  const peakHours = [...ind.hourly_series]
+    .sort((a, b) => b.sales_count - a.sales_count)
+    .slice(0, 5)
+    .map((p) => ({
+      hourLabel: `${String(p.hour).padStart(2, "0")}:00 às ${String((p.hour + 1) % 24).padStart(2, "0")}:00`,
+      count: p.sales_count,
+      revenue: p.net_revenue,
+    }));
 
   return {
-    revenue: cur.rev,
-    revenueDeltaPct: calcDeltaPct(cur.rev, prev.rev),
-    grossProfit: cur.profit,
-    grossProfitDeltaPct: calcDeltaPct(cur.profit, prev.profit),
-    marginPct,
-    salesCount: cur.count,
-    salesCountDelta: cur.count - prev.count,
-    avgTicket: cur.ticket,
-    avgTicketDeltaPct: calcDeltaPct(cur.ticket, prev.ticket),
-    cashBalance,
-    cashInflows,
-    cashOutflows,
+    ...core,
+    grossRevenue: ind.gross_revenue,
+    refundsDeduction: ind.refunds_deduction,
+    onlineNetRevenue: ind.online_net_revenue,
+    estimatedCostSalesCount: ind.estimated_cost_sales_count,
+    cmvEstimatedAmount: ind.cmv_estimated_amount ?? 0,
+    // Movimento líquido da gaveta no período (sem saldo inicial): não é
+    // faturamento — venda Pix/cartão/online não entra aqui (38.14).
+    cashBalance: ind.cash_drawer.net_movement,
+    cashInflows: ind.cash_drawer.inflows,
+    cashOutflows: ind.cash_drawer.outflows,
     chartSeries,
     paymentBreakdown,
     topProducts,

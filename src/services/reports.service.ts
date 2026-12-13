@@ -1,7 +1,12 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { brl, dateTime, PAYMENT_LABEL } from "@/utils/format";
 import type { ExportColumn } from "@/utils/reportExport";
-import { resolveHistoricalUnitCost } from "@/lib/money";
+import {
+  salesReportSummaryFromIndicators,
+  zonedDateStartUtcIso,
+  type CommercialIndicators,
+} from "@/lib/reporting-rules";
+import { fetchAllPages, fetchCommercialIndicators } from "@/services/reporting.service";
 
 export type ReportType =
   | "vendas"
@@ -24,27 +29,39 @@ export interface ReportCatalogItem {
 }
 
 export const REPORT_CATALOG: ReportCatalogItem[] = [
-  { id: "vendas", title: "Vendas", description: "Faturamento por período" },
+  {
+    id: "vendas",
+    title: "Vendas",
+    description: "Faturamento líquido por período (presencial + online pago)",
+  },
   {
     id: "financeiro",
     title: "Financeiro",
-    description: "Receitas e despesas",
+    description: "Receitas, despesas e inadimplência (sem suprimento/sangria)",
     requiresCostPermission: true,
   },
   {
     id: "lucratividade",
     title: "Lucratividade",
-    description: "Lucro por produto e categoria",
+    description: "Lucro por produto e categoria (custo histórico)",
     requiresCostPermission: true,
   },
-  { id: "estoque", title: "Estoque", description: "Quantidades e valores armazenados" },
-  { id: "cancelamentos", title: "Cancelamentos", description: "Vendas estornadas e responsáveis" },
-  { id: "operadores", title: "Operadores", description: "Desempenho dos funcionários" },
+  { id: "estoque", title: "Estoque", description: "Disponível, reservado, avariado e valores" },
+  { id: "cancelamentos", title: "Cancelamentos", description: "Devoluções e estornos do período" },
+  {
+    id: "operadores",
+    title: "Operadores",
+    description: "Desempenho dos funcionários e canal online",
+  },
   { id: "caixa", title: "Caixa", description: "Aberturas, fechamentos e diferenças" },
   { id: "perdas", title: "Perdas", description: "Produtos vencidos e avariados" },
   { id: "clientes", title: "Clientes", description: "Frequência e histórico de compras" },
-  { id: "pagamentos", title: "Pagamentos", description: "Totais por modalidade" },
-  { id: "compras", title: "Compras", description: "Fornecedores e reposições" },
+  {
+    id: "pagamentos",
+    title: "Pagamentos",
+    description: "Recebimentos pela modalidade real aplicada",
+  },
+  { id: "compras", title: "Compras", description: "Mercadoria recebida no período" },
 ];
 
 export interface ReportDataset {
@@ -55,11 +72,28 @@ export interface ReportDataset {
   rows: Record<string, string | number>[];
 }
 
-function toIsoRange(startDate: string, endDate: string) {
-  const start = new Date(`${startDate}T00:00:00`);
-  const end = new Date(`${endDate}T23:59:59.999`);
-  return { startIso: start.toISOString(), endIso: end.toISOString() };
+function addDaysIso(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
+
+/** Abertura inclusiva / fechamento exclusivo no fuso da empresa (38.17). */
+function periodInstants(ind: CommercialIndicators, startDate: string, endDate: string) {
+  return {
+    startIso: zonedDateStartUtcIso(startDate, ind.period.timezone),
+    endExclusiveIso: zonedDateStartUtcIso(addDaysIso(endDate, 1), ind.period.timezone),
+  };
+}
+
+const pct = (value: number | null) => (value === null ? "—" : `${value.toFixed(1)}%`);
+
+/**
+ * Relatórios consomem SOMENTE as definições oficiais do banco (38.17):
+ * indicadores agregados por get_commercial_indicators (mesmo número do
+ * dashboard) e listagens paginadas com total explícito — nenhum cálculo
+ * paralelo de faturamento, sem truncamento silencioso em 1.000 linhas.
+ */
 export async function fetchSmartReport(
   type: ReportType,
   startDate: string,
@@ -69,377 +103,310 @@ export async function fetchSmartReport(
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
 
-  const { startIso, endIso } = toIsoRange(startDate, endDate);
+  const ind = await fetchCommercialIndicators(startDate, endDate);
+  const { startIso, endExclusiveIso } = periodInstants(ind, startDate, endDate);
   const meta = REPORT_CATALOG.find((r) => r.id === type)!;
 
   if (type === "vendas") {
-    const { data, error } = await supabase
-      .from("sales")
-      .select("id, number, created_at, total, discount, payment_method, customer_name, status")
-      .eq("company_id", companyId)
-      .eq("status", "completed")
-      .gte("created_at", startIso)
-      .lte("created_at", endIso)
-      .order("created_at", { ascending: false });
-
-    if (error) throw error;
-    const list = data || [];
-    const totalRev = list.reduce((a, s) => a + Number(s.total || 0), 0);
-    const totalDisc = list.reduce((a, s) => a + Number(s.discount || 0), 0);
+    const summary = salesReportSummaryFromIndicators(ind);
+    const { rows: list, total } = await fetchAllPages((from, to) =>
+      supabase
+        .from("vw_commercial_sale_facts")
+        .select(
+          "channel, reference_number, occurred_at, customer_name, status, gross_amount, discount_amount, refunds_amount, net_amount, has_estimated_cost, primary_payment_method",
+          { count: "exact" },
+        )
+        .eq("company_id", companyId)
+        .gte("competence_date", startDate)
+        .lte("competence_date", endDate)
+        .order("occurred_at", { ascending: false })
+        .range(from, to),
+    );
 
     return {
       title: meta.title,
       description: meta.description,
       summary: [
-        { label: "Total Faturado", value: brl(totalRev) },
-        { label: "Qtd. Vendas", value: String(list.length) },
-        { label: "Ticket Médio", value: brl(list.length ? totalRev / list.length : 0) },
-        { label: "Descontos Concedidos", value: brl(totalDisc) },
+        { label: "Faturamento Bruto", value: brl(summary.grossRevenue) },
+        { label: "Descontos", value: brl(summary.discounts) },
+        { label: "Devoluções no Período", value: brl(summary.refundsDeduction) },
+        { label: "Faturamento Líquido", value: brl(summary.netRevenue) },
+        { label: "Online Líquido (pedido pago)", value: brl(summary.onlineNetRevenue) },
+        { label: "Qtd. Vendas", value: String(summary.salesCount) },
+        { label: "Ticket Médio", value: brl(summary.avgTicket) },
+        { label: "Registros Listados", value: String(total) },
       ],
       columns: [
-        { key: "numero", label: "Cupom" },
+        { key: "numero", label: "Cupom / Pedido" },
+        { key: "canal", label: "Canal" },
         { key: "data", label: "Data / Hora" },
         { key: "cliente", label: "Cliente" },
-        { key: "pagamento", label: "Pagamento" },
+        { key: "pagamento", label: "Pagamento (principal)" },
+        { key: "bruto", label: "Bruto" },
         { key: "desconto", label: "Desconto" },
-        { key: "total", label: "Total" },
+        { key: "devolucoes", label: "Devoluções da Venda" },
+        { key: "liquido", label: "Líquido da Venda" },
+        { key: "custoEstimado", label: "Custo Estimado?" },
       ],
       rows: list.map((s) => ({
-        numero: `#${s.number ?? "-"}`,
-        data: dateTime(s.created_at),
+        numero: `#${s.reference_number ?? "-"}`,
+        canal: s.channel === "online" ? "Online" : "Presencial",
+        data: dateTime(s.occurred_at ?? ""),
         cliente: s.customer_name || "Consumidor Final",
-        pagamento: (PAYMENT_LABEL as Record<string, string>)[s.payment_method] || s.payment_method,
-        desconto: brl(s.discount || 0),
-        total: brl(s.total || 0),
+        pagamento:
+          (PAYMENT_LABEL as Record<string, string>)[s.primary_payment_method ?? ""] ||
+          s.primary_payment_method ||
+          "—",
+        bruto: brl(s.gross_amount ?? 0),
+        desconto: brl(s.discount_amount ?? 0),
+        devolucoes: brl(s.refunds_amount ?? 0),
+        liquido: brl(s.net_amount ?? 0),
+        custoEstimado: s.has_estimated_cost ? "Sim (legado sem snapshot)" : "Não",
       })),
     };
   }
 
   if (type === "financeiro") {
-    const [salesRes, movesRes] = await Promise.all([
-      supabase
-        .from("sales")
-        .select("number, created_at, total, payment_method")
-        .eq("company_id", companyId)
-        .eq("status", "completed")
-        .gte("created_at", startIso)
-        .lte("created_at", endIso),
-      supabase
-        .from("cash_movements")
-        .select("kind, amount, reason, created_at, cash_sessions!inner(company_id)")
-        .eq("cash_sessions.company_id", companyId)
-        .gte("created_at", startIso)
-        .lte("created_at", endIso),
-    ]);
-
-    const entries: {
-      dateRaw: string;
-      data: string;
-      tipo: string;
-      descricao: string;
-      valorNum: number;
-      valor: string;
-    }[] = [];
-    for (const s of salesRes.data || []) {
-      entries.push({
-        dateRaw: s.created_at,
-        data: dateTime(s.created_at),
-        tipo: "Receita (Venda)",
-        descricao: `Venda #${s.number ?? "-"} (${(PAYMENT_LABEL as Record<string, string>)[s.payment_method] || s.payment_method})`,
-        valorNum: Number(s.total || 0),
-        valor: brl(s.total || 0),
-      });
-    }
-    for (const m of movesRes.data || []) {
-      const isOut = m.kind === "sangria" || m.kind === "out";
-      const amt = Number(m.amount || 0);
-      entries.push({
-        dateRaw: m.created_at,
-        data: dateTime(m.created_at),
-        tipo: isOut ? "Despesa / Sangria" : "Receita / Suprimento",
-        descricao: m.reason || (isOut ? "Sangria de caixa" : "Suprimento de caixa"),
-        valorNum: isOut ? -amt : amt,
-        valor: `${isOut ? "- " : "+ "}${brl(amt)}`,
-      });
-    }
-    entries.sort((a, b) => new Date(b.dateRaw).getTime() - new Date(a.dateRaw).getTime());
-
-    const receitas = entries.filter((e) => e.valorNum > 0).reduce((a, b) => a + b.valorNum, 0);
-    const despesas = entries
-      .filter((e) => e.valorNum < 0)
-      .reduce((a, b) => a + Math.abs(b.valorNum), 0);
-
+    // Suprimento/sangria são movimento de gaveta, nunca receita/despesa.
+    const operatingResult = ind.net_revenue + ind.other_income - ind.expenses - ind.card_fees;
     return {
       title: meta.title,
       description: meta.description,
       summary: [
-        { label: "Total Receitas", value: brl(receitas) },
-        { label: "Total Despesas / Saídas", value: brl(despesas) },
-        { label: "Saldo Líquido", value: brl(receitas - despesas) },
+        { label: "Faturamento Líquido", value: brl(ind.net_revenue) },
+        { label: "Outras Receitas", value: brl(ind.other_income) },
+        { label: "Despesas (competência)", value: brl(ind.expenses) },
+        { label: "Taxas de Cartão", value: brl(ind.card_fees) },
+        { label: "Resultado Operacional", value: brl(operatingResult) },
+        { label: "Inadimplência (vencido)", value: brl(ind.receivables.overdue_amount) },
+        { label: "Títulos Vencidos", value: String(ind.receivables.overdue_count) },
+        { label: "A Receber em Aberto", value: brl(ind.receivables.open_amount) },
+        { label: "Movimento Líquido da Gaveta", value: brl(ind.cash_drawer.net_movement) },
       ],
       columns: [
-        { key: "data", label: "Data / Hora" },
-        { key: "tipo", label: "Tipo" },
-        { key: "descricao", label: "Descrição" },
-        { key: "valor", label: "Valor" },
+        { key: "data", label: "Data" },
+        { key: "faturamento", label: "Faturamento Líquido" },
+        { key: "vendas", label: "Qtd. Vendas" },
+        { key: "despesas", label: "Despesas" },
       ],
-      rows: entries.map(({ data, tipo, descricao, valor }) => ({ data, tipo, descricao, valor })),
+      rows: ind.daily_series.map((d) => ({
+        data: d.date.split("-").reverse().join("/"),
+        faturamento: brl(d.net_revenue),
+        vendas: d.sales_count,
+        despesas: brl(d.expenses),
+      })),
     };
   }
+
   if (type === "lucratividade") {
-    const [salesRes, prodsRes] = await Promise.all([
-      supabase
-        .from("sales")
-        .select(
-          "id, created_at, sale_items(product_id, product_name, quantity, unit_price, cost_price)",
-        )
-        .eq("company_id", companyId)
-        .eq("status", "completed")
-        .gte("created_at", startIso)
-        .lte("created_at", endIso),
-      supabase.from("products").select("id, name, category, cost").eq("company_id", companyId),
-    ]);
-
-    const prodMap = new Map<string, { category: string; cost: number }>();
-    (prodsRes.data || []).forEach((p) =>
-      prodMap.set(p.id, { category: p.category || "Geral", cost: Number(p.cost || 0) }),
-    );
-
-    const agg = new Map<
-      string,
-      { produto: string; categoria: string; qtd: number; receita: number; custo: number }
-    >();
-    for (const s of salesRes.data || []) {
-      const items = Array.isArray(s.sale_items) ? s.sale_items : [];
-      for (const it of items) {
-        const info = prodMap.get(it.product_id) || { category: "Geral", cost: 0 };
-        const q = Number(it.quantity || 0);
-        const r = q * Number(it.unit_price || 0);
-        // CMV pelo snapshot histórico do item (38.8); custo atual só como
-        // estimativa quando a venda antiga não tem snapshot.
-        const c = q * resolveHistoricalUnitCost(it.cost_price, info.cost);
-        const cur = agg.get(it.product_id) || {
-          produto: it.product_name,
-          categoria: info.category,
-          qtd: 0,
-          receita: 0,
-          custo: 0,
-        };
-        cur.qtd += q;
-        cur.receita += r;
-        cur.custo += c;
-        agg.set(it.product_id, cur);
-      }
-    }
-
-    const list = Array.from(agg.values()).sort(
-      (a, b) => b.receita - b.custo - (a.receita - a.custo),
-    );
-    const totRec = list.reduce((a, b) => a + b.receita, 0);
-    const totCus = list.reduce((a, b) => a + b.custo, 0);
-    const totLuc = totRec - totCus;
-
+    const list = [...ind.products].sort((a, b) => (b.gross_profit ?? 0) - (a.gross_profit ?? 0));
     return {
       title: meta.title,
       description: meta.description,
       summary: [
-        { label: "Receita Bruta", value: brl(totRec) },
-        { label: "Custo Mercadorias", value: canViewCosts ? brl(totCus) : "Restrito" },
-        { label: "Lucro Bruto", value: canViewCosts ? brl(totLuc) : "Restrito" },
+        { label: "Faturamento Líquido", value: brl(ind.net_revenue) },
         {
-          label: "Margem Média",
-          value: canViewCosts && totRec > 0 ? `${((totLuc / totRec) * 100).toFixed(1)}%` : "—",
+          label: "CMV (custo histórico)",
+          value: canViewCosts && ind.cmv_cost !== null ? brl(ind.cmv_cost) : "Restrito",
         },
         {
-          // Markup (lucro/custo) é diferente de margem (lucro/receita) — 38.8.
-          label: "Markup Médio",
-          value: canViewCosts && totCus > 0 ? `${((totLuc / totCus) * 100).toFixed(1)}%` : "—",
+          label: "CMV Estimado (legado sem snapshot)",
+          value:
+            canViewCosts && ind.cmv_estimated_amount !== null
+              ? `${brl(ind.cmv_estimated_amount)} em ${ind.estimated_cost_sales_count} venda(s)`
+              : "Restrito",
         },
+        {
+          label: "Lucro Bruto",
+          value: canViewCosts && ind.gross_profit !== null ? brl(ind.gross_profit) : "Restrito",
+        },
+        { label: "Margem (lucro/líquido)", value: canViewCosts ? pct(ind.margin_pct) : "—" },
+        { label: "Markup (lucro/CMV)", value: canViewCosts ? pct(ind.markup_pct) : "—" },
       ],
       columns: [
         { key: "produto", label: "Produto" },
         { key: "categoria", label: "Categoria" },
-        { key: "qtd", label: "Qtd. Vendida" },
-        { key: "receita", label: "Faturamento" },
-        { key: "custo", label: "Custo Total" },
+        { key: "qtd", label: "Qtd. Líquida" },
+        { key: "receita", label: "Receita do Item" },
+        { key: "custo", label: "CMV" },
         { key: "lucro", label: "Lucro Bruto" },
         { key: "margem", label: "Margem %" },
         { key: "markup", label: "Markup %" },
+        { key: "estimado", label: "Custo Estimado?" },
       ],
       rows: list.map((i) => {
-        const luc = i.receita - i.custo;
-        const marg = i.receita > 0 ? ((luc / i.receita) * 100).toFixed(1) + "%" : "0%";
-        const markup = i.custo > 0 ? ((luc / i.custo) * 100).toFixed(1) + "%" : "0%";
+        const luc = i.gross_profit ?? 0;
+        const marg = i.revenue > 0 ? ((luc / i.revenue) * 100).toFixed(1) + "%" : "0%";
+        const markup =
+          i.cmv_cost && i.cmv_cost > 0 ? ((luc / i.cmv_cost) * 100).toFixed(1) + "%" : "0%";
         return {
-          produto: i.produto,
-          categoria: i.categoria,
-          qtd: i.qtd,
-          receita: brl(i.receita),
-          custo: canViewCosts ? brl(i.custo) : "***",
-          lucro: canViewCosts ? brl(luc) : "***",
+          produto: i.product_name,
+          categoria: i.category,
+          qtd: i.quantity,
+          receita: brl(i.revenue),
+          custo: canViewCosts && i.cmv_cost !== null ? brl(i.cmv_cost) : "***",
+          lucro: canViewCosts && i.gross_profit !== null ? brl(luc) : "***",
           margem: canViewCosts ? marg : "***",
           markup: canViewCosts ? markup : "***",
+          estimado: i.has_estimated_cost ? "Sim" : "Não",
         };
       }),
     };
   }
 
   if (type === "estoque") {
-    const { data, error } = await supabase
-      .from("products")
-      .select("name, category, sku, stock, min_stock, cost, price, active")
-      .eq("company_id", companyId)
-      .eq("active", true)
-      .order("name", { ascending: true });
-
-    if (error) throw error;
-    const list = data || [];
-    const totalItems = list.reduce((a, p) => a + Number(p.stock || 0), 0);
-    const totalCostVal = list.reduce((a, p) => a + Number(p.stock || 0) * Number(p.cost || 0), 0);
-    const totalSaleVal = list.reduce((a, p) => a + Number(p.stock || 0) * Number(p.price || 0), 0);
-
+    const { rows: list } = await fetchAllPages((from, to) =>
+      supabase
+        .from("vw_inventory_valuation")
+        .select(
+          "name, category, sku, physical_stock, reserved_stock, damaged_stock, available_stock, in_transit_stock, min_stock, stock_value_cost, available_value_price",
+          { count: "exact" },
+        )
+        .eq("company_id", companyId)
+        .eq("active", true)
+        .order("name", { ascending: true })
+        .range(from, to),
+    );
+    const inv = ind.inventory;
     return {
       title: meta.title,
       description: meta.description,
       summary: [
-        { label: "SKUs Ativos", value: String(list.length) },
-        { label: "Unidades em Estoque", value: String(totalItems) },
-        { label: "Valor a Custo", value: canViewCosts ? brl(totalCostVal) : "Restrito" },
-        { label: "Potencial de Venda", value: brl(totalSaleVal) },
+        { label: "SKUs Ativos", value: String(inv.active_skus) },
+        { label: "Unidades Físicas", value: String(inv.physical_units) },
+        { label: "Unidades Disponíveis", value: String(inv.available_units) },
+        { label: "Reservado / Avariado", value: `${inv.reserved_units} / ${inv.damaged_units}` },
+        { label: "Em Trânsito", value: String(inv.in_transit_units) },
+        {
+          label: "Valor do Estoque a Custo",
+          value:
+            canViewCosts && inv.stock_value_cost !== null ? brl(inv.stock_value_cost) : "Restrito",
+        },
+        { label: "Potencial de Venda (disponível)", value: brl(inv.available_value_price) },
       ],
       columns: [
         { key: "produto", label: "Produto" },
         { key: "categoria", label: "Categoria" },
-        { key: "estoque", label: "Estoque Atual" },
+        { key: "fisico", label: "Físico" },
+        { key: "reservado", label: "Reservado" },
+        { key: "avariado", label: "Avariado" },
+        { key: "disponivel", label: "Disponível" },
+        { key: "transito", label: "Em Trânsito" },
         { key: "minimo", label: "Mínimo" },
-        { key: "valorCusto", label: "Total Custo" },
-        { key: "valorVenda", label: "Total Venda" },
+        { key: "valorCusto", label: "Valor a Custo" },
+        { key: "valorVenda", label: "Potencial de Venda" },
       ],
       rows: list.map((p) => ({
-        produto: p.name,
+        produto: p.name ?? "Produto",
         categoria: p.category || "Geral",
-        estoque: Number(p.stock || 0),
-        minimo: Number(p.min_stock || 0),
-        valorCusto: canViewCosts ? brl(Number(p.stock || 0) * Number(p.cost || 0)) : "***",
-        valorVenda: brl(Number(p.stock || 0) * Number(p.price || 0)),
+        fisico: Number(p.physical_stock ?? 0),
+        reservado: Number(p.reserved_stock ?? 0),
+        avariado: Number(p.damaged_stock ?? 0),
+        disponivel: Number(p.available_stock ?? 0),
+        transito: Number(p.in_transit_stock ?? 0),
+        minimo: Number(p.min_stock ?? 0),
+        valorCusto: canViewCosts ? brl(p.stock_value_cost ?? 0) : "***",
+        valorVenda: brl(p.available_value_price ?? 0),
       })),
     };
   }
 
   if (type === "cancelamentos") {
-    const [salesRes, refundsRes, profRes] = await Promise.all([
+    const { rows: list, total } = await fetchAllPages((from, to) =>
       supabase
-        .from("sales")
-        .select("id, number, created_at, total, payment_method, user_id")
+        .from("sale_refunds")
+        .select(
+          "id, created_at, refunded_amount, gross_amount, refund_reason, refund_method, reversal_kind, sales(number, customer_name, user_id)",
+          { count: "exact" },
+        )
         .eq("company_id", companyId)
-        .in("status", ["cancelled", "partially_refunded"])
         .gte("created_at", startIso)
-        .lte("created_at", endIso)
-        .order("created_at", { ascending: false }),
-      supabase.from("sale_refunds").select("sale_id, refund_reason").eq("company_id", companyId),
-      supabase.from("user_profiles").select("id, full_name, email").eq("company_id", companyId),
-    ]);
-
-    const uMap = new Map<string, string>();
-    (profRes.data || []).forEach((u) => uMap.set(u.id, u.full_name || u.email || "Operador"));
-    const reasonMap = new Map<string, string>();
-    (refundsRes.data || []).forEach((r) => {
-      if (r.sale_id && r.refund_reason) reasonMap.set(r.sale_id, r.refund_reason);
-    });
-    const list = salesRes.data || [];
-    const totalEstornado = list.reduce((a, s) => a + Number(s.total || 0), 0);
-
+        .lt("created_at", endExclusiveIso)
+        .order("created_at", { ascending: false })
+        .range(from, to),
+    );
     return {
       title: meta.title,
       description: meta.description,
       summary: [
-        { label: "Vendas Estornadas", value: String(list.length) },
-        { label: "Valor Total Estornado", value: brl(totalEstornado) },
+        { label: "Devoluções/Estornos no Período", value: String(total) },
+        { label: "Valor Bruto Revertido", value: brl(ind.refunds_deduction) },
+        { label: "Valor Reembolsado", value: brl(ind.refunds_money_amount) },
+        { label: "Vendas Canceladas (período da venda)", value: String(ind.cancelled_count) },
+        { label: "Total das Canceladas", value: brl(ind.cancelled_amount) },
       ],
       columns: [
         { key: "cupom", label: "Cupom" },
-        { key: "data", label: "Data / Hora" },
-        { key: "responsavel", label: "Operador / Responsável" },
+        { key: "data", label: "Data do Estorno" },
+        { key: "cliente", label: "Cliente" },
+        { key: "tipo", label: "Tipo" },
         { key: "motivo", label: "Motivo" },
-        { key: "valor", label: "Valor Estornado" },
+        { key: "metodo", label: "Método do Reembolso" },
+        { key: "valor", label: "Valor Reembolsado" },
       ],
-      rows: list.map((s) => ({
-        cupom: `#${s.number ?? "-"}`,
-        data: dateTime(s.created_at),
-        responsavel: uMap.get(s.user_id) || "Operador",
-        motivo: reasonMap.get(s.id) || "Estorno autorizado",
-        valor: brl(s.total || 0),
-      })),
+      rows: list.map((r) => {
+        const sale = r.sales as { number?: number; customer_name?: string } | null;
+        return {
+          cupom: `#${sale?.number ?? "-"}`,
+          data: dateTime(r.created_at),
+          cliente: sale?.customer_name || "Consumidor Final",
+          tipo: r.reversal_kind || "devolucao",
+          motivo: r.refund_reason || "Estorno autorizado",
+          metodo:
+            (PAYMENT_LABEL as Record<string, string>)[r.refund_method ?? ""] ||
+            r.refund_method ||
+            "—",
+          valor: brl(r.refunded_amount ?? 0),
+        };
+      }),
     };
   }
+
   if (type === "operadores") {
-    const [salesRes, profRes] = await Promise.all([
-      supabase
-        .from("sales")
-        .select("total, user_id")
-        .eq("company_id", companyId)
-        .eq("status", "completed")
-        .gte("created_at", startIso)
-        .lte("created_at", endIso),
-      supabase.from("user_profiles").select("id, full_name, email").eq("company_id", companyId),
-    ]);
-
-    const uMap = new Map<string, string>();
-    (profRes.data || []).forEach((u) => uMap.set(u.id, u.full_name || u.email || "Operador"));
-
-    const agg = new Map<string, { nome: string; qtd: number; total: number }>();
-    for (const s of salesRes.data || []) {
-      const uid = s.user_id || "operador";
-      const cur = agg.get(uid) || { nome: uMap.get(uid) || "Operador do Caixa", qtd: 0, total: 0 };
-      cur.qtd += 1;
-      cur.total += Number(s.total || 0);
-      agg.set(uid, cur);
-    }
-
-    const list = Array.from(agg.values()).sort((a, b) => b.total - a.total);
-    const totalGeral = list.reduce((a, b) => a + b.total, 0);
-
     return {
       title: meta.title,
       description: meta.description,
       summary: [
-        { label: "Operadores Ativos", value: String(list.length) },
-        { label: "Faturamento Total", value: brl(totalGeral) },
+        { label: "Operadores / Canais", value: String(ind.operators.length) },
+        { label: "Faturamento Líquido", value: brl(ind.net_revenue) },
       ],
       columns: [
-        { key: "operador", label: "Operador" },
+        { key: "operador", label: "Operador / Canal" },
         { key: "vendas", label: "Qtd. Vendas" },
         { key: "ticket", label: "Ticket Médio" },
-        { key: "total", label: "Total Vendido" },
+        { key: "total", label: "Total Líquido" },
       ],
-      rows: list.map((o) => ({
-        operador: o.nome,
-        vendas: o.qtd,
-        ticket: brl(o.qtd ? o.total / o.qtd : 0),
-        total: brl(o.total),
+      rows: ind.operators.map((o) => ({
+        operador: o.operator_name,
+        vendas: o.sales_count,
+        ticket: brl(o.avg_ticket),
+        total: brl(o.net_revenue),
       })),
     };
   }
 
   if (type === "caixa") {
-    const { data, error } = await supabase
-      .from("cash_sessions")
-      .select("*")
-      .eq("company_id", companyId)
-      .gte("opened_at", startIso)
-      .lte("opened_at", endIso)
-      .order("opened_at", { ascending: false });
-
-    if (error) throw error;
-    const list = (data || []) as Array<Record<string, unknown>>;
-    const totalDiff = list.reduce((a, c) => a + Number(c.difference ?? 0), 0);
-
+    const { rows: list, total } = await fetchAllPages((from, to) =>
+      supabase
+        .from("cash_sessions")
+        .select(
+          "opened_at, closed_at, opening_amount, expected_amount, counted_amount, difference_amount",
+          { count: "exact" },
+        )
+        .eq("company_id", companyId)
+        .gte("opened_at", startIso)
+        .lt("opened_at", endExclusiveIso)
+        .order("opened_at", { ascending: false })
+        .range(from, to),
+    );
+    const totalDiff = list.reduce((a, c) => a + Number(c.difference_amount ?? 0), 0);
     return {
       title: meta.title,
       description: meta.description,
       summary: [
-        { label: "Turnos / Sessões", value: String(list.length) },
+        { label: "Turnos / Sessões", value: String(total) },
         { label: "Diferença Acumulada", value: brl(totalDiff) },
+        { label: "Movimento Líquido da Gaveta", value: brl(ind.cash_drawer.net_movement) },
       ],
       columns: [
         { key: "abertura", label: "Abertura" },
@@ -449,54 +416,55 @@ export async function fetchSmartReport(
         { key: "informado", label: "Informado" },
         { key: "diferenca", label: "Diferença" },
       ],
-      rows: list.map((c) => {
-        const closedVal = c.closing_amount ?? c.final_amount ?? c.counted_amount ?? c.actual_amount;
-        return {
-          abertura: dateTime(String(c.opened_at ?? "")),
-          fechamento: c.closed_at ? dateTime(String(c.closed_at)) : "Em aberto",
-          inicial: brl(Number(c.opening_amount ?? 0)),
-          esperado: c.expected_amount != null ? brl(Number(c.expected_amount)) : "—",
-          informado: closedVal != null ? brl(Number(closedVal)) : "—",
-          diferenca: c.difference != null ? brl(Number(c.difference)) : "—",
-        };
-      }),
+      rows: list.map((c) => ({
+        abertura: dateTime(c.opened_at),
+        fechamento: c.closed_at ? dateTime(c.closed_at) : "Em aberto",
+        inicial: brl(c.opening_amount ?? 0),
+        esperado: c.expected_amount != null ? brl(c.expected_amount) : "—",
+        informado: c.counted_amount != null ? brl(c.counted_amount) : "—",
+        diferenca: c.difference_amount != null ? brl(c.difference_amount) : "—",
+      })),
     };
   }
 
   if (type === "perdas") {
-    // 38.2: fonte oficial é o stock_ledger (stock_movements é legado).
-    const { data: movData, error: movError } = await supabase
-      .from("stock_ledger")
-      .select(
-        "product_id, movement_type, quantity_delta, damaged_delta, unit_cost, reason, created_at, products(name)",
-      )
-      .eq("company_id", companyId)
-      .in("movement_type", ["loss", "damage"])
-      .gte("created_at", startIso)
-      .lte("created_at", endIso)
-      .order("created_at", { ascending: false });
-    if (movError) throw movError;
-
-    const list = (movData || []).map((m) => ({
-      product_id: m.product_id,
-      // Perda sai do físico; avaria sai do disponível (damaged_delta).
-      quantity:
+    const { rows: list, total } = await fetchAllPages((from, to) =>
+      supabase
+        .from("stock_ledger")
+        .select(
+          "movement_type, quantity_delta, damaged_delta, unit_cost, reason, created_at, products(name)",
+          { count: "exact" },
+        )
+        .eq("company_id", companyId)
+        .in("movement_type", ["loss", "damage"])
+        .gte("created_at", startIso)
+        .lt("created_at", endExclusiveIso)
+        .order("created_at", { ascending: false })
+        .range(from, to),
+    );
+    const rows = list.map((m) => {
+      const quantity =
         m.movement_type === "damage"
           ? Number(m.damaged_delta || 0)
-          : Math.abs(Number(m.quantity_delta || 0)),
-      reason: m.reason,
-      created_at: m.created_at,
-      unit_cost: Number(m.unit_cost || 0),
-      product_name: (m.products as { name?: string } | null)?.name || "Produto",
-    }));
-    const totalPrejuizo = list.reduce((a, m) => a + m.quantity * m.unit_cost, 0);
-
+          : Math.abs(Number(m.quantity_delta || 0));
+      return {
+        data: dateTime(m.created_at),
+        produto: (m.products as { name?: string } | null)?.name || "Produto",
+        qtd: quantity,
+        motivo: m.reason || "Baixa / Avaria",
+        custo: canViewCosts ? brl(quantity * Number(m.unit_cost || 0)) : "***",
+        custoNum: quantity * Number(m.unit_cost || 0),
+      };
+    });
     return {
       title: meta.title,
       description: meta.description,
       summary: [
-        { label: "Registros de Saída/Perda", value: String(list.length) },
-        { label: "Custo Estimado", value: canViewCosts ? brl(totalPrejuizo) : "Restrito" },
+        { label: "Registros de Saída/Perda", value: String(total) },
+        {
+          label: "Custo Estimado",
+          value: canViewCosts ? brl(rows.reduce((a, r) => a + r.custoNum, 0)) : "Restrito",
+        },
       ],
       columns: [
         { key: "data", label: "Data / Hora" },
@@ -505,171 +473,118 @@ export async function fetchSmartReport(
         { key: "motivo", label: "Motivo / Observação" },
         { key: "custo", label: "Impacto Custo" },
       ],
-      rows: list.map((m) => ({
-        data: dateTime(m.created_at),
-        produto: m.product_name,
-        qtd: m.quantity,
-        motivo: m.reason || "Baixa / Avaria",
-        custo: canViewCosts ? brl(m.quantity * m.unit_cost) : "***",
-      })),
+      rows: rows.map(({ custoNum: _custoNum, ...row }) => row),
     };
   }
+
   if (type === "clientes") {
-    const { data, error } = await supabase
-      .from("sales")
-      .select("customer_name, customer_phone, total, created_at")
-      .eq("company_id", companyId)
-      .eq("status", "completed")
-      .gte("created_at", startIso)
-      .lte("created_at", endIso);
-
-    if (error) throw error;
-    const agg = new Map<
-      string,
-      { nome: string; telefone: string; compras: number; total: number; ultima: string }
-    >();
-
-    for (const s of data || []) {
-      const name = (s.customer_name || "").trim();
-      if (!name) continue;
-      const key = `${name.toLowerCase()}|${(s.customer_phone || "").trim()}`;
-      const cur = agg.get(key) || {
-        nome: name,
-        telefone: s.customer_phone || "—",
-        compras: 0,
-        total: 0,
-        ultima: s.created_at,
-      };
-      cur.compras += 1;
-      cur.total += Number(s.total || 0);
-      if (new Date(s.created_at) > new Date(cur.ultima)) cur.ultima = s.created_at;
-      agg.set(key, cur);
-    }
-
-    const list = Array.from(agg.values()).sort((a, b) => b.total - a.total);
-    const totalIdentificado = list.reduce((a, b) => a + b.total, 0);
-
+    const identified = ind.customers.reduce((a, c) => a + c.total_spent, 0);
     return {
       title: meta.title,
       description: meta.description,
       summary: [
-        { label: "Clientes Identificados", value: String(list.length) },
-        { label: "Receita Identificada", value: brl(totalIdentificado) },
+        { label: "Clientes Identificados", value: String(ind.customers.length) },
+        { label: "Receita Identificada (líquida)", value: brl(identified) },
       ],
       columns: [
         { key: "cliente", label: "Cliente" },
         { key: "telefone", label: "Telefone" },
+        { key: "canal", label: "Canal" },
         { key: "frequencia", label: "Compras" },
         { key: "ticket", label: "Ticket Médio" },
         { key: "ultimaCompra", label: "Última Compra" },
-        { key: "total", label: "Total Gasto" },
+        { key: "total", label: "Total Líquido" },
       ],
-      rows: list.map((c) => ({
-        cliente: c.nome,
-        telefone: c.telefone,
-        frequencia: c.compras,
-        ticket: brl(c.compras ? c.total / c.compras : 0),
-        ultimaCompra: dateTime(c.ultima),
-        total: brl(c.total),
+      rows: ind.customers.map((c) => ({
+        cliente: c.customer_name,
+        telefone: c.customer_phone || "—",
+        canal: c.channel === "online" ? "Online" : "Presencial",
+        frequencia: c.purchases,
+        ticket: brl(c.purchases ? c.total_spent / c.purchases : 0),
+        ultimaCompra: dateTime(c.last_purchase_at),
+        total: brl(c.total_spent),
       })),
     };
   }
 
   if (type === "pagamentos") {
-    const { data, error } = await supabase
-      .from("sales")
-      .select("payment_method, total")
-      .eq("company_id", companyId)
-      .eq("status", "completed")
-      .gte("created_at", startIso)
-      .lte("created_at", endIso);
-
-    if (error) throw error;
-    const agg = new Map<string, { qtd: number; total: number }>();
-    let grandTotal = 0;
-
-    for (const s of data || []) {
-      const m = s.payment_method || "dinheiro";
-      const val = Number(s.total || 0);
-      grandTotal += val;
-      const cur = agg.get(m) || { qtd: 0, total: 0 };
-      cur.qtd += 1;
-      cur.total += val;
-      agg.set(m, cur);
-    }
-
-    const list = Array.from(agg.entries())
-      .map(([method, info]) => ({
-        modalidade: (PAYMENT_LABEL as Record<string, string>)[method] || method.toUpperCase(),
-        qtd: info.qtd,
-        totalNum: info.total,
-        pct: grandTotal > 0 ? `${((info.total / grandTotal) * 100).toFixed(1)}%` : "0%",
-      }))
-      .sort((a, b) => b.totalNum - a.totalNum);
-
+    const totalNet = ind.payments_by_method.reduce((a, p) => a + p.net_received_amount, 0);
     return {
       title: meta.title,
       description: meta.description,
       summary: [
-        { label: "Modalidades Utilizadas", value: String(list.length) },
-        { label: "Total Recebido", value: brl(grandTotal) },
+        { label: "Modalidades Utilizadas", value: String(ind.payments_by_method.length) },
+        { label: "Total Recebido Líquido", value: brl(totalNet) },
       ],
       columns: [
         { key: "modalidade", label: "Forma de Pagamento" },
         { key: "qtd", label: "Transações" },
+        { key: "recebido", label: "Recebido" },
+        { key: "reembolsado", label: "Reembolsado" },
         { key: "participacao", label: "Participação %" },
-        { key: "total", label: "Valor Total" },
+        { key: "total", label: "Líquido" },
       ],
-      rows: list.map((p) => ({
-        modalidade: p.modalidade,
-        qtd: p.qtd,
-        participacao: p.pct,
-        total: brl(p.totalNum),
+      rows: ind.payments_by_method.map((p) => ({
+        modalidade: (PAYMENT_LABEL as Record<string, string>)[p.method] || p.method.toUpperCase(),
+        qtd: p.transactions,
+        recebido: brl(p.received_amount),
+        reembolsado: brl(p.refunded_amount),
+        participacao:
+          totalNet > 0 ? `${((p.net_received_amount / totalNet) * 100).toFixed(1)}%` : "0%",
+        total: brl(p.net_received_amount),
       })),
     };
   }
 
-  // Relatório: Compras / Reposições de Estoque (fonte oficial: stock_ledger)
-  const { data: movData, error: movError } = await supabase
-    .from("stock_ledger")
-    .select("product_id, quantity_delta, unit_cost, reason, created_at, products(name)")
-    .eq("company_id", companyId)
-    .in("movement_type", ["purchase", "opening"])
-    .gte("created_at", startIso)
-    .lte("created_at", endIso)
-    .order("created_at", { ascending: false });
-  if (movError) throw movError;
-
-  const list = (movData || []).map((m) => ({
-    product_id: m.product_id,
-    quantity: Number(m.quantity_delta || 0),
-    reason: m.reason,
-    created_at: m.created_at,
-    unit_cost: Number(m.unit_cost || 0),
-    product_name: (m.products as { name?: string } | null)?.name || "Produto",
-  }));
-  const totalInvestido = list.reduce((a, m) => a + m.quantity * m.unit_cost, 0);
-
+  // Compras: mercadoria efetivamente recebida (stock_ledger 'purchase');
+  // abertura de saldo não é compra e pedido não recebido não entra.
+  const { rows: list, total } = await fetchAllPages((from, to) =>
+    supabase
+      .from("stock_ledger")
+      .select("quantity_delta, unit_cost, reason, created_at, products(name)", {
+        count: "exact",
+      })
+      .eq("company_id", companyId)
+      .eq("movement_type", "purchase")
+      .gte("created_at", startIso)
+      .lt("created_at", endExclusiveIso)
+      .order("created_at", { ascending: false })
+      .range(from, to),
+  );
   return {
     title: meta.title,
     description: meta.description,
     summary: [
-      { label: "Entradas / Reposições", value: String(list.length) },
-      { label: "Custo Total Reposto", value: canViewCosts ? brl(totalInvestido) : "Restrito" },
+      { label: "Entradas Recebidas", value: String(total) },
+      { label: "Unidades Recebidas", value: String(ind.purchases.received_units) },
+      {
+        label: "Valor Recebido",
+        value:
+          canViewCosts && ind.purchases.received_amount !== null
+            ? brl(ind.purchases.received_amount)
+            : "Restrito",
+      },
+      {
+        label: "Valor Pedido no Período",
+        value:
+          canViewCosts && ind.purchases.ordered_amount !== null
+            ? brl(ind.purchases.ordered_amount)
+            : "Restrito",
+      },
     ],
     columns: [
       { key: "data", label: "Data / Hora" },
       { key: "produto", label: "Produto" },
-      { key: "qtd", label: "Qtd. Entrada" },
+      { key: "qtd", label: "Qtd. Recebida" },
       { key: "fornecedor", label: "Fornecedor / Observação" },
-      { key: "custo", label: "Valor Estimado" },
+      { key: "custo", label: "Valor Recebido" },
     ],
     rows: list.map((m) => ({
       data: dateTime(m.created_at),
-      produto: m.product_name,
-      qtd: m.quantity,
-      fornecedor: m.reason || "Reposição de estoque",
-      custo: canViewCosts ? brl(m.quantity * m.unit_cost) : "***",
+      produto: (m.products as { name?: string } | null)?.name || "Produto",
+      qtd: Number(m.quantity_delta || 0),
+      fornecedor: m.reason || "Recebimento de compra",
+      custo: canViewCosts ? brl(Number(m.quantity_delta || 0) * Number(m.unit_cost || 0)) : "***",
     })),
   };
 }

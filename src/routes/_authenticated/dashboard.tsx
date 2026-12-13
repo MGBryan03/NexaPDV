@@ -178,7 +178,7 @@ function AdminDashboardPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border bg-card p-5 shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>Faturamento</span>
+            <span>Faturamento líquido</span>
             <DollarSign className="h-4 w-4 text-blue-500" />
           </div>
           <div className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
@@ -189,6 +189,10 @@ function AdminDashboardPage() {
             <span className="text-[11px] text-muted-foreground">
               {currentPeriodMeta.compareLabel}
             </span>
+          </div>
+          <div className="mt-1 text-[11px] text-muted-foreground">
+            Bruto {brl(metrics.grossRevenue)} − devoluções {brl(metrics.refundsDeduction)} · Online{" "}
+            {brl(metrics.onlineNetRevenue)}
           </div>
         </div>
 
@@ -248,7 +252,9 @@ function AdminDashboardPage() {
         <div className="lg:col-span-2">
           <RevenueBarChart
             title={
-              period === "today" ? "Faturamento por faixa de horário" : "Faturamento no período"
+              period === "today"
+                ? "Faturamento líquido por faixa de horário"
+                : "Faturamento líquido no período"
             }
             series={metrics.chartSeries}
           />
