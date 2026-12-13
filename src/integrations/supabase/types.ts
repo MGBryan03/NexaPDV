@@ -158,6 +158,129 @@ export type Database = {
         };
         Relationships: [];
       };
+      account_transfers: {
+        Row: {
+          amount: number;
+          company_id: string;
+          created_at: string;
+          created_by: string | null;
+          description: string | null;
+          from_account_id: string;
+          id: string;
+          idempotency_key: string | null;
+          to_account_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount: number;
+          company_id: string;
+          created_at?: string;
+          created_by?: string | null;
+          description?: string | null;
+          from_account_id: string;
+          id?: string;
+          idempotency_key?: string | null;
+          to_account_id: string;
+        };
+        Update: {
+          amount?: number;
+          company_id?: string;
+          created_at?: string;
+          created_by?: string | null;
+          description?: string | null;
+          from_account_id?: string;
+          id?: string;
+          idempotency_key?: string | null;
+          to_account_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "account_transfers_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "account_transfers_from_account_id_fkey";
+            columns: ["from_account_id"];
+            isOneToOne: false;
+            referencedRelation: "bank_accounts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "account_transfers_to_account_id_fkey";
+            columns: ["to_account_id"];
+            isOneToOne: false;
+            referencedRelation: "bank_accounts";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      bank_account_movements: {
+        Row: {
+          amount: number;
+          balance_after: number;
+          bank_account_id: string;
+          company_id: string;
+          created_at: string;
+          created_by: string | null;
+          description: string | null;
+          id: string;
+          idempotency_key: string | null;
+          kind: string;
+          payment_method: string | null;
+          reference_id: string | null;
+          reference_type: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount: number;
+          balance_after: number;
+          bank_account_id: string;
+          company_id: string;
+          created_at?: string;
+          created_by?: string | null;
+          description?: string | null;
+          id?: string;
+          idempotency_key?: string | null;
+          kind: string;
+          payment_method?: string | null;
+          reference_id?: string | null;
+          reference_type?: string | null;
+        };
+        Update: {
+          amount?: number;
+          balance_after?: number;
+          bank_account_id?: string;
+          company_id?: string;
+          created_at?: string;
+          created_by?: string | null;
+          description?: string | null;
+          id?: string;
+          idempotency_key?: string | null;
+          kind?: string;
+          payment_method?: string | null;
+          reference_id?: string | null;
+          reference_type?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "bank_account_movements_bank_account_id_fkey";
+            columns: ["bank_account_id"];
+            isOneToOne: false;
+            referencedRelation: "bank_accounts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "bank_account_movements_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       bank_accounts: {
         Row: {
           active: boolean;
@@ -202,6 +325,7 @@ export type Database = {
       };
       card_receivables: {
         Row: {
+          settled_amount: number;
           bank_account_id: string | null;
           brand: string;
           company_id: string;
@@ -224,6 +348,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          settled_amount?: number;
           bank_account_id?: string | null;
           brand?: string;
           company_id: string;
@@ -245,6 +370,7 @@ export type Database = {
           status?: string;
         };
         Update: {
+          settled_amount?: number;
           bank_account_id?: string | null;
           brand?: string;
           company_id?: string;
@@ -457,6 +583,7 @@ export type Database = {
       };
       companies: {
         Row: {
+          timezone: string;
           address: string | null;
           business_segment: string;
           city_state: string | null;
@@ -475,6 +602,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          timezone?: string;
           address?: string | null;
           business_segment?: string;
           city_state?: string | null;
@@ -492,6 +620,7 @@ export type Database = {
           receipt_footer?: string | null;
         };
         Update: {
+          timezone?: string;
           address?: string | null;
           business_segment?: string;
           city_state?: string | null;
@@ -895,6 +1024,11 @@ export type Database = {
       };
       financial_entries: {
         Row: {
+          transfer_id: string | null;
+          reconciled_by: string | null;
+          competence_date: string | null;
+          payment_method: string | null;
+          settled_amount: number;
           amount: number;
           bank_account_id: string | null;
           category: string;
@@ -920,6 +1054,11 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          transfer_id?: string | null;
+          reconciled_by?: string | null;
+          competence_date?: string | null;
+          payment_method?: string | null;
+          settled_amount?: number;
           amount?: number;
           bank_account_id?: string | null;
           category?: string;
@@ -944,6 +1083,11 @@ export type Database = {
           source?: string | null;
         };
         Update: {
+          transfer_id?: string | null;
+          reconciled_by?: string | null;
+          competence_date?: string | null;
+          payment_method?: string | null;
+          settled_amount?: number;
           amount?: number;
           bank_account_id?: string | null;
           category?: string;
@@ -993,6 +1137,11 @@ export type Database = {
       };
       financial_settlements: {
         Row: {
+          transfer_id: string | null;
+          card_receivable_id: string | null;
+          supplier_payable_id: string | null;
+          financial_entry_id: string | null;
+          bank_account_id: string | null;
           account_id: string | null;
           company_id: string;
           discount_amount: number;
@@ -1012,6 +1161,11 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          transfer_id?: string | null;
+          card_receivable_id?: string | null;
+          supplier_payable_id?: string | null;
+          financial_entry_id?: string | null;
+          bank_account_id?: string | null;
           account_id?: string | null;
           company_id: string;
           discount_amount?: number;
@@ -1030,6 +1184,11 @@ export type Database = {
           title_type: string;
         };
         Update: {
+          transfer_id?: string | null;
+          card_receivable_id?: string | null;
+          supplier_payable_id?: string | null;
+          financial_entry_id?: string | null;
+          bank_account_id?: string | null;
           account_id?: string | null;
           company_id?: string;
           discount_amount?: number;
@@ -5100,6 +5259,10 @@ export type Database = {
       };
       supplier_payables: {
         Row: {
+          competence_date: string | null;
+          bank_account_id: string | null;
+          payment_method: string | null;
+          settled_amount: number;
           amount: number;
           company_id: string;
           created_at: string;
@@ -5115,6 +5278,10 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          competence_date?: string | null;
+          bank_account_id?: string | null;
+          payment_method?: string | null;
+          settled_amount?: number;
           amount?: number;
           company_id: string;
           created_at?: string;
@@ -5129,6 +5296,10 @@ export type Database = {
           supplier_name: string;
         };
         Update: {
+          competence_date?: string | null;
+          bank_account_id?: string | null;
+          payment_method?: string | null;
+          settled_amount?: number;
           amount?: number;
           company_id?: string;
           created_at?: string;
@@ -5462,13 +5633,22 @@ export type Database = {
       vw_managerial_dre_summary: {
         Row: {
           cancelled_sales_amount: number | null;
+          card_fees: number | null;
           cmv_cost: number | null;
           company_id: string | null;
           competence_month: string | null;
           completed_sales_count: number | null;
+          fixed_expenses: number | null;
+          gross_profit: number | null;
           gross_revenue: number | null;
           net_revenue: number | null;
+          online_gross_revenue: number | null;
+          online_orders_count: number | null;
+          other_income: number | null;
+          refunds_deduction: number | null;
           sales_discounts: number | null;
+          taxes: number | null;
+          variable_expenses: number | null;
         };
         ComputedFields: never;
         Relationships: [
@@ -5486,6 +5666,115 @@ export type Database = {
       adjust_stock: {
         Args: { _kind: string; _product: string; _qty: number; _reason: string };
         Returns: undefined;
+      };
+      close_cash_session_tx: {
+        Args: { _counted_amount: number; _justification?: string; _session_id: string };
+        Returns: Json;
+      };
+      create_bank_account_tx: {
+        Args: { _bank_name?: string; _initial_balance?: number; _name: string };
+        Returns: Json;
+      };
+      create_financial_entry_tx: {
+        Args: {
+          _amount: number;
+          _bank_account_id?: string;
+          _category: string;
+          _competence_date?: string;
+          _cost_center_id?: string;
+          _description: string;
+          _document_number?: string;
+          _due_date: string;
+          _expense_type: string;
+          _idempotency_key?: string;
+          _kind: string;
+          _notes?: string;
+          _paid?: boolean;
+          _party_name?: string;
+          _payment_method?: string;
+        };
+        Returns: Json;
+      };
+      create_sale_remaining_title_tx: {
+        Args: { _sale_id: string };
+        Returns: Json;
+      };
+      get_cash_flow_realized: {
+        Args: { _from: string; _to: string };
+        Returns: Json;
+      };
+      get_cash_session_summary: {
+        Args: { _session_id: string };
+        Returns: Json;
+      };
+      get_dre_report: { Args: { _month: string }; Returns: Json };
+      list_pending_reconciliations: { Args: Record<string, never>; Returns: Json };
+      open_cash_session_tx: {
+        Args: {
+          _blind_closing?: boolean;
+          _opening_amount?: number;
+          _register_id?: string;
+          _shift_label?: string;
+          _terminal_name?: string;
+        };
+        Returns: Json;
+      };
+      register_cash_movement_tx: {
+        Args: {
+          _amount: number;
+          _bank_account_id?: string;
+          _kind: string;
+          _reason?: string;
+          _session_id: string;
+        };
+        Returns: Json;
+      };
+      set_financial_entry_reconciled_tx: {
+        Args: { _entry_id: string; _reconciled: boolean };
+        Returns: Json;
+      };
+      settle_card_receivable_tx: {
+        Args: { _bank_account_id?: string; _idempotency_key?: string; _receivable_id: string };
+        Returns: Json;
+      };
+      settle_financial_entry_tx: {
+        Args: {
+          _amount?: number;
+          _bank_account_id?: string;
+          _entry_id: string;
+          _evidence_reference?: string;
+          _idempotency_key?: string;
+          _payment_method?: string;
+        };
+        Returns: Json;
+      };
+      settle_pending_provider_refund_tx: {
+        Args: {
+          _allocation_id: string;
+          _bank_account_id?: string;
+          _evidence_reference: string;
+        };
+        Returns: Json;
+      };
+      settle_supplier_payable_tx: {
+        Args: {
+          _amount?: number;
+          _bank_account_id?: string;
+          _idempotency_key?: string;
+          _payable_id: string;
+          _payment_method?: string;
+        };
+        Returns: Json;
+      };
+      transfer_between_accounts_tx: {
+        Args: {
+          _amount: number;
+          _description?: string;
+          _from_account_id: string;
+          _idempotency_key?: string;
+          _to_account_id: string;
+        };
+        Returns: Json;
       };
       allocate_next_receipt_number: { Args: { _sale_id?: string }; Returns: number };
       apply_fiscal_provider_result_tx: {

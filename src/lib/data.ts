@@ -131,67 +131,69 @@ export const ownOpenSessionQuery = {
   },
 };
 
-// Processa o resumo financeiro filtrando estritamente pela empresa e pelo turno ativo
-export async function sessionSummary(sessionId: string, openingAmount: number) {
+// Resumo da sessão pela definição oficial do banco (38.14):
+// esperado = abertura + dinheiro líquido das vendas (sale_payments) +
+// suprimentos - sangrias - estornos em dinheiro + títulos em dinheiro.
+// Pix/cartão/online fora da gaveta; venda dividida conta só o dinheiro.
+// Fechamento cego: o banco mascara o esperado de quem não é gerencial.
+export interface CashSessionSummary {
+  totalSales: number | null;
+  grossSales: number | null;
+  refundsGross: number;
+  byMethod: Record<string, number>;
+  cashSales: number | null;
+  supAmount: number;
+  sanAmount: number;
+  sup: number;
+  san: number;
+  cashRefunds: number;
+  expectedCash: number | null;
+  blind: boolean;
+  movs: Tables<"cash_movements">[];
+  salesCount: number;
+  count: number;
+}
+
+export async function sessionSummary(
+  sessionId: string,
+  // Mantido por compatibilidade com chamadores; a abertura oficial vem do banco.
+  _openingAmount?: number,
+): Promise<CashSessionSummary> {
   const status = await checkUserStatus();
   if (status !== "ativo") throw new Error("Acesso bloqueado por falta de ativação da licença.");
 
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
+  const { data, error } = await supabase.rpc("get_cash_session_summary", {
+    _session_id: sessionId,
+  });
+  if (error) throw error;
 
-  const { data: sales, error: salesError } = await supabase
-    .from("sales")
-    .select("*")
-    .eq("cash_session_id", sessionId)
-    .eq("company_id", companyId);
-
-  if (salesError) throw salesError;
-
-  let movs: Tables<"cash_movements">[] = [];
-  try {
-    const { data } = await supabase
-      .from("cash_movements")
-      .select("*")
-      .eq("session_id", sessionId)
-      .order("created_at", { ascending: false });
-    movs = data || [];
-  } catch (e) {
-    console.log("Tabela cash_movements sem registros.");
-  }
-
+  const summary = (data || {}) as Record<string, unknown>;
+  const numOrNull = (value: unknown) =>
+    value === null || value === undefined ? null : Number(value || 0);
+  const byMethodRaw = (summary["by_method"] || {}) as Record<string, number>;
   const byMethod: Record<string, number> = { dinheiro: 0, pix: 0, debito: 0, credito: 0 };
-  let totalSales = 0,
-    supAmount = 0,
-    sanAmount = 0;
-
-  for (const s of sales || []) {
-    if (s.status === "cancelled") continue;
-    const amt = Number(s.total_amount ?? s.total ?? 0);
-    totalSales += amt;
-    if (s.payment_method && s.payment_method in byMethod) {
-      byMethod[s.payment_method] = (byMethod[s.payment_method] ?? 0) + amt;
-    }
+  for (const [method, total] of Object.entries(byMethodRaw)) {
+    byMethod[method] = Number(total || 0);
   }
-
-  for (const m of movs) {
-    const val = Number(m.amount || 0);
-    if (m.kind === "suprimento") supAmount += val;
-    if (m.kind === "sangria") sanAmount += val;
-  }
-
-  const expectedCash = openingAmount + (byMethod["dinheiro"] ?? 0) + supAmount - sanAmount;
-  const validCount = (sales || []).filter((s) => s.status !== "cancelled").length;
+  const supAmount = Number(summary["suprimento"] || 0);
+  const sanAmount = Number(summary["sangria"] || 0);
+  const salesCount = Number(summary["sales_count"] || 0);
 
   return {
-    totalSales,
+    totalSales: numOrNull(summary["net_sales"]),
+    grossSales: numOrNull(summary["gross_sales"]),
+    refundsGross: Number(summary["refunds_gross"] || 0),
     byMethod,
+    cashSales: numOrNull(summary["cash_sales"]),
     supAmount,
     sanAmount,
     sup: supAmount,
     san: sanAmount,
-    expectedCash,
-    movs,
-    salesCount: validCount,
-    count: validCount,
+    cashRefunds: Number(summary["cash_refunds"] || 0),
+    expectedCash: numOrNull(summary["expected_cash"]),
+    blind: Boolean(summary["blind"]),
+    movs: (summary["movements"] || []) as Tables<"cash_movements">[],
+    salesCount,
+    count: salesCount,
   };
 }

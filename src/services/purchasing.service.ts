@@ -357,15 +357,13 @@ export async function listSupplierPayables(): Promise<SupplierPayableRecord[]> {
 }
 
 export async function markPayableAsPaid(id: string) {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
-
-  const { error } = await supabase
-    .from("supplier_payables")
-    .update({ paid: true, paid_at: new Date().toISOString() })
-    .eq("id", id)
-    .eq("company_id", companyId);
-
+  // Baixa transacional oficial (38.16), mesma do financeiro: sem update
+  // direto de paid/paid_at e com modalidade registrada.
+  const { error } = await supabase.rpc("settle_supplier_payable_tx", {
+    _payable_id: id,
+    _payment_method: "transferencia",
+    _idempotency_key: `payable-settle:${crypto.randomUUID()}`,
+  });
   if (error) throw error;
 }
 

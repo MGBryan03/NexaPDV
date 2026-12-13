@@ -33,6 +33,7 @@ export interface ManagerialDreSummary {
   competence_month: string;
   gross_revenue: number;
   sales_discounts: number;
+  refunds_deduction: number;
   cancelled_sales_amount: number;
   net_revenue: number;
   cmv_cost: number;
@@ -117,7 +118,10 @@ export async function getManagerialDreSummary(): Promise<ManagerialDreSummary[]>
   return (data || []).map((row) => {
     const netRev = roundMoney(row.net_revenue);
     const cmv = roundMoney(row.cmv_cost);
-    const grossProfit = subMoney(netRev, cmv);
+    const grossProfit =
+      row.gross_profit === null || row.gross_profit === undefined
+        ? subMoney(netRev, cmv)
+        : roundMoney(row.gross_profit);
     const grossMarginPercent =
       netRev > 0 ? Math.round(((grossProfit / netRev) * 100 + Number.EPSILON) * 100) / 100 : 0;
 
@@ -126,6 +130,7 @@ export async function getManagerialDreSummary(): Promise<ManagerialDreSummary[]>
       competence_month: row.competence_month as string,
       gross_revenue: roundMoney(row.gross_revenue),
       sales_discounts: roundMoney(row.sales_discounts),
+      refunds_deduction: roundMoney(row.refunds_deduction),
       cancelled_sales_amount: roundMoney(row.cancelled_sales_amount),
       net_revenue: netRev,
       cmv_cost: cmv,

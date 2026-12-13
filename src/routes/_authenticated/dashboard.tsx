@@ -271,7 +271,7 @@ function AdminDashboardPage() {
         </div>
         <div className="rounded-2xl border bg-card p-4 flex items-center justify-between">
           <div>
-            <div className="text-xs text-muted-foreground">Saídas / Sangrias</div>
+            <div className="text-xs text-muted-foreground">Saídas da Gaveta (sangria/estorno)</div>
             <div className="text-lg font-bold text-rose-500 mt-0.5">
               {brl(metrics.cashOutflows)}
             </div>
@@ -280,7 +280,7 @@ function AdminDashboardPage() {
         </div>
         <div className="rounded-2xl border bg-card p-4 flex items-center justify-between">
           <div>
-            <div className="text-xs text-muted-foreground">Saldo Líquido Operacional</div>
+            <div className="text-xs text-muted-foreground">Movimento Líquido da Gaveta</div>
             <div className="text-lg font-bold text-primary mt-0.5">{brl(metrics.cashBalance)}</div>
           </div>
           <Wallet className="h-5 w-5 text-primary" />

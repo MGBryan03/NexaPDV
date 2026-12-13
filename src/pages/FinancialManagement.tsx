@@ -54,10 +54,16 @@ import {
   listBankAccounts,
   listCardReceivables,
   listCostCenters,
+  getCashFlowRealized,
   listFinancialEntries,
+  listPendingReconciliations,
   markEntryAsPaid,
   settleCardReceivable,
+  settlePendingProviderRefund,
   toggleReconcileEntry,
+  transferBetweenAccounts,
+  type CashFlowRealized,
+  type PendingReconciliation,
 } from "@/services/financial-erp.service";
 
 function formatBRL(value: number) {
@@ -103,6 +109,16 @@ export default function FinancialManagement() {
     card?: CardReceivableRecord;
   } | null>(null);
   const [selectedBankForSettle, setSelectedBankForSettle] = useState<string>("");
+  const [settleMethod, setSettleMethod] = useState<string>("pix");
+  const [settleAmount, setSettleAmount] = useState<string>("");
+  const [settleEvidence, setSettleEvidence] = useState<string>("");
+  const [pendingReconciliations, setPendingReconciliations] = useState<PendingReconciliation[]>([]);
+  const [cashFlowRealized, setCashFlowRealized] = useState<CashFlowRealized | null>(null);
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferFrom, setTransferFrom] = useState<string>("");
+  const [transferTo, setTransferTo] = useState<string>("");
+  const [transferAmount, setTransferAmount] = useState<string>("");
+  const [transferDescription, setTransferDescription] = useState<string>("");
 
   // Form Novo Lançamento
   const [entryKind, setEntryKind] = useState<"expense" | "income">("expense");
@@ -144,18 +160,26 @@ export default function FinancialManagement() {
   async function loadAllData() {
     try {
       setLoading(true);
-      const [ccs, accs, ents, cards] = await Promise.all([
+      const monthStart = `${dreMonth}-01`;
+      const monthEnd = new Date(Number(dreMonth.slice(0, 4)), Number(dreMonth.slice(5, 7)), 0)
+        .toISOString()
+        .slice(0, 10);
+      const [ccs, accs, ents, cards, pending, realized] = await Promise.all([
         listCostCenters(),
         listBankAccounts(),
         listFinancialEntries(),
         listCardReceivables(),
+        listPendingReconciliations().catch(() => [] as PendingReconciliation[]),
+        getCashFlowRealized(monthStart, monthEnd).catch(() => null),
       ]);
       setCostCenters(ccs);
       setBankAccounts(accs);
       setEntries(ents);
       setCardReceivables(cards);
+      setPendingReconciliations(pending);
+      setCashFlowRealized(realized);
 
-      const dre = await buildDreReport(dreMonth, ents, ccs, cards);
+      const dre = await buildDreReport(dreMonth);
       setDreData(dre);
     } catch (err) {
       toast.error((err as Error)?.message || "Erro ao carregar dados financeiros.");
@@ -170,7 +194,7 @@ export default function FinancialManagement() {
 
   useEffect(() => {
     if (!loading) {
-      buildDreReport(dreMonth, entries, costCenters, cardReceivables)
+      buildDreReport(dreMonth)
         .then(setDreData)
         .catch(() => {});
     }
@@ -185,23 +209,23 @@ export default function FinancialManagement() {
 
     const openReceivables = entries
       .filter((e) => !e.paid && e.kind === "income")
-      .reduce((acc, e) => acc + e.amount, 0);
+      .reduce((acc, e) => acc + e.remaining_amount, 0);
 
     const openCards = cardReceivables
       .filter((c) => !c.settled)
-      .reduce((acc, c) => acc + c.net_amount, 0);
+      .reduce((acc, c) => acc + Math.max(c.net_amount - c.settled_amount, 0), 0);
 
     const openPayables = entries
       .filter((e) => !e.paid && e.kind === "expense")
-      .reduce((acc, e) => acc + e.amount, 0);
+      .reduce((acc, e) => acc + e.remaining_amount, 0);
 
     const overduePayables = entries
       .filter((e) => !e.paid && e.kind === "expense" && e.due_date < todayIso)
-      .reduce((acc, e) => acc + e.amount, 0);
+      .reduce((acc, e) => acc + e.remaining_amount, 0);
 
     const overdueReceivables = entries
       .filter((e) => !e.paid && e.kind === "income" && e.due_date < todayIso)
-      .reduce((acc, e) => acc + e.amount, 0);
+      .reduce((acc, e) => acc + e.remaining_amount, 0);
 
     return {
       totalBankBalance,
@@ -339,7 +363,11 @@ export default function FinancialManagement() {
 
     try {
       if (settleModal.type === "entry" && settleModal.entry) {
-        await markEntryAsPaid(settleModal.entry, bankId);
+        await markEntryAsPaid(settleModal.entry, bankId, {
+          amount: settleAmount.trim() ? Number(settleAmount.replace(",", ".")) : undefined,
+          paymentMethod: settleMethod,
+          evidenceReference: settleEvidence.trim() || undefined,
+        });
         toast.success("Baixa realizada com sucesso!");
       } else if (settleModal.type === "card" && settleModal.card) {
         await settleCardReceivable(settleModal.card, bankId);
@@ -347,15 +375,70 @@ export default function FinancialManagement() {
       }
       setSettleModal(null);
       setSelectedBankForSettle("");
+      setSettleAmount("");
+      setSettleEvidence("");
       await loadAllData();
     } catch (err) {
       toast.error((err as Error)?.message || "Erro ao realizar baixa.");
     }
   }
 
+  async function handleTransfer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!transferFrom || !transferTo || transferFrom === transferTo) {
+      toast.error("Selecione contas de origem e destino diferentes.");
+      return;
+    }
+    try {
+      await transferBetweenAccounts({
+        fromAccountId: transferFrom,
+        toAccountId: transferTo,
+        amount: Number(transferAmount.replace(",", ".")),
+        description: transferDescription,
+      });
+      toast.success("Transferência entre contas registrada (não é receita nem despesa).");
+      setTransferOpen(false);
+      setTransferAmount("");
+      setTransferDescription("");
+      await loadAllData();
+    } catch (err) {
+      toast.error((err as Error)?.message || "Erro ao transferir.");
+    }
+  }
+
+  async function handleSettlePending(pending: PendingReconciliation) {
+    if (pending.kind === "pending_cash") {
+      toast.info("Reembolso em dinheiro baixa automaticamente na abertura do caixa.");
+      return;
+    }
+    const evidence = window.prompt(
+      "Referência da evidência do provedor (obrigatória para baixar o estorno):",
+    );
+    if (!evidence?.trim()) return;
+    try {
+      if (pending.kind === "pending_provider" && pending.allocation_id) {
+        await settlePendingProviderRefund({
+          allocationId: pending.allocation_id,
+          evidenceReference: evidence,
+        });
+      } else if (pending.entry_id) {
+        const entry = entries.find((e) => e.id === pending.entry_id);
+        if (!entry) throw new Error("Título da pendência não encontrado.");
+        await markEntryAsPaid(entry, null, {
+          paymentMethod: "pix",
+          evidenceReference: evidence,
+        });
+      }
+      toast.success("Pendência baixada com evidência registrada.");
+      await loadAllData();
+    } catch (err) {
+      toast.error((err as Error)?.message || "Erro ao baixar pendência.");
+    }
+  }
+
   async function handleToggleReconcile(entry: FinancialEntryRecord) {
-    if (entry.source !== "manual") {
-      toast.info("Conciliação disponível para lançamentos diretos do financeiro.");
+    if (entry.source === "supplier_payable" || entry.source === "customer_fiado") {
+      toast.info("Conciliação disponível para títulos do financeiro.");
       return;
     }
     try {
@@ -385,6 +468,10 @@ export default function FinancialManagement() {
           <Button variant="outline" size="sm" onClick={() => setNewAccountOpen(true)}>
             <Landmark className="mr-2 h-4 w-4" />
             Nova Conta
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setTransferOpen(true)}>
+            <Wallet className="mr-2 h-4 w-4" />
+            Transferência
           </Button>
           <Button variant="outline" size="sm" onClick={() => setNewCostCenterOpen(true)}>
             <Layers className="mr-2 h-4 w-4" />
@@ -473,6 +560,83 @@ export default function FinancialManagement() {
 
         {/* ABA 1: FLUXO DE CAIXA */}
         <TabsContent value="cashflow" className="space-y-4">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Fluxo Realizado ({dreMonth})</CardTitle>
+                <CardDescription>
+                  Entradas/saídas efetivas do mês. Transferência entre contas não entra.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-1 text-sm">
+                {cashFlowRealized ? (
+                  <>
+                    <div className="flex justify-between">
+                      <span>Entradas</span>
+                      <span className="font-semibold text-emerald-600">
+                        {formatBRL(cashFlowRealized.inflows)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Saídas</span>
+                      <span className="font-semibold text-red-600">
+                        - {formatBRL(cashFlowRealized.outflows)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between border-t pt-1 font-bold">
+                      <span>Líquido</span>
+                      <span>{formatBRL(cashFlowRealized.net)}</span>
+                    </div>
+                    {cashFlowRealized.byChannel.map((channel) => (
+                      <div
+                        key={channel.channel}
+                        className="flex justify-between text-xs text-muted-foreground"
+                      >
+                        <span className="capitalize">{channel.channel.replaceAll("_", " ")}</span>
+                        <span>{formatBRL(channel.net)}</span>
+                      </div>
+                    ))}
+                  </>
+                ) : (
+                  <p className="text-muted-foreground">Sem dados de fluxo realizado.</p>
+                )}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Conciliação — Pendências</CardTitle>
+                <CardDescription>
+                  Estornos aguardando caixa ou evidência do provedor.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                {pendingReconciliations.length === 0 ? (
+                  <p className="text-muted-foreground">Nenhuma pendência de conciliação.</p>
+                ) : (
+                  pendingReconciliations.map((pending) => (
+                    <div
+                      key={pending.allocation_id || pending.entry_id}
+                      className="flex items-center justify-between rounded-lg border p-2.5"
+                    >
+                      <div>
+                        <p className="font-medium">{pending.description}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {pending.kind} · {formatBRL(pending.amount)}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleSettlePending(pending)}
+                      >
+                        Baixar
+                      </Button>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </div>
           <div className="grid gap-4 lg:grid-cols-3">
             {/* Contas Bancárias */}
             <Card>
@@ -824,6 +988,14 @@ export default function FinancialManagement() {
                     <div className="flex justify-between p-3 font-medium">
                       <span>(+) Receita Bruta de Vendas</span>
                       <span>{formatBRL(dreData.grossRevenue)}</span>
+                    </div>
+                    <div className="flex justify-between p-3 text-red-600">
+                      <span>(-) Descontos em Vendas</span>
+                      <span>- {formatBRL(dreData.salesDiscounts)}</span>
+                    </div>
+                    <div className="flex justify-between p-3 text-red-600">
+                      <span>(-) Devoluções e Estornos (dedução de receita)</span>
+                      <span>- {formatBRL(dreData.refundsDeduction)}</span>
                     </div>
                     <div className="flex justify-between p-3 text-muted-foreground">
                       <span>(+) Outras Receitas Operacionais</span>
@@ -1231,6 +1403,74 @@ export default function FinancialManagement() {
         </DialogContent>
       </Dialog>
 
+      {/* MODAL: TRANSFERÊNCIA ENTRE CONTAS PRÓPRIAS */}
+      <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Transferência entre Contas Próprias</DialogTitle>
+            <DialogDescription>
+              Movimentação interna: não é receita nem despesa e não entra no DRE/fluxo.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleTransfer} className="space-y-3">
+            <div>
+              <Label>Conta de origem</Label>
+              <Select value={transferFrom} onValueChange={setTransferFrom}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecione a origem" />
+                </SelectTrigger>
+                <SelectContent>
+                  {bankAccounts.map((b) => (
+                    <SelectItem key={b.id} value={b.id}>
+                      {b.name} ({formatBRL(b.current_balance)})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label>Conta de destino</Label>
+              <Select value={transferTo} onValueChange={setTransferTo}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecione o destino" />
+                </SelectTrigger>
+                <SelectContent>
+                  {bankAccounts.map((b) => (
+                    <SelectItem key={b.id} value={b.id}>
+                      {b.name} ({formatBRL(b.current_balance)})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label>Valor (R$)</Label>
+              <Input
+                inputMode="decimal"
+                placeholder="0,00"
+                value={transferAmount}
+                onChange={(e) => setTransferAmount(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <Label>Descrição</Label>
+              <Input
+                placeholder="Ex.: reserva, depósito de sangria"
+                value={transferDescription}
+                onChange={(e) => setTransferDescription(e.target.value)}
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setTransferOpen(false)}>
+                Cancelar
+              </Button>
+              <Button type="submit">Transferir</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       {/* MODAL: CONFIRMAR BAIXA / LIQUIDAÇÃO */}
       <Dialog open={Boolean(settleModal)} onOpenChange={() => setSettleModal(null)}>
         <DialogContent>
@@ -1241,6 +1481,47 @@ export default function FinancialManagement() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
+            {settleModal?.type === "entry" && settleModal.entry && (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label>Modalidade</Label>
+                    <Select value={settleMethod} onValueChange={setSettleMethod}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="pix">Pix</SelectItem>
+                        <SelectItem value="dinheiro">Dinheiro (gaveta)</SelectItem>
+                        <SelectItem value="transferencia">Transferência</SelectItem>
+                        <SelectItem value="debito">Cartão de Débito</SelectItem>
+                        <SelectItem value="credito">Cartão de Crédito</SelectItem>
+                        <SelectItem value="boleto">Boleto</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label>Valor da baixa (vazio = saldo total)</Label>
+                    <Input
+                      inputMode="decimal"
+                      placeholder={formatBRL(settleModal.entry.remaining_amount)}
+                      value={settleAmount}
+                      onChange={(e) => setSettleAmount(e.target.value)}
+                    />
+                  </div>
+                </div>
+                {settleModal.entry.source === "omnichannel_refund" && (
+                  <div>
+                    <Label>Evidência do provedor (obrigatória)</Label>
+                    <Input
+                      placeholder="Referência da devolução no provedor"
+                      value={settleEvidence}
+                      onChange={(e) => setSettleEvidence(e.target.value)}
+                    />
+                  </div>
+                )}
+              </>
+            )}
             <div>
               <Label>Conta Bancária / Caixa</Label>
               <Select value={selectedBankForSettle} onValueChange={setSelectedBankForSettle}>
@@ -1248,7 +1529,9 @@ export default function FinancialManagement() {
                   <SelectValue placeholder="Selecione uma conta" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">Não movimentar saldo bancário</SelectItem>
+                  <SelectItem value="none">
+                    Sem conta (dinheiro vai para a gaveta do caixa aberto)
+                  </SelectItem>
                   {bankAccounts.map((b) => (
                     <SelectItem key={b.id} value={b.id}>
                       {b.name} ({formatBRL(b.current_balance)})

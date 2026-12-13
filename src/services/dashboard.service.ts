@@ -104,7 +104,7 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
 
   const fetchSince = prevStart < sixtyDaysAgo ? prevStart : sixtyDaysAgo;
 
-  const [salesRes, productsRes, profilesRes, cashMovesRes] = await Promise.all([
+  const [salesRes, productsRes, profilesRes, cashMovesRes, cashPaymentsRes] = await Promise.all([
     supabase
       .from("sales")
       .select(
@@ -125,6 +125,14 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
       .select("kind, amount, created_at, cash_sessions!inner(company_id)")
       .eq("cash_sessions.company_id", companyId)
       .gte("created_at", start.toISOString()),
+    // Dinheiro líquido das vendas do período (definição oficial da gaveta,
+    // 38.14): Pix/cartão/fiado não são saldo de caixa físico.
+    supabase
+      .from("sale_payments")
+      .select("amount, method, payment_method, sales!inner(company_id, created_at)")
+      .eq("sales.company_id", companyId)
+      .gte("sales.created_at", start.toISOString())
+      .lte("sales.created_at", end.toISOString()),
   ]);
 
   const allSales = (salesRes.data || []) as Array<{
@@ -358,15 +366,28 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
     .slice(0, 5);
 
   const moves = (cashMovesRes.data || []) as Array<{ kind: string; amount: number }>;
-  const suprimentos = moves
-    .filter((m) => m.kind === "suprimento" || m.kind === "in")
-    .reduce((acc, m) => acc + Number(m.amount || 0), 0);
-  const sangrias = moves
-    .filter((m) => m.kind === "sangria" || m.kind === "out")
-    .reduce((acc, m) => acc + Number(m.amount || 0), 0);
+  const sumKind = (kinds: string[]) =>
+    moves.filter((m) => kinds.includes(m.kind)).reduce((acc, m) => acc + Number(m.amount || 0), 0);
+  const suprimentos = sumKind(["suprimento", "in"]);
+  const sangrias = sumKind(["sangria", "out"]);
+  const cashRefunds = sumKind(["estorno_venda"]);
+  const titleReceipts = sumKind(["recebimento_titulo"]);
+  const titlePayments = sumKind(["pagamento_titulo"]);
 
-  const cashInflows = cur.rev + suprimentos;
-  const cashOutflows = sangrias;
+  const cashSales = (
+    (cashPaymentsRes.data || []) as Array<{
+      amount: number;
+      method: string | null;
+      payment_method: string | null;
+    }>
+  )
+    .filter((p) => (p.payment_method || p.method) === "dinheiro")
+    .reduce((acc, p) => acc + Number(p.amount || 0), 0);
+
+  // Movimento líquido da gaveta no período (sem saldo inicial): não é
+  // faturamento — venda Pix/cartão/online não entra aqui.
+  const cashInflows = cashSales + suprimentos + titleReceipts;
+  const cashOutflows = sangrias + cashRefunds + titlePayments;
   const cashBalance = cashInflows - cashOutflows;
 
   return {

@@ -15,7 +15,6 @@ import {
   ArrowDownCircle,
   ArrowUpCircle,
 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
 import { openSessionQuery, sessionSummary } from "@/lib/data";
 import { usePermissions } from "@/hooks/usePermissions";
 import { Receipt, type ReceiptData } from "@/components/Receipt";
@@ -27,6 +26,7 @@ import {
   fetchCashRegisters,
   fetchSessionHistory,
   openCashSessionPro,
+  registerCashMovement,
   reviewCashSessionByManager,
   type ProfessionalCashSession,
 } from "@/repositories/cash.repository";
@@ -138,10 +138,12 @@ function CaixaProfissionalPage() {
     closeCashMode === "all" ||
     (closeCashMode === "own" && (!sessionOwnerId || sessionOwnerId === permissions?.user_id));
 
-  const expectedCash = Number(sum?.expectedCash ?? 0);
+  // Esperado oficial vem do banco; no fechamento cego ele nem chega ao cliente.
+  const expectedCash = sum?.expectedCash ?? null;
   const countedNum = num(counted);
-  const diffAmount = Number((countedNum - expectedCash).toFixed(2));
-  const hasDivergence = counted.trim() !== "" && Math.abs(diffAmount) > 0.009;
+  const diffAmount = expectedCash === null ? 0 : Number((countedNum - expectedCash).toFixed(2));
+  const hasDivergence =
+    counted.trim() !== "" && expectedCash !== null && Math.abs(diffAmount) > 0.009;
 
   const dailySummary = useMemo(
     () => buildDailyClosureSummary(sessionHistory, dailyDate),
@@ -161,7 +163,7 @@ function CaixaProfissionalPage() {
 
     const reg = registers.find((r) => r.id === selectedRegisterId);
     try {
-      await openCashSessionPro({
+      const opened = await openCashSessionPro({
         opening_amount: num(opening),
         register_id: reg?.id ?? null,
         terminal_name: reg ? `${reg.terminal_code} (${reg.name})` : "PDV-01",
@@ -170,6 +172,11 @@ function CaixaProfissionalPage() {
         user_id: permissions.user_id,
       });
       toast.success("Caixa aberto com sucesso!");
+      if (opened.pendingCashSettledTotal > 0) {
+        toast.info(
+          `Reembolsos em dinheiro pendentes baixados nesta gaveta: ${brl(opened.pendingCashSettledTotal)}`,
+        );
+      }
       setOpening("");
       refresh();
     } catch (e) {
@@ -182,14 +189,16 @@ function CaixaProfissionalPage() {
     if (val <= 0) return void toast.error("Informe um valor maior que zero.");
     if (!session) return;
 
-    const { error } = await supabase.from("cash_movements").insert({
-      session_id: session.id,
-      user_id: permissions?.user_id ?? null,
-      kind,
-      amount: val,
-      reason: mvReason.trim() || null,
-    });
-    if (error) return void toast.error(errMsg(error));
+    try {
+      await registerCashMovement({
+        session_id: session.id,
+        kind,
+        amount: val,
+        reason: mvReason.trim() || undefined,
+      });
+    } catch (error) {
+      return void toast.error(errMsg(error));
+    }
 
     const receiptPayload = buildMovementReceipt({
       kind,
@@ -221,18 +230,16 @@ function CaixaProfissionalPage() {
     if (!confirm("Confirmar fechamento definitivo deste caixa?")) return;
 
     try {
-      await closeCashSessionPro({
+      const closed = await closeCashSessionPro({
         session_id: session.id,
         counted_amount: countedNum,
-        expected_amount: expectedCash,
-        difference_amount: diffAmount,
-        difference_justification: hasDivergence ? justification.trim() : null,
+        difference_justification: justification.trim() || null,
       });
 
       if (session.blind_closing && !canViewProfits) {
         toast.success("Fechamento cego registrado! Aguardando conferência do gerente.");
       } else {
-        toast.success(`Caixa fechado! Diferença apurada: ${brl(diffAmount)}`);
+        toast.success(`Caixa fechado! Diferença apurada: ${brl(closed.differenceAmount)}`);
       }
       setCounted("");
       setJustification("");
@@ -427,8 +434,14 @@ function CaixaProfissionalPage() {
                   <h2 className="text-xl font-bold uppercase">Resumo da Gaveta</h2>
                   <Line l="Vendas no turno" r={String(sum?.count ?? 0)} />
                   <Line l="Fundo inicial" r={brl(session.opening_amount)} />
+                  {sum?.cashSales !== null && sum?.cashSales !== undefined && (
+                    <Line l="Vendas em dinheiro (líquido)" r={brl(sum.cashSales)} />
+                  )}
                   <Line l="Suprimentos" r={brl(sum?.sup)} />
                   <Line l="Sangrias" r={`-${brl(sum?.san)}`} />
+                  {Number(sum?.cashRefunds || 0) > 0 && (
+                    <Line l="Estornos em dinheiro" r={`-${brl(sum?.cashRefunds)}`} />
+                  )}
                   {session.blind_closing && !canViewProfits ? (
                     <div className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground flex items-center gap-2">
                       <EyeOff className="h-4 w-4 text-primary shrink-0" />
@@ -489,7 +502,7 @@ function CaixaProfissionalPage() {
                             onClick={() =>
                               setReceipt(
                                 buildMovementReceipt({
-                                  kind: m.kind as "sangria" | "suprimento",
+                                  kind: m.kind === "suprimento" ? "suprimento" : "sangria",
                                   amount: Number(m.amount),
                                   reason: m.reason || "",
                                   operatorName:
@@ -797,7 +810,7 @@ function CaixaProfissionalPage() {
                       onClick={() =>
                         setReceipt(
                           buildMovementReceipt({
-                            kind: m.kind,
+                            kind: m.kind === "suprimento" ? "suprimento" : "sangria",
                             amount: Number(m.amount),
                             reason: m.reason || "",
                             operatorName:

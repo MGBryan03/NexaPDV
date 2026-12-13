@@ -34,10 +34,21 @@ export interface CashMovementItem {
   id: string;
   session_id: string;
   user_id: string | null;
-  kind: "sangria" | "suprimento";
+  kind: "sangria" | "suprimento" | "estorno_venda" | "recebimento_titulo" | "pagamento_titulo";
   amount: number;
   reason: string | null;
   created_at: string;
+}
+
+export interface OpenCashSessionResult {
+  pendingCashSettledTotal: number;
+  pendingCashRemaining: number;
+}
+
+export interface CloseCashSessionResult {
+  expectedAmount: number;
+  countedAmount: number;
+  differenceAmount: number;
 }
 
 export async function fetchCashRegisters(): Promise<CashRegister[]> {
@@ -94,34 +105,37 @@ export async function openCashSessionPro(params: {
   shift_label: string;
   blind_closing: boolean;
   user_id: string;
+}): Promise<OpenCashSessionResult> {
+  // Abertura transacional no banco (38.14): valida terminal/operador e baixa
+  // pendências pending_cash (reembolso em dinheiro sem caixa) nesta gaveta.
+  const { data, error } = await supabase.rpc("open_cash_session_tx", {
+    _opening_amount: params.opening_amount,
+    _register_id: params.register_id ?? undefined,
+    _terminal_name: params.terminal_name,
+    _shift_label: params.shift_label,
+    _blind_closing: params.blind_closing,
+  });
+  if (error) throw error;
+  const result = (data || {}) as Record<string, unknown>;
+  return {
+    pendingCashSettledTotal: Number(result["pending_cash_settled_total"] || 0),
+    pendingCashRemaining: Number(result["pending_cash_remaining"] || 0),
+  };
+}
+
+export async function registerCashMovement(params: {
+  session_id: string;
+  kind: "sangria" | "suprimento";
+  amount: number;
+  reason?: string;
+  bank_account_id?: string | null;
 }): Promise<void> {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
-
-  // Garante que o mesmo terminal físico não esteja aberto em duplicidade
-  if (params.register_id) {
-    const { data: inUse } = await supabase
-      .from("cash_sessions")
-      .select("id")
-      .eq("company_id", companyId)
-      .eq("register_id", params.register_id)
-      .eq("status", "open")
-      .maybeSingle();
-
-    if (inUse) {
-      throw new Error(`O terminal "${params.terminal_name}" já possui um caixa aberto.`);
-    }
-  }
-
-  const { error } = await supabase.from("cash_sessions").insert({
-    company_id: companyId,
-    user_id: params.user_id,
-    register_id: params.register_id,
-    terminal_name: params.terminal_name,
-    shift_label: params.shift_label,
-    blind_closing: params.blind_closing,
-    opening_amount: params.opening_amount,
-    status: "open",
+  const { error } = await supabase.rpc("register_cash_movement_tx", {
+    _session_id: params.session_id,
+    _kind: params.kind,
+    _amount: params.amount,
+    _reason: params.reason || undefined,
+    _bank_account_id: params.bank_account_id ?? undefined,
   });
   if (error) throw error;
 }
@@ -129,22 +143,22 @@ export async function openCashSessionPro(params: {
 export async function closeCashSessionPro(params: {
   session_id: string;
   counted_amount: number;
-  expected_amount: number;
-  difference_amount: number;
   difference_justification: string | null;
-}): Promise<void> {
-  const { error } = await supabase
-    .from("cash_sessions")
-    .update({
-      closed_at: new Date().toISOString(),
-      status: "closed",
-      counted_amount: params.counted_amount,
-      expected_amount: params.expected_amount,
-      difference_amount: params.difference_amount,
-      difference_justification: params.difference_justification,
-    })
-    .eq("id", params.session_id);
+}): Promise<CloseCashSessionResult> {
+  // Fechamento no banco: esperado/diferença são recalculados e gravados
+  // pela RPC, nunca pelo frontend.
+  const { data, error } = await supabase.rpc("close_cash_session_tx", {
+    _session_id: params.session_id,
+    _counted_amount: params.counted_amount,
+    _justification: params.difference_justification ?? undefined,
+  });
   if (error) throw error;
+  const result = (data || {}) as Record<string, unknown>;
+  return {
+    expectedAmount: Number(result["expected_amount"] || 0),
+    countedAmount: Number(result["counted_amount"] || 0),
+    differenceAmount: Number(result["difference_amount"] || 0),
+  };
 }
 
 export async function reviewCashSessionByManager(

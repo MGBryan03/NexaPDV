@@ -1,4 +1,11 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import { buildProjection, computeDre, remainingAmount } from "@/lib/financial-rules";
+
+// Financeiro alimentado pelas operações (38.16): títulos nascem do checkout
+// (sale_remaining, recebível de cartão por parcela), do pedido online
+// (omnichannel_order), do recebimento de compra (supplier_payables) e da
+// reversão (sale_refund). Baixa, transferência e DRE são do banco (RPCs);
+// o frontend não ajusta saldo nem calcula resultado por conta própria.
 
 export interface CostCenterRecord {
   id: string;
@@ -18,6 +25,15 @@ export interface BankAccountRecord {
   active: boolean;
 }
 
+export type FinancialEntrySource =
+  | "manual"
+  | "supplier_payable"
+  | "customer_fiado"
+  | "sale_remaining"
+  | "sale_refund"
+  | "omnichannel_order"
+  | "omnichannel_refund";
+
 export interface FinancialEntryRecord {
   id: string;
   company_id: string;
@@ -30,14 +46,18 @@ export interface FinancialEntryRecord {
   party_name: string | null;
   document_number: string | null;
   amount: number;
+  settled_amount: number;
+  remaining_amount: number;
+  payment_method: string | null;
   due_date: string;
+  competence_date: string | null;
   paid: boolean;
   paid_at: string | null;
   reconciled: boolean;
   reconciled_at: string | null;
   notes: string | null;
   created_at: string;
-  source?: "manual" | "supplier_payable" | "customer_fiado";
+  source?: FinancialEntrySource;
 }
 
 export interface CardReceivableRecord {
@@ -47,23 +67,30 @@ export interface CardReceivableRecord {
   brand: string;
   modality: "debit" | "credit" | "credit_installment";
   installments: number;
+  installment_number: number;
+  installment_count: number;
   gross_amount: number;
   fee_percent: number;
+  fee_amount: number;
   net_amount: number;
+  settled_amount: number;
   expected_date: string;
   settled: boolean;
   settled_at: string | null;
   bank_account_id: string | null;
+  status: string;
   created_at: string;
 }
 
 export interface DreReportData {
   periodLabel: string;
   grossRevenue: number;
+  salesDiscounts: number;
+  refundsDeduction: number;
   otherIncome: number;
   deductionsAndTaxes: number;
   netRevenue: number;
-  cmv: number; // Custo da Mercadoria Vendida
+  cmv: number;
   grossProfit: number;
   grossMarginPercent: number;
   fixedExpenses: number;
@@ -72,6 +99,7 @@ export interface DreReportData {
   ebitda: number;
   netProfit: number;
   netMarginPercent: number;
+  onlineGrossRevenue: number;
   byCostCenter: Array<{ name: string; total: number }>;
 }
 
@@ -81,6 +109,31 @@ export interface CashFlowPoint {
   outflows: number;
   net: number;
   projectedBalance: number;
+}
+
+export interface PendingReconciliation {
+  kind: "pending_cash" | "pending_provider" | "omnichannel_refund";
+  allocation_id: string | null;
+  entry_id: string | null;
+  refund_id: string | null;
+  sale_id: string | null;
+  method: string | null;
+  amount: number;
+  description: string;
+  created_at: string;
+}
+
+export interface CashFlowRealized {
+  from: string;
+  to: string;
+  inflows: number;
+  outflows: number;
+  net: number;
+  byChannel: Array<{ channel: string; net: number; inflows: number; outflows: number }>;
+}
+
+function idempotencyKey(prefix: string): string {
+  return `${prefix}:${crypto.randomUUID()}`;
 }
 
 export async function listCostCenters(): Promise<CostCenterRecord[]> {
@@ -136,20 +189,14 @@ export async function createBankAccount(params: {
   bank_name?: string;
   initial_balance: number;
 }) {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
-
-  const bal = Number(params.initial_balance || 0);
-  const { error } = await supabase.from("bank_accounts").insert({
-    company_id: companyId,
-    name: params.name.trim(),
-    bank_name: params.bank_name?.trim() || null,
-    initial_balance: bal,
-    current_balance: bal,
-    active: true,
+  const { error } = await supabase.rpc("create_bank_account_tx", {
+    _name: params.name.trim(),
+    _bank_name: params.bank_name?.trim() || undefined,
+    _initial_balance: Number(params.initial_balance || 0),
   });
   if (error) throw error;
 }
+
 export async function listFinancialEntries(): Promise<FinancialEntryRecord[]> {
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
@@ -160,76 +207,113 @@ export async function listFinancialEntries(): Promise<FinancialEntryRecord[]> {
       .select("*")
       .eq("company_id", companyId)
       .order("due_date", { ascending: true }),
+    // Conta a pagar de fornecedor inteira (paga ou não): pagar não apaga a
+    // obrigação do histórico nem do DRE (custo entra pelo CMV).
     supabase
       .from("supplier_payables")
-      .select(
-        "id, company_id, supplier_name, description, amount, due_date, paid, paid_at, created_at",
-      )
+      .select("*")
       .eq("company_id", companyId)
-      .eq("paid", false),
+      .order("due_date", { ascending: true }),
+    // Fiado legado sem título sale_remaining (vendas anteriores à 38.13).
     supabase
       .from("sales")
-      .select("id, company_id, customer_name, total_amount, created_at, status, payment_method")
+      .select(
+        "id, company_id, customer_name, total, amount_paid, remaining_amount, created_at, status, payment_method",
+      )
       .eq("company_id", companyId)
       .eq("payment_method", "fiado")
       .neq("status", "cancelled"),
   ]);
 
   if (entriesRes.error) throw entriesRes.error;
+  if (payablesRes.error) throw payablesRes.error;
 
-  const manualEntries: FinancialEntryRecord[] = (
-    (entriesRes.data || []) as FinancialEntryRecord[]
-  ).map((item) => ({
-    ...item,
-    amount: Number(item.amount || 0),
-    source: "manual",
-  }));
+  const operationEntries: FinancialEntryRecord[] = (entriesRes.data || []).map((item) => {
+    const amount = Number(item.amount || 0);
+    const settled = Number(item.settled_amount || 0);
+    return {
+      ...item,
+      kind: item.kind as FinancialEntryRecord["kind"],
+      expense_type: item.expense_type as FinancialEntryRecord["expense_type"],
+      amount,
+      settled_amount: settled,
+      remaining_amount: remainingAmount({ amount, settledAmount: settled, paid: item.paid }),
+      source: (item.source as FinancialEntrySource | null) ?? "manual",
+    };
+  });
 
-  const supplierItems: FinancialEntryRecord[] = (payablesRes.data || []).map((p) => ({
-    id: `sp_${p.id}`,
-    company_id: p.company_id,
-    kind: "expense",
-    expense_type: "variable",
-    category: "Fornecedores / Compras",
-    cost_center_id: null,
-    bank_account_id: null,
-    description: p.description || `Compra Fornecedor: ${p.supplier_name || "Fornecedor"}`,
-    party_name: p.supplier_name || "Fornecedor",
-    document_number: null,
-    amount: Number(p.amount || 0),
-    due_date: p.due_date || new Date().toISOString().slice(0, 10),
-    paid: Boolean(p.paid),
-    paid_at: p.paid_at || null,
-    reconciled: false,
-    reconciled_at: null,
-    notes: "Origem: Contas a Pagar de Fornecedores",
-    created_at: p.created_at,
-    source: "supplier_payable",
-  }));
+  const titledSaleIds = new Set(
+    (entriesRes.data || [])
+      .filter((e) => e.source === "sale_remaining" && e.sale_id)
+      .map((e) => e.sale_id as string),
+  );
 
-  const fiadoItems: FinancialEntryRecord[] = (fiadoRes.data || []).map((s) => ({
-    id: `fiado_${s.id}`,
-    company_id: s.company_id as string,
-    kind: "income",
-    expense_type: "variable",
-    category: "Recebimento Fiado / Crediário",
-    cost_center_id: null,
-    bank_account_id: null,
-    description: `Venda Fiado — ${s.customer_name || "Cliente"}`,
-    party_name: s.customer_name || "Cliente",
-    document_number: String(s.id).slice(0, 8),
-    amount: Number(s.total_amount || 0),
-    due_date: String(s.created_at || new Date().toISOString()).slice(0, 10),
-    paid: false,
-    paid_at: null,
-    reconciled: false,
-    reconciled_at: null,
-    notes: "Origem: Venda PDV no Fiado",
-    created_at: s.created_at,
-    source: "customer_fiado",
-  }));
+  const supplierItems: FinancialEntryRecord[] = (payablesRes.data || []).map((p) => {
+    const amount = Number(p.amount || 0);
+    const settled = Number(p.settled_amount || 0);
+    return {
+      id: `sp_${p.id}`,
+      company_id: p.company_id,
+      kind: "expense",
+      expense_type: "variable",
+      category: "Fornecedores / Compras",
+      cost_center_id: null,
+      bank_account_id: p.bank_account_id,
+      description: p.description || `Compra Fornecedor: ${p.supplier_name || "Fornecedor"}`,
+      party_name: p.supplier_name || "Fornecedor",
+      document_number: p.document_number,
+      amount,
+      settled_amount: settled,
+      remaining_amount: remainingAmount({ amount, settledAmount: settled, paid: p.paid }),
+      payment_method: p.payment_method,
+      due_date: p.due_date || p.created_at.slice(0, 10),
+      competence_date: p.competence_date,
+      paid: Boolean(p.paid),
+      paid_at: p.paid_at || null,
+      reconciled: false,
+      reconciled_at: null,
+      notes: "Origem: Contas a Pagar de Fornecedores",
+      created_at: p.created_at,
+      source: "supplier_payable",
+    };
+  });
 
-  return [...manualEntries, ...supplierItems, ...fiadoItems].sort((a, b) =>
+  const fiadoItems: FinancialEntryRecord[] = (fiadoRes.data || [])
+    .filter((s) => !titledSaleIds.has(s.id))
+    .map((s) => {
+      const amount = Math.max(
+        Number(s.remaining_amount || 0) || Number(s.total || 0) - Number(s.amount_paid || 0),
+        0,
+      );
+      return {
+        id: `fiado_${s.id}`,
+        company_id: s.company_id as string,
+        kind: "income" as const,
+        expense_type: "variable" as const,
+        category: "Recebimento Fiado / Crediário",
+        cost_center_id: null,
+        bank_account_id: null,
+        description: `Venda Fiado — ${s.customer_name || "Cliente"}`,
+        party_name: s.customer_name || "Cliente",
+        document_number: String(s.id).slice(0, 8),
+        amount,
+        settled_amount: 0,
+        remaining_amount: amount,
+        payment_method: null,
+        due_date: String(s.created_at || new Date().toISOString()).slice(0, 10),
+        competence_date: String(s.created_at || "").slice(0, 10) || null,
+        paid: amount <= 0,
+        paid_at: null,
+        reconciled: false,
+        reconciled_at: null,
+        notes: "Origem: Venda PDV no Fiado (legado, sem título)",
+        created_at: s.created_at,
+        source: "customer_fiado" as const,
+      };
+    })
+    .filter((item) => item.amount > 0);
+
+  return [...operationEntries, ...supplierItems, ...fiadoItems].sort((a, b) =>
     a.due_date.localeCompare(b.due_date),
   );
 }
@@ -246,100 +330,150 @@ export async function createFinancialEntry(params: {
   amount: number;
   due_date: string;
   paid?: boolean;
+  payment_method?: string;
   notes?: string;
 }) {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
-
-  const amount = Number(params.amount || 0);
-  const paid = Boolean(params.paid);
-  const nowIso = new Date().toISOString();
-
-  const { error } = await supabase.from("financial_entries").insert({
-    company_id: companyId,
-    kind: params.kind,
-    expense_type: params.expense_type,
-    category: params.category.trim(),
-    cost_center_id: params.cost_center_id || null,
-    bank_account_id: params.bank_account_id || null,
-    description: params.description.trim(),
-    party_name: params.party_name?.trim() || null,
-    document_number: params.document_number?.trim() || null,
-    amount,
-    due_date: params.due_date,
-    paid,
-    paid_at: paid ? nowIso : null,
-    reconciled: false,
-    notes: params.notes?.trim() || null,
+  const { error } = await supabase.rpc("create_financial_entry_tx", {
+    _kind: params.kind,
+    _expense_type: params.expense_type,
+    _category: params.category.trim(),
+    _description: params.description.trim(),
+    _amount: Number(params.amount || 0),
+    _due_date: params.due_date,
+    _cost_center_id: params.cost_center_id || undefined,
+    _bank_account_id: params.bank_account_id || undefined,
+    _party_name: params.party_name?.trim() || undefined,
+    _document_number: params.document_number?.trim() || undefined,
+    _paid: Boolean(params.paid),
+    _payment_method: params.payment_method || undefined,
+    _notes: params.notes?.trim() || undefined,
+    _idempotency_key: idempotencyKey("entry"),
   });
-
   if (error) throw error;
-
-  if (paid && params.bank_account_id) {
-    await adjustBankAccountBalance(
-      params.bank_account_id,
-      params.kind === "income" ? amount : -amount,
-    );
-  }
 }
 
-export async function markEntryAsPaid(entry: FinancialEntryRecord, bankAccountId: string | null) {
-  const nowIso = new Date().toISOString();
+export interface SettleOptions {
+  amount?: number;
+  paymentMethod?: string;
+  evidenceReference?: string;
+}
 
+/**
+ * Baixa transacional no banco (parcial ou total), com modalidade registrada
+ * e efeito de caixa (conta vinculada ou gaveta) na mesma transação.
+ */
+export async function markEntryAsPaid(
+  entry: FinancialEntryRecord,
+  bankAccountId: string | null,
+  options: SettleOptions = {},
+) {
   if (entry.source === "supplier_payable") {
-    const rawId = entry.id.replace("sp_", "");
-    const { error } = await supabase
-      .from("supplier_payables")
-      .update({ paid: true, paid_at: nowIso })
-      .eq("id", rawId);
+    const { error } = await supabase.rpc("settle_supplier_payable_tx", {
+      _payable_id: entry.id.replace("sp_", ""),
+      _amount: options.amount,
+      _bank_account_id: bankAccountId || undefined,
+      _payment_method: options.paymentMethod || undefined,
+      _idempotency_key: idempotencyKey("payable-settle"),
+    });
     if (error) throw error;
-  } else if (entry.source === "customer_fiado") {
-    const rawId = entry.id.replace("fiado_", "");
-    const { error } = await supabase.from("sales").update({ status: "completed" }).eq("id", rawId);
-    if (error) throw error;
-  } else {
-    const { error } = await supabase
-      .from("financial_entries")
-      .update({
-        paid: true,
-        paid_at: nowIso,
-        bank_account_id: bankAccountId || entry.bank_account_id,
-      })
-      .eq("id", entry.id);
-    if (error) throw error;
+    return;
   }
 
-  const targetAccount = bankAccountId || entry.bank_account_id;
-  if (targetAccount) {
-    await adjustBankAccountBalance(
-      targetAccount,
-      entry.kind === "income" ? entry.amount : -entry.amount,
-    );
+  let entryId = entry.id;
+  if (entry.source === "customer_fiado") {
+    // Fiado legado ganha o título que faltava e baixa pelo caminho oficial.
+    const { data, error } = await supabase.rpc("create_sale_remaining_title_tx", {
+      _sale_id: entry.id.replace("fiado_", ""),
+    });
+    if (error) throw error;
+    const created = (data || {}) as { entry?: { id?: string } };
+    if (!created.entry?.id) throw new Error("Não foi possível gerar o título do fiado.");
+    entryId = created.entry.id;
   }
+
+  const { error } = await supabase.rpc("settle_financial_entry_tx", {
+    _entry_id: entryId,
+    _amount: options.amount,
+    _bank_account_id: bankAccountId || undefined,
+    _payment_method: options.paymentMethod || undefined,
+    _evidence_reference: options.evidenceReference || undefined,
+    _idempotency_key: idempotencyKey("entry-settle"),
+  });
+  if (error) throw error;
 }
 
 export async function toggleReconcileEntry(entryId: string, reconciled: boolean) {
-  const { error } = await supabase
-    .from("financial_entries")
-    .update({
-      reconciled,
-      reconciled_at: reconciled ? new Date().toISOString() : null,
-    })
-    .eq("id", entryId);
+  const { error } = await supabase.rpc("set_financial_entry_reconciled_tx", {
+    _entry_id: entryId,
+    _reconciled: reconciled,
+  });
   if (error) throw error;
 }
 
-async function adjustBankAccountBalance(accountId: string, delta: number) {
-  const { data, error } = await supabase
-    .from("bank_accounts")
-    .select("current_balance")
-    .eq("id", accountId)
-    .single();
-  if (error || !data) return;
-
-  const nextBalance = Number(data.current_balance || 0) + Number(delta || 0);
-  await supabase.from("bank_accounts").update({ current_balance: nextBalance }).eq("id", accountId);
+export async function transferBetweenAccounts(params: {
+  fromAccountId: string;
+  toAccountId: string;
+  amount: number;
+  description?: string;
+}) {
+  const { error } = await supabase.rpc("transfer_between_accounts_tx", {
+    _from_account_id: params.fromAccountId,
+    _to_account_id: params.toAccountId,
+    _amount: Number(params.amount || 0),
+    _description: params.description?.trim() || undefined,
+    _idempotency_key: idempotencyKey("transfer"),
+  });
+  if (error) throw error;
 }
+
+export async function listPendingReconciliations(): Promise<PendingReconciliation[]> {
+  const { data, error } = await supabase.rpc("list_pending_reconciliations", {});
+  if (error) throw error;
+  return ((data || []) as unknown as PendingReconciliation[]).map((item) => ({
+    ...item,
+    amount: Number(item.amount || 0),
+  }));
+}
+
+export async function settlePendingProviderRefund(params: {
+  allocationId: string;
+  evidenceReference: string;
+  bankAccountId?: string | null;
+}) {
+  const { error } = await supabase.rpc("settle_pending_provider_refund_tx", {
+    _allocation_id: params.allocationId,
+    _evidence_reference: params.evidenceReference.trim(),
+    _bank_account_id: params.bankAccountId || undefined,
+  });
+  if (error) throw error;
+}
+
+export async function getCashFlowRealized(
+  fromIso: string,
+  toIso: string,
+): Promise<CashFlowRealized> {
+  const { data, error } = await supabase.rpc("get_cash_flow_realized", {
+    _from: fromIso,
+    _to: toIso,
+  });
+  if (error) throw error;
+  const result = (data || {}) as Record<string, unknown>;
+  const channels = (result["by_channel"] || []) as Array<Record<string, unknown>>;
+  return {
+    from: String(result["from"] || fromIso),
+    to: String(result["to"] || toIso),
+    inflows: Number(result["inflows"] || 0),
+    outflows: Number(result["outflows"] || 0),
+    net: Number(result["net"] || 0),
+    byChannel: channels.map((c) => ({
+      channel: String(c["channel"] || ""),
+      net: Number(c["net"] || 0),
+      inflows: Number(c["inflows"] || 0),
+      outflows: Number(c["outflows"] || 0),
+    })),
+  };
+}
+
 export async function listCardReceivables(): Promise<CardReceivableRecord[]> {
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
@@ -348,14 +482,18 @@ export async function listCardReceivables(): Promise<CardReceivableRecord[]> {
     .from("card_receivables")
     .select("*")
     .eq("company_id", companyId)
+    .neq("status", "cancelled")
     .order("expected_date", { ascending: true });
 
   if (error) throw error;
-  return ((data || []) as CardReceivableRecord[]).map((c) => ({
+  return (data || []).map((c) => ({
     ...c,
+    modality: c.modality as CardReceivableRecord["modality"],
     gross_amount: Number(c.gross_amount || 0),
     fee_percent: Number(c.fee_percent || 0),
+    fee_amount: Number(c.fee_amount || 0),
     net_amount: Number(c.net_amount || 0),
+    settled_amount: Number(c.settled_amount || 0),
   }));
 }
 
@@ -370,6 +508,9 @@ export async function createCardReceivable(params: {
 }) {
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
+  if (params.sale_id) {
+    throw new Error("Recebível de venda nasce do checkout, não de cadastro manual.");
+  }
 
   const gross = Number(params.gross_amount || 0);
   const fee = Number(params.fee_percent || 0);
@@ -377,15 +518,17 @@ export async function createCardReceivable(params: {
 
   const { error } = await supabase.from("card_receivables").insert({
     company_id: companyId,
-    sale_id: params.sale_id || null,
+    sale_id: null,
     brand: params.brand.trim() || "Cartão",
     modality: params.modality,
     installments: Math.max(1, Number(params.installments || 1)),
     gross_amount: gross,
     fee_percent: fee,
+    fee_amount: Number((gross - net).toFixed(2)),
     net_amount: net,
     expected_date: params.expected_date,
     settled: false,
+    status: "pending",
   });
 
   if (error) throw error;
@@ -395,140 +538,67 @@ export async function settleCardReceivable(
   receivable: CardReceivableRecord,
   bankAccountId: string | null,
 ) {
-  const { error } = await supabase
-    .from("card_receivables")
-    .update({
-      settled: true,
-      settled_at: new Date().toISOString(),
-      bank_account_id: bankAccountId,
-    })
-    .eq("id", receivable.id);
-
+  const { error } = await supabase.rpc("settle_card_receivable_tx", {
+    _receivable_id: receivable.id,
+    _bank_account_id: bankAccountId || undefined,
+    _idempotency_key: idempotencyKey("card-settle"),
+  });
   if (error) throw error;
-
-  if (bankAccountId) {
-    await adjustBankAccountBalance(bankAccountId, receivable.net_amount);
-  }
 }
 
-export async function buildDreReport(
-  monthYear: string,
-  entries: FinancialEntryRecord[],
-  costCenters: CostCenterRecord[],
-  cardReceivables: CardReceivableRecord[],
-): Promise<DreReportData> {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
-
+/**
+ * DRE única do banco (vw_managerial_dre_summary via get_dre_report):
+ * competência no fuso da empresa, devolução como dedução de receita,
+ * CMV pelo custo histórico. Sem cálculo paralelo no frontend.
+ */
+export async function buildDreReport(monthYear: string): Promise<DreReportData> {
+  const { data, error } = await supabase.rpc("get_dre_report", { _month: monthYear });
+  if (error) throw error;
+  const dre = (data || {}) as Record<string, unknown>;
+  const num = (key: string) => Number(dre[key] || 0);
   const [yearStr, monthStr] = monthYear.split("-");
-  const startIso = `${yearStr}-${monthStr}-01T00:00:00.000Z`;
-  const nextMonthDate = new Date(Number(yearStr), Number(monthStr), 1);
-  const endIso = nextMonthDate.toISOString();
 
-  const [salesRes, saleItemsRes] = await Promise.all([
-    supabase
-      .from("sales")
-      .select("id, total_amount, discount_amount, payment_status, created_at")
-      .eq("company_id", companyId)
-      .gte("created_at", startIso)
-      .lt("created_at", endIso),
-    supabase
-      .from("sale_items")
-      .select("quantity, cost_price, sale_id, created_at, sales!inner(company_id)")
-      .eq("sales.company_id", companyId)
-      .gte("created_at", startIso)
-      .lt("created_at", endIso),
-  ]);
-
-  // discount_amount/payment_status (sales) e created_at (sale_items) não
-  // constam nos tipos gerados; a query é mantida como está e as linhas são
-  // tipadas localmente com os campos consumidos abaixo.
-  const sales = (
-    (salesRes.data || []) as unknown as Array<{
-      payment_status: string;
-      total_amount: number;
-    }>
-  ).filter((s) => s.payment_status !== "cancelled");
-  const grossRevenue = sales.reduce((acc: number, s) => acc + Number(s.total_amount || 0), 0);
-
-  const cmv = (
-    (saleItemsRes.data || []) as unknown as Array<{
-      quantity: number;
-      cost_price: number | null;
-    }>
-  ).reduce(
-    (acc: number, item) => acc + Number(item.quantity || 0) * Number(item.cost_price || 0),
-    0,
-  );
-
-  const monthEntries = entries.filter((e) => e.due_date.startsWith(monthYear));
-
-  const otherIncome = monthEntries
-    .filter((e) => e.kind === "income" && e.source === "manual")
-    .reduce((acc, e) => acc + e.amount, 0);
-
-  const deductionsAndTaxes = monthEntries
-    .filter((e) => e.kind === "expense" && e.expense_type === "tax")
-    .reduce((acc, e) => acc + e.amount, 0);
-
-  const netRevenue = grossRevenue + otherIncome - deductionsAndTaxes;
-  const grossProfit = netRevenue - cmv;
-  const grossMarginPercent = netRevenue > 0 ? (grossProfit / netRevenue) * 100 : 0;
-
-  const fixedExpenses = monthEntries
-    .filter(
-      (e) => e.kind === "expense" && (e.expense_type === "fixed" || e.expense_type === "payroll"),
-    )
-    .reduce((acc, e) => acc + e.amount, 0);
-
-  const variableExpenses = monthEntries
-    .filter((e) => e.kind === "expense" && e.expense_type === "variable")
-    .reduce((acc, e) => acc + e.amount, 0);
-
-  const cardFees = cardReceivables
-    .filter((c) => c.expected_date.startsWith(monthYear))
-    .reduce((acc, c) => acc + Math.max(0, c.gross_amount - c.net_amount), 0);
-
-  const ebitda = grossProfit - fixedExpenses - variableExpenses - cardFees;
-  const netProfit = ebitda;
-  const netMarginPercent = netRevenue > 0 ? (netProfit / netRevenue) * 100 : 0;
-
-  const ccMap = new Map<string, string>();
-  costCenters.forEach((cc) => ccMap.set(cc.id, cc.name));
-
-  const groupedCC = new Map<string, number>();
-  monthEntries
-    .filter((e) => e.kind === "expense")
-    .forEach((e) => {
-      const label = e.cost_center_id
-        ? ccMap.get(e.cost_center_id) || "Sem Centro"
-        : "Sem Centro de Custo";
-      groupedCC.set(label, (groupedCC.get(label) || 0) + e.amount);
-    });
-
-  const byCostCenter = Array.from(groupedCC.entries())
-    .map(([name, total]) => ({ name, total }))
-    .sort((a, b) => b.total - a.total);
+  const computed = computeDre({
+    grossRevenue: num("gross_revenue"),
+    salesDiscounts: num("sales_discounts"),
+    refundsDeduction: num("refunds_deduction"),
+    otherIncome: num("other_income"),
+    taxes: num("taxes"),
+    cmv: num("cmv_cost"),
+    fixedExpenses: num("fixed_expenses"),
+    variableExpenses: num("variable_expenses"),
+    cardFees: num("card_fees"),
+  });
 
   return {
     periodLabel: `${monthStr}/${yearStr}`,
-    grossRevenue,
-    otherIncome,
-    deductionsAndTaxes,
-    netRevenue,
-    cmv,
-    grossProfit,
-    grossMarginPercent,
-    fixedExpenses,
-    variableExpenses,
-    cardFees,
-    ebitda,
-    netProfit,
-    netMarginPercent,
-    byCostCenter,
+    grossRevenue: num("gross_revenue"),
+    salesDiscounts: num("sales_discounts"),
+    refundsDeduction: num("refunds_deduction"),
+    otherIncome: num("other_income"),
+    deductionsAndTaxes: num("taxes"),
+    netRevenue: num("net_revenue"),
+    cmv: num("cmv_cost"),
+    grossProfit: num("gross_profit"),
+    grossMarginPercent: computed.grossMarginPercent,
+    fixedExpenses: num("fixed_expenses"),
+    variableExpenses: num("variable_expenses"),
+    cardFees: num("card_fees"),
+    ebitda: computed.netProfit,
+    netProfit: computed.netProfit,
+    netMarginPercent: computed.netMarginPercent,
+    onlineGrossRevenue: num("online_gross_revenue"),
+    byCostCenter: ((dre["by_cost_center"] || []) as Array<Record<string, unknown>>).map((cc) => ({
+      name: String(cc["name"] || "Sem Centro de Custo"),
+      total: Number(cc["total"] || 0),
+    })),
   };
 }
 
+/**
+ * Projeção de fluxo (previsão): títulos em aberto pelo saldo restante,
+ * vencidos entram hoje. Separada do fluxo realizado (getCashFlowRealized).
+ */
 export function buildCashFlowProjection(
   daysAhead: number,
   accounts: BankAccountRecord[],
@@ -538,40 +608,25 @@ export function buildCashFlowProjection(
   const initialBalance = accounts
     .filter((a) => a.active)
     .reduce((acc, a) => acc + a.current_balance, 0);
+  const todayIso = new Date().toISOString().slice(0, 10);
 
-  const points: CashFlowPoint[] = [];
-  let running = initialBalance;
-  const today = new Date();
-
-  for (let i = 0; i <= daysAhead; i++) {
-    const d = new Date(today);
-    d.setDate(today.getDate() + i);
-    const isoDate = d.toISOString().slice(0, 10);
-
-    const dayInflowsEntries = entries
-      .filter((e) => !e.paid && e.kind === "income" && e.due_date === isoDate)
-      .reduce((acc, e) => acc + e.amount, 0);
-
-    const dayInflowsCards = cardReceivables
-      .filter((c) => !c.settled && c.expected_date === isoDate)
-      .reduce((acc, c) => acc + c.net_amount, 0);
-
-    const dayOutflows = entries
-      .filter((e) => !e.paid && e.kind === "expense" && e.due_date === isoDate)
-      .reduce((acc, e) => acc + e.amount, 0);
-
-    const inflows = dayInflowsEntries + dayInflowsCards;
-    const net = inflows - dayOutflows;
-    running += net;
-
-    points.push({
-      date: isoDate,
-      inflows,
-      outflows: dayOutflows,
-      net,
-      projectedBalance: running,
-    });
-  }
-
-  return points;
+  return buildProjection({
+    daysAhead,
+    initialBalance,
+    todayIso,
+    titles: entries.map((e) => ({
+      kind: e.kind,
+      amount: e.amount,
+      settledAmount: e.settled_amount,
+      paid: e.paid,
+      dueDate: e.due_date,
+    })),
+    cardReceivables: cardReceivables.map((c) => ({
+      netAmount: c.net_amount,
+      settledAmount: c.settled_amount,
+      settled: c.settled,
+      expectedDate: c.expected_date,
+      status: c.status,
+    })),
+  });
 }
