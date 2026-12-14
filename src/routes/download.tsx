@@ -12,22 +12,23 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { env } from "@/lib/env";
 
 export const Route = createFileRoute("/download")({
   component: DownloadDesktopPage,
 });
 
-const APP_VERSION = "1.0.0";
+const APP_VERSION = env.version;
 const INSTALLER_URL = "https://github.com";
 
 const CHANGELOG = [
   {
-    version: "1.0.0",
+    version: APP_VERSION,
     date: "Dezembro 2026",
     highlights: [
-      "Instalador oficial Windows 10/11 (x64) com atualização automática em segundo plano.",
-      "Banco de dados SQLite local embutido para operação 100% offline no caixa.",
-      "Impressão silenciosa direta em impressoras térmicas 80mm e 58mm (Caixa e Cozinha).",
+      "Instalador Windows 10/11 (x64). Atualizações são baixadas em segundo plano e instaladas somente com confirmação do operador, nunca durante uma venda.",
+      "Banco local embutido para operação offline no caixa após o provisionamento (sujeito à homologação física do terminal).",
+      "Impressão silenciosa em impressoras térmicas 80mm e 58mm — compatibilidade por modelo depende de homologação física; nenhum modelo é anunciado como compatível sem teste.",
       "Inicialização automática opcional junto com o Windows e diagnóstico da estação.",
     ],
   },

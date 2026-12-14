@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, net } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -13,7 +13,23 @@ if (!gotSingleInstanceLock) {
 
 const isDev = !app.isPackaged;
 const LOCAL_SCHEMA_VERSION = 2;
-const HOSTINGER_DOWNLOADS_BASE = process.env.NEXAPDV_UPDATE_BASE_URL || "https://nexapdv.tech";
+// Fase 39.17: a base de updates só pode ser HTTPS (ou HTTP em loopback,
+// para homologação local). Qualquer outro valor é ignorado e cai no
+// domínio oficial — um env adulterado não pode apontar o updater para
+// um servidor arbitrário em texto claro.
+function resolveUpdateBaseUrl(raw) {
+  const fallback = "https://nexapdv.tech";
+  if (!raw) return fallback;
+  try {
+    const u = new URL(raw);
+    const loopback = u.hostname === "127.0.0.1" || u.hostname === "localhost";
+    if (u.protocol === "https:" || (u.protocol === "http:" && loopback)) {
+      return raw.replace(/\/+$/, "");
+    }
+  } catch {}
+  return fallback;
+}
+const HOSTINGER_DOWNLOADS_BASE = resolveUpdateBaseUrl(process.env.NEXAPDV_UPDATE_BASE_URL);
 const HOSTINGER_CHANGELOG_URL = "https://nexapdv.tech";
 
 const userDataDir = app.getPath("userData");
@@ -36,6 +52,9 @@ try {
 // candidato a exclusão após homologação no Windows.
 
 let isCriticalOperationActive = false;
+// Fase 39.17: versão já baixada e verificada pelo electron-updater
+// (sha512 do latest.yml). installUpdateNow só instala se houver uma.
+let downloadedUpdateVersion = null;
 
 function sanitizeLogText(raw) {
   return String(raw || "")
@@ -98,14 +117,23 @@ function saveConfig(next) {
 function backupLocalDataBeforeUpdate() {
   try {
     const stamp = `${app.getVersion()}-${Date.now()}`;
-    const filesToBackup = fs
-      .readdirSync(userDataDir)
-      .filter((f) => f.endsWith(".db") || f.endsWith(".sqlite") || f.endsWith(".json"));
-    for (const file of filesToBackup) {
-      const src = path.join(userDataDir, file);
-      if (fs.statSync(src).isFile()) {
-        fs.copyFileSync(src, path.join(backupsDir, `${stamp}_${file}`));
-      }
+    // Inclui o subdiretório do banco offline (nexapdv-offline/*.sqlite),
+    // que a versão anterior NÃO copiava (só o nível raiz do userData).
+    const collect = (dir, prefix) =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const rel = prefix ? `${prefix}_${entry.name}` : entry.name;
+        if (entry.isDirectory()) {
+          return entry.name === "backups" || entry.name === "logs"
+            ? []
+            : collect(path.join(dir, entry.name), rel);
+        }
+        return /\.(db|sqlite|json)$/.test(entry.name)
+          ? [{ src: path.join(dir, entry.name), dest: `${stamp}_${rel}` }]
+          : [];
+      });
+    const filesToBackup = collect(userDataDir, "");
+    for (const { src, dest } of filesToBackup) {
+      fs.copyFileSync(src, path.join(backupsDir, dest));
     }
     writeLog(
       "INFO",
@@ -622,12 +650,33 @@ ipcMain.handle("desktop:runDiagnostics", async (event) => {
   const cfg = readConfig();
   const printers = mainWindow ? await mainWindow.webContents.getPrintersAsync() : [];
   const def = printers.find((p) => p.isDefault);
+  // Fase 39.19: valores medidos, não fixos. internetOnline vem do
+  // Electron (net.isOnline); dbOk reflete o motor offline carregado e
+  // as filas locais legíveis; queuePending conta operações não
+  // sincronizadas nas filas queue_*.json.
+  let queuePending = 0;
+  let queuesReadable = true;
+  try {
+    for (const f of fs
+      .readdirSync(userDataDir)
+      .filter((x) => x.startsWith("queue_") && x.endsWith(".json"))) {
+      const list = JSON.parse(fs.readFileSync(path.join(userDataDir, f), "utf8"));
+      queuePending += (Array.isArray(list) ? list : []).filter(
+        (i) => i.status !== "synced" && i.status !== "duplicate_ignored",
+      ).length;
+    }
+  } catch {
+    queuesReadable = false;
+  }
   return {
     checkedAt: new Date().toISOString(),
     appVersion: app.getVersion(),
     osVersion: `${os.type()} ${os.release()} (${os.arch()})`,
-    internetOnline: true,
-    dbOk: true,
+    internetOnline: net.isOnline(),
+    dbOk: Boolean(offlineDb) && queuesReadable,
+    queuePending,
+    criticalOperationActive: isCriticalOperationActive,
+    downloadedUpdateVersion,
     dbEngine: offlineDb ? "sqlite-local" : "local-storage",
     schemaVersion: LOCAL_SCHEMA_VERSION,
     terminalId: cfg.terminalId,
@@ -723,7 +772,20 @@ ipcMain.handle("desktop:installUpdateNow", (event) => {
       error: "Finalize a venda ou operação crítica atual antes de reiniciar para atualizar.",
     };
   }
-  backupLocalDataBeforeUpdate();
+  if (!downloadedUpdateVersion) {
+    return {
+      ok: false,
+      error:
+        "Nenhuma atualização baixada ainda. Verifique atualizações e aguarde o download concluir.",
+    };
+  }
+  if (!backupLocalDataBeforeUpdate()) {
+    return {
+      ok: false,
+      error:
+        "Backup preventivo dos dados locais falhou; atualização cancelada para preservar os dados.",
+    };
+  }
   autoUpdater.quitAndInstall();
   return { ok: true };
 });
@@ -739,14 +801,22 @@ app.whenReady().then(async () => {
     autoUpdater.on("checking-for-update", () =>
       mainWindow?.webContents.send("desktop:updateStatus", { status: "checking" }),
     );
-    autoUpdater.on("update-available", (info) =>
+    autoUpdater.on("update-available", (info) => {
       mainWindow?.webContents.send("desktop:updateStatus", {
         status: "available",
         version: info.version,
         releaseNotes: info.releaseNotes || null,
         changelogUrl: HOSTINGER_CHANGELOG_URL,
-      }),
-    );
+      });
+      // Fase 39.17: autoDownload=false e ninguém chamava downloadUpdate —
+      // a atualização era anunciada mas nunca baixada, e o botão de
+      // instalar nunca aparecia. Baixar em segundo plano não interrompe
+      // a operação; instalar continua manual e bloqueado durante
+      // operação crítica (desktop:installUpdateNow).
+      autoUpdater
+        .downloadUpdate()
+        .catch((err) => writeLog("ERROR", `Falha ao baixar atualização: ${err.message}`));
+    });
     autoUpdater.on("download-progress", (p) =>
       mainWindow?.webContents.send("desktop:updateStatus", {
         status: "downloading",
@@ -754,6 +824,7 @@ app.whenReady().then(async () => {
       }),
     );
     autoUpdater.on("update-downloaded", (info) => {
+      downloadedUpdateVersion = info.version;
       backupLocalDataBeforeUpdate();
       mainWindow?.webContents.send("desktop:updateStatus", {
         status: "downloaded",

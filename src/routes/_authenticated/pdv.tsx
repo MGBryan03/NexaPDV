@@ -339,6 +339,19 @@ function PDVPage() {
   const [paid, setPaid] = useState("");
   const [discount, setDiscount] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // Fase 39.17: avisa o processo principal do Electron enquanto há
+  // venda em andamento (carrinho, pagamento aberto ou envio), para a
+  // instalação de atualização nunca reiniciar no meio da operação.
+  // Fora do desktop, window.nexaDesktop é undefined e nada acontece.
+  useEffect(() => {
+    const critical = cart.length > 0 || payOpen || busy;
+    void window.nexaDesktop?.setCriticalOperation(critical).catch(() => {});
+    return () => {
+      void window.nexaDesktop?.setCriticalOperation(false).catch(() => {});
+    };
+  }, [cart.length, payOpen, busy]);
+
   const [customerName, setCustomerName] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");

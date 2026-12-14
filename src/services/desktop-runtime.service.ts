@@ -56,6 +56,9 @@ export interface DesktopDiagnosticsResult {
   configuredPrinter?: string | null;
   memoryMb: number;
   uptimeSec: number;
+  queuePending?: number;
+  criticalOperationActive?: boolean;
+  downloadedUpdateVersion?: string | null;
 }
 
 export interface DesktopUpdateStatus {

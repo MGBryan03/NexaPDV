@@ -1,0 +1,116 @@
+# =============================================================================
+# NexaPDV — Quality Gate completo (Fase 39.18)
+#
+# COMO APLICAR (Miguel): a integração do GitHub usada pelo agente não tem
+# permissão `workflows` (403), então este arquivo vive em docs/ci/ e NÃO
+# está ativo. Para ativar, copie-o para .github/workflows/ci-quality-gate.yml
+# (substituindo o atual, que roda Node 20) e faça commit/push com a sua conta.
+# Depois, em Settings > Branches, marque os jobs abaixo como required
+# status checks da main — é isso que faz "falha crítica bloqueia o merge".
+# Segredos opcionais (Settings > Secrets > Actions) para o E2E autenticado:
+# E2E_USER_EMAIL / E2E_USER_PASSWORD (usuário de HOMOLOGAÇÃO, nunca produção).
+# Sem eles, o fluxo autenticado é skipped com motivo e o restante roda.
+# =============================================================================
+name: NexaPDV Quality Gate (Fase 39)
+
+on:
+  push:
+    branches: [main, develop, "release/**"]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: quality-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Install, Typecheck, Lint, Unitários, Build & Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Node 22 (engines >=22.12.0)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Instalação reproduzível
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint (0 erros)
+        run: npm run lint
+      - name: Testes unitários + cobertura
+        run: npm run test:coverage
+      - name: Build de produção
+        run: npm run build
+      - name: Ordenação das migrations
+        run: ls -1 supabase/migrations/*.sql | sort -c
+      - name: Auditoria de dependências (high/critical bloqueia)
+        run: npm audit --audit-level=high
+      - name: Relatório (cobertura)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  database:
+    name: Banco isolado, Migrations, RLS, Integração & Concorrência
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      # Integração/RLS/idempotência: as 52 migrations reais aplicadas num
+      # Postgres embarcado (PGlite) dentro do Vitest — banco isolado,
+      # descartável, sem tocar nenhum Supabase.
+      - name: Integração + RLS + desempenho (PGlite, migrations reais)
+        run: >-
+          npx vitest run
+          src/test/phase39-integration.test.ts
+          src/test/phase39-performance.test.ts
+          src/test/phase38-homologation.test.ts
+      # Concorrência verdadeira: PostgreSQL real descartável com clientes
+      # paralelos (script da Unidade 3; dependências ad hoc --no-save).
+      - name: Concorrência em PostgreSQL real (70 cenários)
+        run: |
+          npm install --no-save embedded-postgres pg
+          node scripts/phase39-real-pg-concurrency.mjs
+
+  e2e:
+    name: Playwright (rotas públicas, viewports, fluxo autenticado se houver credencial)
+    runs-on: ubuntu-latest
+    env:
+      E2E_USER_EMAIL: ${{ secrets.E2E_USER_EMAIL }}
+      E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Chromium do Playwright
+        run: npx playwright install --with-deps chromium
+      - name: E2E
+        run: npm run test:e2e
+      - name: Relatório Playwright
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14

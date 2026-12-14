@@ -335,6 +335,15 @@ As versões deverão ser acompanhadas de documentação e histórico de alteraç
 
 ---
 
+## Documentação de instalação e homologação (Fase 39)
+
+- Instalação reproduzível só com o repositório: `docs/INSTALACAO-REPRODUZIVEL.md`
+- Checklists físicos Windows/periféricos: `docs/FASE39-CHECKLISTS-FISICOS-WINDOWS-PERIFERICOS.md`
+- Atualizações, CI e monitoramento: `docs/FASE39-UNIDADE5-ATUALIZACOES-CI-MONITORAMENTO.md`
+- Relatório de evidências da Fase 39: `docs/FASE39-RELATORIO-EVIDENCIAS.md`
+
+---
+
 ## Licenciamento
 
 O NexaPDV é um software proprietário destinado à utilização comercial mediante autorização e contratação.
