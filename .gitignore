@@ -45,3 +45,7 @@ nul
 supabase/.temp/
 supabase/.branches/
 backups/*.dump
+
+# Playwright
+test-results/
+playwright-report/

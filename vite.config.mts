@@ -10,6 +10,10 @@ export default defineConfig({
     port: 8181,
     strictPort: true,
   },
+  preview: {
+    port: 8181,
+    strictPort: true,
+  },
   plugins: [
     tsConfigPaths({
       projects: ["./tsconfig.json"],

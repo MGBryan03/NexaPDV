@@ -4,6 +4,9 @@
   "main": "electron/main.cjs",
   "private": true,
   "sideEffects": false,
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
@@ -18,18 +21,18 @@
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
     "audit:deps": "npm audit --audit-level=high",
-    "desktop:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
-    "desktop:dist": "electron-builder --win nsis --x64 --config.directories.output=release-hostinger",
+    "desktop:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:8181 && electron .\"",
+    "desktop:dist": "vite build && electron-builder --win nsis --x64 --config.directories.output=release-hostinger",
     "desktop:publish": "vite build && electron-builder --win nsis --x64 --publish always",
     "build:staging": "vite build --mode staging",
-    "env:verify-staging": "tsx scripts/provision-staging.ts"
+    "env:verify-staging": "tsx scripts/provision-staging.ts",
+    "test:e2e:install": "playwright install chromium"
   },
   "overrides": {
     "rolldown": "1.2.1",
     "tar": "^8.0.2"
   },
   "dependencies": {
-    "@hookform/resolvers": "^5.2.2",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",
     "@radix-ui/react-aspect-ratio": "^1.1.8",
@@ -57,15 +60,12 @@
     "@radix-ui/react-toggle-group": "^1.1.11",
     "@radix-ui/react-tooltip": "^1.2.8",
     "@supabase/supabase-js": "^2.117.3",
-    "@tailwindcss/vite": "^4.2.1",
     "@tanstack/react-query": "^5.101.1",
     "@tanstack/react-router": "1.170.41",
     "@tanstack/react-start": "1.168.60",
-    "@tanstack/router-plugin": "1.168.42",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
-    "date-fns": "^4.1.0",
     "electron-updater": "^6.8.11",
     "embla-carousel-react": "^8.6.0",
     "input-otp": "^1.4.2",
@@ -80,15 +80,15 @@
     "recharts": "^2.15.4",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.5.0",
-    "tailwindcss": "^4.2.1",
     "tw-animate-css": "^1.3.4",
     "vaul": "^1.1.2",
-    "vite-tsconfig-paths": "^6.0.2",
     "zod": "^4.6.6"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
     "@eslint/js": "^9.32.0",
+    "@playwright/test": "^1.66.0",
+    "@tailwindcss/vite": "^4.2.1",
     "@testing-library/jest-dom": "^6.6.0",
     "@testing-library/react": "^16.0.0",
     "@types/node": "^22.16.5",
@@ -111,43 +111,14 @@
     "globals": "^15.15.0",
     "jsdom": "^20.0.3",
     "nitro": "3.0.260603-beta",
-    "postgres": "^3.4.9",
     "prettier": "^3.7.3",
+    "tailwindcss": "^4.2.1",
+    "tsx": "^4.23.15",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.56.1",
     "vite": "8.1.6",
+    "vite-tsconfig-paths": "^6.0.2",
     "vitest": "^4.1.10",
     "wait-on": "^8.0.5"
-  },
-  "build": {
-    "appId": "com.nexapdv.desktop",
-    "productName": "NexaPDV",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "electron/**/*",
-      "public/favicon.ico",
-      "package.json"
-    ],
-    "win": {
-      "icon": "public/favicon.ico",
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "artifactName": "NexaPDV-Setup-${version}.${ext}"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "NexaPDV"
-    }
   }
 }

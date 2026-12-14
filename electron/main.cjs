@@ -27,13 +27,13 @@ fs.mkdirSync(logsDir, { recursive: true });
 fs.mkdirSync(backupsDir, { recursive: true });
 
 let offlineDb = null;
-let desktopRuntime = null;
 try {
   offlineDb = require("./offline-db.cjs");
 } catch {}
-try {
-  desktopRuntime = require("./desktop-runtime.cjs");
-} catch {}
+// NOTA (Fase 39): electron/desktop-runtime.cjs é legado não utilizado —
+// nenhum export dele era chamado e os canais IPC kebab-case dele nunca
+// foram registrados. O require foi removido; o arquivo fica como
+// candidato a exclusão após homologação no Windows.
 
 let isCriticalOperationActive = false;
 
@@ -131,6 +131,9 @@ let mainWindow = null;
 let activeAppBaseUrl = null;
 
 async function startLocalServerIfNeeded() {
+  // Em desenvolvimento o renderer é o Vite (porta 8181, ver vite.config.mts
+  // e script desktop:dev). Nunca servir um .output antigo por cima dele.
+  if (isDev) return null;
   const http = require("http");
   const serverEntry = path.join(__dirname, "..", ".output", "server", "index.mjs");
   const publicDir = path.join(__dirname, "..", ".output", "public");
@@ -218,7 +221,10 @@ async function startLocalServerIfNeeded() {
   return null;
 }
 
-const HOSTED_APP_URL = "https://nexapdv.tech";
+// O app empacotado roda 100% do bundle local (.output/dist). Não há
+// fallback para o site hospedado: sem bundle local, mostramos a tela
+// local de erro (data:) em vez de carregar https://nexapdv.tech.
+// O domínio hospedado continua usado só para updates/changelog.
 
 async function createWindow() {
   const hadUncleanExit = fs.existsSync(crashMarkerFile);
@@ -246,12 +252,12 @@ async function createWindow() {
       nodeIntegration: false,
       webSecurity: true,
       allowRunningInsecureContent: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
   const localAppUrl = await startLocalServerIfNeeded();
-  activeAppBaseUrl = localAppUrl || (isDev ? "http://localhost:8181" : HOSTED_APP_URL);
+  activeAppBaseUrl = localAppUrl || (isDev ? "http://localhost:8181" : null);
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) {
@@ -265,7 +271,6 @@ async function createWindow() {
       targetUrl.startsWith("http://127.0.0.1") ||
       targetUrl.startsWith("http://localhost") ||
       targetUrl.startsWith("file://") ||
-      targetUrl.startsWith(HOSTED_APP_URL) ||
       targetUrl.includes("supabase.co") ||
       targetUrl.startsWith("data:");
     if (!allowed) {
@@ -278,7 +283,7 @@ async function createWindow() {
 
   mainWindow.webContents.on("render-process-gone", () => {
     writeLog("WARN", "Render process reiniciado automaticamente após falha.");
-    setTimeout(() => mainWindow?.loadURL(activeAppBaseUrl), 1000);
+    if (activeAppBaseUrl) setTimeout(() => mainWindow?.loadURL(activeAppBaseUrl), 1000);
   });
 
   mainWindow.webContents.on("did-fail-load", (_event, errorCode, errorDescription) => {
@@ -290,16 +295,26 @@ async function createWindow() {
         <div style="text-align:center;max-width:440px;padding:32px;background:#0d1e3d;border-radius:16px;border:1px solid #1e293b;">
           <h2 style="margin-top:0;color:#10b981;">NexaPDV Desktop (Modo Offline)</h2>
           <p style="color:#cbd5e1;font-size:14px;">O runtime local não pôde ser iniciado automaticamente. Execute o build local do pacote desktop ou verifique a conexão de rede.</p>
-          <button onclick="location.href='${activeAppBaseUrl}'" style="margin-top:16px;background:#10b981;color:#042f2e;border:none;padding:12px 24px;border-radius:10px;font-weight:bold;cursor:pointer;">
-            Tentar Novamente
-          </button>
+          ${
+            activeAppBaseUrl
+              ? `<button onclick="location.href='${activeAppBaseUrl}'" style="margin-top:16px;background:#10b981;color:#042f2e;border:none;padding:12px 24px;border-radius:10px;font-weight:bold;cursor:pointer;">Tentar Novamente</button>`
+              : `<p style="color:#fca5a5;font-size:13px;">Bundle local ausente no pacote. Reinstale o NexaPDV Desktop.</p>`
+          }
         </div>
       </body></html>
     `;
     mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(offlineFallbackHtml)}`);
   });
 
-  await mainWindow.loadURL(activeAppBaseUrl);
+  if (activeAppBaseUrl) {
+    await mainWindow.loadURL(activeAppBaseUrl);
+  } else {
+    writeLog(
+      "ERROR",
+      "Bundle local (.output/dist) ausente no pacote; exibindo tela local de erro.",
+    );
+    mainWindow.webContents.emit("did-fail-load", {}, -6, "Bundle local ausente", "", true);
+  }
 
   if (hadUncleanExit) {
     mainWindow.webContents.send("desktop:updateStatus", {
@@ -493,6 +508,28 @@ ipcMain.handle(
     }
   },
 );
+ipcMain.handle("desktop:getLogs", (event) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
+  try {
+    if (!fs.existsSync(logFile)) return [];
+    return fs
+      .readFileSync(logFile, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .slice(-80)
+      .map(sanitizeLogText);
+  } catch {
+    return [];
+  }
+});
+
+ipcMain.handle("desktop:openLogsFolder", async (event) => {
+  if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
+  fs.mkdirSync(logsDir, { recursive: true });
+  const error = await shell.openPath(logsDir);
+  return { ok: !error, error: error || null };
+});
+
 ipcMain.handle("desktop:setOpenAtLogin", (event, enabled) => {
   if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   app.setLoginItemSettings({ openAtLogin: Boolean(enabled) });
@@ -525,7 +562,7 @@ ipcMain.handle("desktop:printSilent", async (event, { html, target, printerName 
 
   const printWin = new BrowserWindow({
     show: false,
-    webPreferences: { contextIsolation: true, nodeIntegration: false },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 
@@ -557,7 +594,10 @@ ipcMain.handle("desktop:openCashDrawer", async (event, opts) => {
   if (!chosenPrinter) {
     return { ok: false, error: "Selecione uma impressora térmica com gaveta RJ11 conectada." };
   }
-  const kickWin = new BrowserWindow({ show: false });
+  const kickWin = new BrowserWindow({
+    show: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
   await kickWin.loadURL(
     `data:text/html;charset=utf-8,${encodeURIComponent("<html><body>&nbsp;</body></html>")}`,
   );

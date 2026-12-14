@@ -1,3 +1,6 @@
+# Fonte única da config do electron-builder (Fase 39): o bloco "build"
+# divergente do package.json (appId com.nexapdv.desktop, sem .output nos
+# files) foi removido. appId oficial: tech.nexapdv.desktop.
 appId: tech.nexapdv.desktop
 productName: NexaPDV
 copyright: Copyright © 2026 NexaPDV
@@ -8,8 +11,7 @@ files:
   - dist/**/*
   - .output/**/*
   - electron/**/*
-  - main.cjs
-  - preload.cjs
+  - public/favicon.ico
   - package.json
 asar: true
 win:
@@ -20,7 +22,12 @@ win:
   icon: public/favicon.ico
   artifactName: NexaPDV-Setup-${version}.${ext}
   publisherName: NexaPDV
-  # A assinatura digital é aplicada automaticamente no build quando CSC_LINK e CSC_KEY_PASSWORD estão definidos no ambiente
+  # Assinatura de código DESABILITADA por enquanto (Fase 39): não há
+  # certificado configurado, então o instalador sai sem assinatura e o
+  # Windows SmartScreen pode avisar na primeira instalação. Para assinar,
+  # defina CSC_LINK e CSC_KEY_PASSWORD no ambiente do build e remova o
+  # forceCodeSigning abaixo (ou mude para true para exigir assinatura).
+  forceCodeSigning: false
   verifyUpdateCodeSignature: false
 nsis:
   oneClick: false
