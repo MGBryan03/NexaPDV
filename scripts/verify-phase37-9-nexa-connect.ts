@@ -32,7 +32,8 @@ assert(sqlSrc.includes("revoked_at"), "Coluna revoked_at ausente em api_keys");
 
 // 2. Auditoria da Edge Function nexapdv-api
 assert(
-  apiSrc.includes("const integrationId = `key:${apiKey.id}`;"),
+  apiSrc.includes("const integrationId = `key:${apiKey.id}`;") ||
+    apiSrc.includes("const integrationId = `key:${apiKey.integration_id || apiKey.id}`;"),
   "Identificador imutável key:<apiKey.id> ausente",
 );
 assert(

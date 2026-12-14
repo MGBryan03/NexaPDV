@@ -1,8 +1,152 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "17.1";
+  };
+  graphql_public: {
+    Tables: {
+      [_ in never]: never;
+    };
+    Views: {
+      [_ in never]: never;
+    };
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json;
+          operationName?: string;
+          query?: string;
+          variables?: Json;
+        };
+        Returns: Json;
+      };
+    };
+    Enums: {
+      [_ in never]: never;
+    };
+    CompositeTypes: {
+      [_ in never]: never;
+    };
+  };
   public: {
     Tables: {
+      account_transfers: {
+        Row: {
+          amount: number;
+          company_id: string;
+          created_at: string;
+          created_by: string | null;
+          description: string | null;
+          from_account_id: string;
+          id: string;
+          idempotency_key: string | null;
+          to_account_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount: number;
+          company_id: string;
+          created_at?: string;
+          created_by?: string | null;
+          description?: string | null;
+          from_account_id: string;
+          id?: string;
+          idempotency_key?: string | null;
+          to_account_id: string;
+        };
+        Update: {
+          amount?: number;
+          company_id?: string;
+          created_at?: string;
+          created_by?: string | null;
+          description?: string | null;
+          from_account_id?: string;
+          id?: string;
+          idempotency_key?: string | null;
+          to_account_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "account_transfers_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "account_transfers_from_account_id_fkey";
+            columns: ["from_account_id"];
+            isOneToOne: false;
+            referencedRelation: "bank_accounts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "account_transfers_to_account_id_fkey";
+            columns: ["to_account_id"];
+            isOneToOne: false;
+            referencedRelation: "bank_accounts";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      api_audit_logs: {
+        Row: {
+          api_key_id: string | null;
+          client_ip: string | null;
+          company_id: string | null;
+          created_at: string;
+          endpoint: string;
+          id: string;
+          metadata: NonNullable<Json>;
+          method: string;
+          rejection_code: string | null;
+          status_code: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          api_key_id?: string | null;
+          client_ip?: string | null;
+          company_id?: string | null;
+          created_at?: string;
+          endpoint: string;
+          id?: string;
+          metadata?: NonNullable<Json>;
+          method: string;
+          rejection_code?: string | null;
+          status_code: number;
+        };
+        Update: {
+          api_key_id?: string | null;
+          client_ip?: string | null;
+          company_id?: string | null;
+          created_at?: string;
+          endpoint?: string;
+          id?: string;
+          metadata?: NonNullable<Json>;
+          method?: string;
+          rejection_code?: string | null;
+          status_code?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "api_audit_logs_api_key_id_fkey";
+            columns: ["api_key_id"];
+            isOneToOne: false;
+            referencedRelation: "api_keys";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "api_audit_logs_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       api_idempotency_keys: {
         Row: {
           company_id: string;
@@ -65,6 +209,8 @@ export type Database = {
           last_used_at: string | null;
           name: string;
           rate_limit_per_min: number;
+          revoked_at: string | null;
+          revoked_reason: string | null;
           rotated_from_id: string | null;
           scopes: string[];
         };
@@ -82,6 +228,8 @@ export type Database = {
           last_used_at?: string | null;
           name: string;
           rate_limit_per_min?: number;
+          revoked_at?: string | null;
+          revoked_reason?: string | null;
           rotated_from_id?: string | null;
           scopes?: string[];
         };
@@ -98,6 +246,8 @@ export type Database = {
           last_used_at?: string | null;
           name?: string;
           rate_limit_per_min?: number;
+          revoked_at?: string | null;
+          revoked_reason?: string | null;
           rotated_from_id?: string | null;
           scopes?: string[];
         };
@@ -110,8 +260,42 @@ export type Database = {
             referencedColumns: ["id"];
           },
           {
+            foreignKeyName: "api_keys_integration_connection_id_fkey";
+            columns: ["integration_connection_id"];
+            isOneToOne: false;
+            referencedRelation: "integration_connections";
+            referencedColumns: ["id"];
+          },
+          {
             foreignKeyName: "api_keys_rotated_from_id_fkey";
             columns: ["rotated_from_id"];
+            isOneToOne: false;
+            referencedRelation: "api_keys";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      api_rate_limit_buckets: {
+        Row: {
+          api_key_id: string;
+          request_count: number;
+          window_minute: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          api_key_id: string;
+          request_count?: number;
+          window_minute: string;
+        };
+        Update: {
+          api_key_id?: string;
+          request_count?: number;
+          window_minute?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "api_rate_limit_buckets_api_key_id_fkey";
+            columns: ["api_key_id"];
             isOneToOne: false;
             referencedRelation: "api_keys";
             referencedColumns: ["id"];
@@ -121,98 +305,68 @@ export type Database = {
       audit_logs: {
         Row: {
           action: string;
+          actor_email: string | null;
           company_id: string | null;
           created_at: string;
           details: string | null;
           entity_id: string | null;
           entity_type: string;
+          entry_hash: string | null;
           id: string;
           new_data: Json | null;
           old_data: Json | null;
+          outcome: string;
+          prev_hash: string | null;
+          reason: string | null;
+          source_origin: string;
+          terminal_id: string | null;
           user_id: string | null;
         };
         ComputedFields: never;
         Insert: {
           action: string;
+          actor_email?: string | null;
           company_id?: string | null;
           created_at?: string;
           details?: string | null;
           entity_id?: string | null;
           entity_type: string;
+          entry_hash?: string | null;
           id?: string;
           new_data?: Json | null;
           old_data?: Json | null;
+          outcome?: string;
+          prev_hash?: string | null;
+          reason?: string | null;
+          source_origin?: string;
+          terminal_id?: string | null;
           user_id?: string | null;
         };
         Update: {
           action?: string;
+          actor_email?: string | null;
           company_id?: string | null;
           created_at?: string;
           details?: string | null;
           entity_id?: string | null;
           entity_type?: string;
+          entry_hash?: string | null;
           id?: string;
           new_data?: Json | null;
           old_data?: Json | null;
+          outcome?: string;
+          prev_hash?: string | null;
+          reason?: string | null;
+          source_origin?: string;
+          terminal_id?: string | null;
           user_id?: string | null;
-        };
-        Relationships: [];
-      };
-      account_transfers: {
-        Row: {
-          amount: number;
-          company_id: string;
-          created_at: string;
-          created_by: string | null;
-          description: string | null;
-          from_account_id: string;
-          id: string;
-          idempotency_key: string | null;
-          to_account_id: string;
-        };
-        ComputedFields: never;
-        Insert: {
-          amount: number;
-          company_id: string;
-          created_at?: string;
-          created_by?: string | null;
-          description?: string | null;
-          from_account_id: string;
-          id?: string;
-          idempotency_key?: string | null;
-          to_account_id: string;
-        };
-        Update: {
-          amount?: number;
-          company_id?: string;
-          created_at?: string;
-          created_by?: string | null;
-          description?: string | null;
-          from_account_id?: string;
-          id?: string;
-          idempotency_key?: string | null;
-          to_account_id?: string;
         };
         Relationships: [
           {
-            foreignKeyName: "account_transfers_company_id_fkey";
+            foreignKeyName: "audit_logs_company_id_fkey";
             columns: ["company_id"];
             isOneToOne: false;
             referencedRelation: "companies";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "account_transfers_from_account_id_fkey";
-            columns: ["from_account_id"];
-            isOneToOne: false;
-            referencedRelation: "bank_accounts";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "account_transfers_to_account_id_fkey";
-            columns: ["to_account_id"];
-            isOneToOne: false;
-            referencedRelation: "bank_accounts";
             referencedColumns: ["id"];
           },
         ];
@@ -325,70 +479,70 @@ export type Database = {
       };
       card_receivables: {
         Row: {
-          settled_amount: number;
           bank_account_id: string | null;
           brand: string;
           company_id: string;
           created_at: string;
           expected_date: string;
+          fee_amount: number;
           fee_percent: number;
           gross_amount: number;
           id: string;
+          installment_count: number;
+          installment_number: number;
           installments: number;
           modality: string;
           net_amount: number;
           sale_id: string | null;
-          settled: boolean;
-          settled_at: string | null;
           sale_payment_id: string | null;
-          installment_number: number;
-          installment_count: number;
-          fee_amount: number;
+          settled: boolean;
+          settled_amount: number;
+          settled_at: string | null;
           status: string;
         };
         ComputedFields: never;
         Insert: {
-          settled_amount?: number;
           bank_account_id?: string | null;
           brand?: string;
           company_id: string;
           created_at?: string;
           expected_date?: string;
+          fee_amount?: number;
           fee_percent?: number;
           gross_amount?: number;
           id?: string;
+          installment_count?: number;
+          installment_number?: number;
           installments?: number;
           modality?: string;
           net_amount?: number;
           sale_id?: string | null;
-          settled?: boolean;
-          settled_at?: string | null;
           sale_payment_id?: string | null;
-          installment_number?: number;
-          installment_count?: number;
-          fee_amount?: number;
+          settled?: boolean;
+          settled_amount?: number;
+          settled_at?: string | null;
           status?: string;
         };
         Update: {
-          settled_amount?: number;
           bank_account_id?: string | null;
           brand?: string;
           company_id?: string;
           created_at?: string;
           expected_date?: string;
+          fee_amount?: number;
           fee_percent?: number;
           gross_amount?: number;
           id?: string;
+          installment_count?: number;
+          installment_number?: number;
           installments?: number;
           modality?: string;
           net_amount?: number;
           sale_id?: string | null;
-          settled?: boolean;
-          settled_at?: string | null;
           sale_payment_id?: string | null;
-          installment_number?: number;
-          installment_count?: number;
-          fee_amount?: number;
+          settled?: boolean;
+          settled_amount?: number;
+          settled_at?: string | null;
           status?: string;
         };
         Relationships: [
@@ -407,10 +561,10 @@ export type Database = {
             referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "card_receivables_sale_id_fkey";
-            columns: ["sale_id"];
+            foreignKeyName: "card_receivables_sale_payment_id_fkey";
+            columns: ["sale_payment_id"];
             isOneToOne: false;
-            referencedRelation: "sales";
+            referencedRelation: "sale_payments";
             referencedColumns: ["id"];
           },
         ];
@@ -454,6 +608,27 @@ export type Database = {
           user_id?: string | null;
         };
         Relationships: [
+          {
+            foreignKeyName: "cash_movements_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "cash_movements_refund_id_fkey";
+            columns: ["refund_id"];
+            isOneToOne: false;
+            referencedRelation: "sale_refunds";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "cash_movements_sale_id_fkey";
+            columns: ["sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "cash_movements_session_id_fkey";
             columns: ["session_id"];
@@ -583,7 +758,6 @@ export type Database = {
       };
       companies: {
         Row: {
-          timezone: string;
           address: string | null;
           business_segment: string;
           city_state: string | null;
@@ -599,10 +773,10 @@ export type Database = {
           phone: string | null;
           pix_key: string | null;
           receipt_footer: string | null;
+          timezone: string;
         };
         ComputedFields: never;
         Insert: {
-          timezone?: string;
           address?: string | null;
           business_segment?: string;
           city_state?: string | null;
@@ -618,9 +792,9 @@ export type Database = {
           phone?: string | null;
           pix_key?: string | null;
           receipt_footer?: string | null;
+          timezone?: string;
         };
         Update: {
-          timezone?: string;
           address?: string | null;
           business_segment?: string;
           city_state?: string | null;
@@ -636,8 +810,63 @@ export type Database = {
           phone?: string | null;
           pix_key?: string | null;
           receipt_footer?: string | null;
+          timezone?: string;
         };
         Relationships: [];
+      };
+      company_data_governance_policies: {
+        Row: {
+          allow_customer_hard_delete_without_sales: boolean;
+          audit_log_retention_months: number;
+          company_id: string;
+          customer_retention_months: number;
+          dpo_email: string | null;
+          dpo_name: string | null;
+          mask_pii_for_operators: boolean;
+          recovery_window_days: number;
+          require_reason_for_erasure: boolean;
+          require_reason_for_export: boolean;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          allow_customer_hard_delete_without_sales?: boolean;
+          audit_log_retention_months?: number;
+          company_id: string;
+          customer_retention_months?: number;
+          dpo_email?: string | null;
+          dpo_name?: string | null;
+          mask_pii_for_operators?: boolean;
+          recovery_window_days?: number;
+          require_reason_for_erasure?: boolean;
+          require_reason_for_export?: boolean;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          allow_customer_hard_delete_without_sales?: boolean;
+          audit_log_retention_months?: number;
+          company_id?: string;
+          customer_retention_months?: number;
+          dpo_email?: string | null;
+          dpo_name?: string | null;
+          mask_pii_for_operators?: boolean;
+          recovery_window_days?: number;
+          require_reason_for_erasure?: boolean;
+          require_reason_for_export?: boolean;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "company_data_governance_policies_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: true;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       company_invites: {
         Row: {
@@ -695,7 +924,12 @@ export type Database = {
         Row: {
           can_configure_company: boolean;
           can_manage_products: boolean;
+          can_manage_subscription: boolean;
+          can_manage_suppliers: boolean;
           can_move_stock: boolean;
+          can_open_cash: boolean;
+          can_pay_suppliers: boolean;
+          can_perform_inventory: boolean;
           can_sell: boolean;
           can_view_costs: boolean;
           can_view_profits: boolean;
@@ -704,18 +938,25 @@ export type Database = {
           company_id: string;
           created_at: string;
           discount_mode: string;
+          fiscal_settings_mode: string;
           id: string;
           is_system: boolean;
           manage_users_mode: string;
           max_discount_percent: number;
           name: string;
+          refund_sale_mode: string;
           slug: string;
         };
         ComputedFields: never;
         Insert: {
           can_configure_company?: boolean;
           can_manage_products?: boolean;
+          can_manage_subscription?: boolean;
+          can_manage_suppliers?: boolean;
           can_move_stock?: boolean;
+          can_open_cash?: boolean;
+          can_pay_suppliers?: boolean;
+          can_perform_inventory?: boolean;
           can_sell?: boolean;
           can_view_costs?: boolean;
           can_view_profits?: boolean;
@@ -724,17 +965,24 @@ export type Database = {
           company_id: string;
           created_at?: string;
           discount_mode?: string;
+          fiscal_settings_mode?: string;
           id?: string;
           is_system?: boolean;
           manage_users_mode?: string;
           max_discount_percent?: number;
           name: string;
+          refund_sale_mode?: string;
           slug: string;
         };
         Update: {
           can_configure_company?: boolean;
           can_manage_products?: boolean;
+          can_manage_subscription?: boolean;
+          can_manage_suppliers?: boolean;
           can_move_stock?: boolean;
+          can_open_cash?: boolean;
+          can_pay_suppliers?: boolean;
+          can_perform_inventory?: boolean;
           can_sell?: boolean;
           can_view_costs?: boolean;
           can_view_profits?: boolean;
@@ -743,11 +991,13 @@ export type Database = {
           company_id?: string;
           created_at?: string;
           discount_mode?: string;
+          fiscal_settings_mode?: string;
           id?: string;
           is_system?: boolean;
           manage_users_mode?: string;
           max_discount_percent?: number;
           name?: string;
+          refund_sale_mode?: string;
           slug?: string;
         };
         Relationships: [
@@ -755,6 +1005,33 @@ export type Database = {
             foreignKeyName: "company_roles_company_id_fkey";
             columns: ["company_id"];
             isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      company_sale_counters: {
+        Row: {
+          company_id: string;
+          next_number: number;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          company_id: string;
+          next_number?: number;
+          updated_at?: string;
+        };
+        Update: {
+          company_id?: string;
+          next_number?: number;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "company_sale_counters_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: true;
             referencedRelation: "companies";
             referencedColumns: ["id"];
           },
@@ -897,18 +1174,23 @@ export type Database = {
           city: string | null;
           company_id: string;
           consent_marketing: boolean;
+          consent_updated_at: string | null;
           created_at: string;
           credit_limit: number;
+          deletion_reason: string | null;
+          deletion_requested_at: string | null;
           delivery_notes: string | null;
           document: string | null;
           email: string | null;
           fiado_balance: number;
           full_name: string;
           id: string;
+          legal_basis: string;
           neighborhood: string | null;
           phone: string | null;
           points_balance: number;
           preferences: string | null;
+          retention_until: string | null;
           updated_at: string;
         };
         ComputedFields: never;
@@ -921,18 +1203,23 @@ export type Database = {
           city?: string | null;
           company_id: string;
           consent_marketing?: boolean;
+          consent_updated_at?: string | null;
           created_at?: string;
           credit_limit?: number;
+          deletion_reason?: string | null;
+          deletion_requested_at?: string | null;
           delivery_notes?: string | null;
           document?: string | null;
           email?: string | null;
           fiado_balance?: number;
           full_name: string;
           id?: string;
+          legal_basis?: string;
           neighborhood?: string | null;
           phone?: string | null;
           points_balance?: number;
           preferences?: string | null;
+          retention_until?: string | null;
           updated_at?: string;
         };
         Update: {
@@ -944,18 +1231,23 @@ export type Database = {
           city?: string | null;
           company_id?: string;
           consent_marketing?: boolean;
+          consent_updated_at?: string | null;
           created_at?: string;
           credit_limit?: number;
+          deletion_reason?: string | null;
+          deletion_requested_at?: string | null;
           delivery_notes?: string | null;
           document?: string | null;
           email?: string | null;
           fiado_balance?: number;
           full_name?: string;
           id?: string;
+          legal_basis?: string;
           neighborhood?: string | null;
           phone?: string | null;
           points_balance?: number;
           preferences?: string | null;
+          retention_until?: string | null;
           updated_at?: string;
         };
         Relationships: [
@@ -1024,15 +1316,11 @@ export type Database = {
       };
       financial_entries: {
         Row: {
-          transfer_id: string | null;
-          reconciled_by: string | null;
-          competence_date: string | null;
-          payment_method: string | null;
-          settled_amount: number;
           amount: number;
           bank_account_id: string | null;
           category: string;
           company_id: string;
+          competence_date: string | null;
           cost_center_id: string | null;
           created_at: string;
           description: string;
@@ -1046,23 +1334,23 @@ export type Database = {
           paid: boolean;
           paid_at: string | null;
           party_name: string | null;
+          payment_method: string | null;
           reconciled: boolean;
           reconciled_at: string | null;
+          reconciled_by: string | null;
           refund_id: string | null;
           sale_id: string | null;
+          settled_amount: number;
           source: string | null;
+          transfer_id: string | null;
         };
         ComputedFields: never;
         Insert: {
-          transfer_id?: string | null;
-          reconciled_by?: string | null;
-          competence_date?: string | null;
-          payment_method?: string | null;
-          settled_amount?: number;
           amount?: number;
           bank_account_id?: string | null;
           category?: string;
           company_id: string;
+          competence_date?: string | null;
           cost_center_id?: string | null;
           created_at?: string;
           description: string;
@@ -1076,22 +1364,22 @@ export type Database = {
           paid?: boolean;
           paid_at?: string | null;
           party_name?: string | null;
+          payment_method?: string | null;
           reconciled?: boolean;
           reconciled_at?: string | null;
+          reconciled_by?: string | null;
           refund_id?: string | null;
           sale_id?: string | null;
+          settled_amount?: number;
           source?: string | null;
+          transfer_id?: string | null;
         };
         Update: {
-          transfer_id?: string | null;
-          reconciled_by?: string | null;
-          competence_date?: string | null;
-          payment_method?: string | null;
-          settled_amount?: number;
           amount?: number;
           bank_account_id?: string | null;
           category?: string;
           company_id?: string;
+          competence_date?: string | null;
           cost_center_id?: string | null;
           created_at?: string;
           description?: string;
@@ -1105,11 +1393,15 @@ export type Database = {
           paid?: boolean;
           paid_at?: string | null;
           party_name?: string | null;
+          payment_method?: string | null;
           reconciled?: boolean;
           reconciled_at?: string | null;
+          reconciled_by?: string | null;
           refund_id?: string | null;
           sale_id?: string | null;
+          settled_amount?: number;
           source?: string | null;
+          transfer_id?: string | null;
         };
         Relationships: [
           {
@@ -1133,18 +1425,44 @@ export type Database = {
             referencedRelation: "cost_centers";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "financial_entries_omnichannel_order_id_fkey";
+            columns: ["omnichannel_order_id"];
+            isOneToOne: false;
+            referencedRelation: "omnichannel_orders";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "financial_entries_refund_id_fkey";
+            columns: ["refund_id"];
+            isOneToOne: false;
+            referencedRelation: "sale_refunds";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "financial_entries_sale_id_fkey";
+            columns: ["sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "financial_entries_transfer_id_fkey";
+            columns: ["transfer_id"];
+            isOneToOne: false;
+            referencedRelation: "account_transfers";
+            referencedColumns: ["id"];
+          },
         ];
       };
       financial_settlements: {
         Row: {
-          transfer_id: string | null;
-          card_receivable_id: string | null;
-          supplier_payable_id: string | null;
-          financial_entry_id: string | null;
-          bank_account_id: string | null;
           account_id: string | null;
+          bank_account_id: string | null;
+          card_receivable_id: string | null;
           company_id: string;
           discount_amount: number;
+          financial_entry_id: string | null;
           fine_amount: number;
           id: string;
           interest_amount: number;
@@ -1156,19 +1474,19 @@ export type Database = {
           settled_at: string;
           settled_by: string | null;
           settlement_key: string;
+          supplier_payable_id: string | null;
           title_id: string;
           title_type: string;
+          transfer_id: string | null;
         };
         ComputedFields: never;
         Insert: {
-          transfer_id?: string | null;
-          card_receivable_id?: string | null;
-          supplier_payable_id?: string | null;
-          financial_entry_id?: string | null;
-          bank_account_id?: string | null;
           account_id?: string | null;
+          bank_account_id?: string | null;
+          card_receivable_id?: string | null;
           company_id: string;
           discount_amount?: number;
+          financial_entry_id?: string | null;
           fine_amount?: number;
           id?: string;
           interest_amount?: number;
@@ -1180,18 +1498,18 @@ export type Database = {
           settled_at?: string;
           settled_by?: string | null;
           settlement_key: string;
+          supplier_payable_id?: string | null;
           title_id: string;
           title_type: string;
+          transfer_id?: string | null;
         };
         Update: {
-          transfer_id?: string | null;
-          card_receivable_id?: string | null;
-          supplier_payable_id?: string | null;
-          financial_entry_id?: string | null;
-          bank_account_id?: string | null;
           account_id?: string | null;
+          bank_account_id?: string | null;
+          card_receivable_id?: string | null;
           company_id?: string;
           discount_amount?: number;
+          financial_entry_id?: string | null;
           fine_amount?: number;
           id?: string;
           interest_amount?: number;
@@ -1203,15 +1521,52 @@ export type Database = {
           settled_at?: string;
           settled_by?: string | null;
           settlement_key?: string;
+          supplier_payable_id?: string | null;
           title_id?: string;
           title_type?: string;
+          transfer_id?: string | null;
         };
         Relationships: [
+          {
+            foreignKeyName: "financial_settlements_bank_account_id_fkey";
+            columns: ["bank_account_id"];
+            isOneToOne: false;
+            referencedRelation: "bank_accounts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "financial_settlements_card_receivable_id_fkey";
+            columns: ["card_receivable_id"];
+            isOneToOne: false;
+            referencedRelation: "card_receivables";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "financial_settlements_company_id_fkey";
             columns: ["company_id"];
             isOneToOne: false;
             referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "financial_settlements_financial_entry_id_fkey";
+            columns: ["financial_entry_id"];
+            isOneToOne: false;
+            referencedRelation: "financial_entries";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "financial_settlements_supplier_payable_id_fkey";
+            columns: ["supplier_payable_id"];
+            isOneToOne: false;
+            referencedRelation: "supplier_payables";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "financial_settlements_transfer_id_fkey";
+            columns: ["transfer_id"];
+            isOneToOne: false;
+            referencedRelation: "account_transfers";
             referencedColumns: ["id"];
           },
         ];
@@ -1460,6 +1815,7 @@ export type Database = {
       };
       fiscal_providers: {
         Row: {
+          adapter_registered: boolean;
           certificate_expires_at: string | null;
           certificate_thumbprint: string | null;
           company_id: string;
@@ -1467,15 +1823,21 @@ export type Database = {
           display_name: string;
           emission_enabled: boolean;
           environment: string;
+          homologation_evidence: string | null;
           homologation_verified: boolean;
           homologation_verified_at: string | null;
+          homologation_verified_by: string | null;
           id: string;
+          production_approved_at: string | null;
+          production_approved_by: string | null;
+          production_evidence: string | null;
           provider_code: string;
           provider_company_ref: string | null;
           updated_at: string;
         };
         ComputedFields: never;
         Insert: {
+          adapter_registered?: boolean;
           certificate_expires_at?: string | null;
           certificate_thumbprint?: string | null;
           company_id: string;
@@ -1483,14 +1845,20 @@ export type Database = {
           display_name: string;
           emission_enabled?: boolean;
           environment?: string;
+          homologation_evidence?: string | null;
           homologation_verified?: boolean;
           homologation_verified_at?: string | null;
+          homologation_verified_by?: string | null;
           id?: string;
+          production_approved_at?: string | null;
+          production_approved_by?: string | null;
+          production_evidence?: string | null;
           provider_code: string;
           provider_company_ref?: string | null;
           updated_at?: string;
         };
         Update: {
+          adapter_registered?: boolean;
           certificate_expires_at?: string | null;
           certificate_thumbprint?: string | null;
           company_id?: string;
@@ -1498,9 +1866,14 @@ export type Database = {
           display_name?: string;
           emission_enabled?: boolean;
           environment?: string;
+          homologation_evidence?: string | null;
           homologation_verified?: boolean;
           homologation_verified_at?: string | null;
+          homologation_verified_by?: string | null;
           id?: string;
+          production_approved_at?: string | null;
+          production_approved_by?: string | null;
+          production_evidence?: string | null;
           provider_code?: string;
           provider_company_ref?: string | null;
           updated_at?: string;
@@ -1510,6 +1883,42 @@ export type Database = {
             foreignKeyName: "fiscal_providers_company_id_fkey";
             columns: ["company_id"];
             isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      fiscal_secrets: {
+        Row: {
+          company_id: string;
+          created_at: string;
+          nfce_csc_id: string | null;
+          nfce_csc_token: string | null;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          company_id: string;
+          created_at?: string;
+          nfce_csc_id?: string | null;
+          nfce_csc_token?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          company_id?: string;
+          created_at?: string;
+          nfce_csc_id?: string | null;
+          nfce_csc_token?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "fiscal_secrets_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: true;
             referencedRelation: "companies";
             referencedColumns: ["id"];
           },
@@ -1895,7 +2304,7 @@ export type Database = {
           company_id: string;
           created_at?: string;
           delivered_at?: string | null;
-          event_sequence?: number;
+          event_sequence?: never;
           event_type: string;
           id?: string;
           last_error?: string | null;
@@ -1913,7 +2322,7 @@ export type Database = {
           company_id?: string;
           created_at?: string;
           delivered_at?: string | null;
-          event_sequence?: number;
+          event_sequence?: never;
           event_type?: string;
           id?: string;
           last_error?: string | null;
@@ -1996,6 +2405,63 @@ export type Database = {
           },
         ];
       };
+      offline_authorizations: {
+        Row: {
+          company_id: string;
+          created_at: string;
+          expires_at: string;
+          issued_at: string;
+          jti: string;
+          key_id: string;
+          limits: NonNullable<Json>;
+          permissions: NonNullable<Json>;
+          revoked_at: string | null;
+          revoked_reason: string | null;
+          signature: string;
+          terminal_id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          company_id: string;
+          created_at?: string;
+          expires_at: string;
+          issued_at?: string;
+          jti?: string;
+          key_id?: string;
+          limits?: NonNullable<Json>;
+          permissions?: NonNullable<Json>;
+          revoked_at?: string | null;
+          revoked_reason?: string | null;
+          signature: string;
+          terminal_id: string;
+          user_id: string;
+        };
+        Update: {
+          company_id?: string;
+          created_at?: string;
+          expires_at?: string;
+          issued_at?: string;
+          jti?: string;
+          key_id?: string;
+          limits?: NonNullable<Json>;
+          permissions?: NonNullable<Json>;
+          revoked_at?: string | null;
+          revoked_reason?: string | null;
+          signature?: string;
+          terminal_id?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "offline_authorizations_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       offline_stock_divergences: {
         Row: {
           central_stock_at_sync: number;
@@ -2063,6 +2529,20 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "products";
             referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "offline_stock_divergences_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_inventory_valuation";
+            referencedColumns: ["product_id"];
+          },
+          {
+            foreignKeyName: "offline_stock_divergences_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_product_availability";
+            referencedColumns: ["product_id"];
           },
           {
             foreignKeyName: "offline_stock_divergences_sale_id_fkey";
@@ -2183,6 +2663,28 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      offline_verification_keys: {
+        Row: {
+          active: boolean;
+          created_at: string;
+          kid: string;
+          public_jwk: NonNullable<Json>;
+        };
+        ComputedFields: never;
+        Insert: {
+          active?: boolean;
+          created_at?: string;
+          kid: string;
+          public_jwk: NonNullable<Json>;
+        };
+        Update: {
+          active?: boolean;
+          created_at?: string;
+          kid?: string;
+          public_jwk?: NonNullable<Json>;
+        };
+        Relationships: [];
       };
       omnichannel_order_history: {
         Row: {
@@ -2311,6 +2813,20 @@ export type Database = {
             referencedRelation: "products";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "omnichannel_order_items_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_inventory_valuation";
+            referencedColumns: ["product_id"];
+          },
+          {
+            foreignKeyName: "omnichannel_order_items_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_product_availability";
+            referencedColumns: ["product_id"];
+          },
         ];
       };
       omnichannel_orders: {
@@ -2346,8 +2862,10 @@ export type Database = {
           subtotal: number;
           total_amount: number;
           updated_at: string;
+          omnichannel_dimensions: Json | null;
+          omnichannel_order_response: Json | null;
         };
-        ComputedFields: never;
+        ComputedFields: "omnichannel_dimensions" | "omnichannel_order_response";
         Insert: {
           channel?: string;
           company_id: string;
@@ -2825,6 +3343,7 @@ export type Database = {
           rejection_reason: string | null;
           scope: string;
           signature_valid: boolean;
+          verified_independently: boolean;
         };
         ComputedFields: never;
         Insert: {
@@ -2840,6 +3359,7 @@ export type Database = {
           rejection_reason?: string | null;
           scope?: string;
           signature_valid?: boolean;
+          verified_independently?: boolean;
         };
         Update: {
           company_id?: string | null;
@@ -2854,6 +3374,7 @@ export type Database = {
           rejection_reason?: string | null;
           scope?: string;
           signature_valid?: boolean;
+          verified_independently?: boolean;
         };
         Relationships: [
           {
@@ -3034,6 +3555,20 @@ export type Database = {
             referencedRelation: "products";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "product_barcodes_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_inventory_valuation";
+            referencedColumns: ["product_id"];
+          },
+          {
+            foreignKeyName: "product_barcodes_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_product_availability";
+            referencedColumns: ["product_id"];
+          },
         ];
       };
       product_batches: {
@@ -3079,6 +3614,20 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "products";
             referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "product_batches_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_inventory_valuation";
+            referencedColumns: ["product_id"];
+          },
+          {
+            foreignKeyName: "product_batches_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_product_availability";
+            referencedColumns: ["product_id"];
           },
         ];
       };
@@ -3212,6 +3761,20 @@ export type Database = {
             referencedColumns: ["id"];
           },
           {
+            foreignKeyName: "product_external_mappings_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_inventory_valuation";
+            referencedColumns: ["product_id"];
+          },
+          {
+            foreignKeyName: "product_external_mappings_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_product_availability";
+            referencedColumns: ["product_id"];
+          },
+          {
             foreignKeyName: "product_external_mappings_variant_id_fkey";
             columns: ["variant_id"];
             isOneToOne: false;
@@ -3285,6 +3848,20 @@ export type Database = {
             referencedRelation: "products";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "product_fiscal_profiles_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_inventory_valuation";
+            referencedColumns: ["product_id"];
+          },
+          {
+            foreignKeyName: "product_fiscal_profiles_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_product_availability";
+            referencedColumns: ["product_id"];
+          },
         ];
       };
       product_price_history: {
@@ -3336,6 +3913,20 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "products";
             referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "product_price_history_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_inventory_valuation";
+            referencedColumns: ["product_id"];
+          },
+          {
+            foreignKeyName: "product_price_history_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_product_availability";
+            referencedColumns: ["product_id"];
           },
         ];
       };
@@ -3394,6 +3985,20 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "products";
             referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "product_variants_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_inventory_valuation";
+            referencedColumns: ["product_id"];
+          },
+          {
+            foreignKeyName: "product_variants_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_product_availability";
+            referencedColumns: ["product_id"];
           },
         ];
       };
@@ -3619,6 +4224,20 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "products";
             referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "purchase_order_items_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_inventory_valuation";
+            referencedColumns: ["product_id"];
+          },
+          {
+            foreignKeyName: "purchase_order_items_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_product_availability";
+            referencedColumns: ["product_id"];
           },
           {
             foreignKeyName: "purchase_order_items_purchase_order_id_fkey";
@@ -3960,7 +4579,15 @@ export type Database = {
           target_company_id?: string | null;
           title?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "saas_announcements_target_company_id_fkey";
+            columns: ["target_company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       saas_billing_settings: {
         Row: {
@@ -4163,13 +4790,17 @@ export type Database = {
       saas_plans: {
         Row: {
           active: boolean;
+          allowed_modules: NonNullable<Json>;
           badge_label: string | null;
           code: string;
           created_at: string;
           features: NonNullable<Json>;
           fiscal_included: boolean;
+          grace_period_days: number;
           id: string;
           ideal_for: string | null;
+          integrations_included: boolean;
+          max_branches: number;
           max_registers: number;
           max_users: number;
           monthly_price: number;
@@ -4182,13 +4813,17 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           active?: boolean;
+          allowed_modules?: NonNullable<Json>;
           badge_label?: string | null;
           code: string;
           created_at?: string;
           features?: NonNullable<Json>;
           fiscal_included?: boolean;
+          grace_period_days?: number;
           id?: string;
           ideal_for?: string | null;
+          integrations_included?: boolean;
+          max_branches?: number;
           max_registers?: number;
           max_users?: number;
           monthly_price?: number;
@@ -4200,13 +4835,17 @@ export type Database = {
         };
         Update: {
           active?: boolean;
+          allowed_modules?: NonNullable<Json>;
           badge_label?: string | null;
           code?: string;
           created_at?: string;
           features?: NonNullable<Json>;
           fiscal_included?: boolean;
+          grace_period_days?: number;
           id?: string;
           ideal_for?: string | null;
+          integrations_included?: boolean;
+          max_branches?: number;
           max_registers?: number;
           max_users?: number;
           monthly_price?: number;
@@ -4303,7 +4942,7 @@ export type Database = {
           {
             foreignKeyName: "saas_subscriptions_company_id_fkey";
             columns: ["company_id"];
-            isOneToOne: false;
+            isOneToOne: true;
             referencedRelation: "companies";
             referencedColumns: ["id"];
           },
@@ -4392,7 +5031,15 @@ export type Database = {
           resolved?: boolean;
           title?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "saas_system_logs_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       sale_items: {
         Row: {
@@ -4474,10 +5121,31 @@ export type Database = {
             referencedColumns: ["id"];
           },
           {
+            foreignKeyName: "sale_items_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_inventory_valuation";
+            referencedColumns: ["product_id"];
+          },
+          {
+            foreignKeyName: "sale_items_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_product_availability";
+            referencedColumns: ["product_id"];
+          },
+          {
             foreignKeyName: "sale_items_sale_id_fkey";
             columns: ["sale_id"];
             isOneToOne: false;
             referencedRelation: "sales";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_items_variant_id_fkey";
+            columns: ["variant_id"];
+            isOneToOne: false;
+            referencedRelation: "product_variants";
             referencedColumns: ["id"];
           },
         ];
@@ -4485,9 +5153,14 @@ export type Database = {
       sale_payments: {
         Row: {
           amount: number;
+          amount_received: number | null;
+          capture_mode: string;
           card_fee_amount: number;
           card_fee_percent: number;
+          change_amount: number;
           company_id: string;
+          confirmation_source: string | null;
+          confirmed_at: string | null;
           created_at: string;
           id: string;
           installments: number;
@@ -4499,19 +5172,19 @@ export type Database = {
           reference_code: string | null;
           sale_id: string;
           status: string;
-          capture_mode: string;
           verified_by_provider: boolean;
-          amount_received: number | null;
-          change_amount: number;
-          confirmed_at: string | null;
-          confirmation_source: string | null;
         };
         ComputedFields: never;
         Insert: {
           amount: number;
+          amount_received?: number | null;
+          capture_mode?: string;
           card_fee_amount?: number;
           card_fee_percent?: number;
+          change_amount?: number;
           company_id: string;
+          confirmation_source?: string | null;
+          confirmed_at?: string | null;
           created_at?: string;
           id?: string;
           installments?: number;
@@ -4523,18 +5196,18 @@ export type Database = {
           reference_code?: string | null;
           sale_id: string;
           status?: string;
-          capture_mode?: string;
           verified_by_provider?: boolean;
-          amount_received?: number | null;
-          change_amount?: number;
-          confirmed_at?: string | null;
-          confirmation_source?: string | null;
         };
         Update: {
           amount?: number;
+          amount_received?: number | null;
+          capture_mode?: string;
           card_fee_amount?: number;
           card_fee_percent?: number;
+          change_amount?: number;
           company_id?: string;
+          confirmation_source?: string | null;
+          confirmed_at?: string | null;
           created_at?: string;
           id?: string;
           installments?: number;
@@ -4546,12 +5219,7 @@ export type Database = {
           reference_code?: string | null;
           sale_id?: string;
           status?: string;
-          capture_mode?: string;
           verified_by_provider?: boolean;
-          amount_received?: number | null;
-          change_amount?: number;
-          confirmed_at?: string | null;
-          confirmation_source?: string | null;
         };
         Relationships: [
           {
@@ -4699,6 +5367,20 @@ export type Database = {
             referencedColumns: ["id"];
           },
           {
+            foreignKeyName: "sale_refund_items_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_inventory_valuation";
+            referencedColumns: ["product_id"];
+          },
+          {
+            foreignKeyName: "sale_refund_items_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_product_availability";
+            referencedColumns: ["product_id"];
+          },
+          {
             foreignKeyName: "sale_refund_items_refund_id_fkey";
             columns: ["refund_id"];
             isOneToOne: false;
@@ -4710,6 +5392,13 @@ export type Database = {
             columns: ["sale_item_id"];
             isOneToOne: false;
             referencedRelation: "sale_items";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_refund_items_variant_id_fkey";
+            columns: ["variant_id"];
+            isOneToOne: false;
+            referencedRelation: "product_variants";
             referencedColumns: ["id"];
           },
         ];
@@ -4738,7 +5427,7 @@ export type Database = {
           request_hash: string | null;
           reversal_kind: string | null;
           sale_id: string;
-          warnings: Json;
+          warnings: NonNullable<Json>;
         };
         ComputedFields: never;
         Insert: {
@@ -4764,7 +5453,7 @@ export type Database = {
           request_hash?: string | null;
           reversal_kind?: string | null;
           sale_id: string;
-          warnings?: Json;
+          warnings?: NonNullable<Json>;
         };
         Update: {
           authorized_by_role?: string;
@@ -4789,9 +5478,23 @@ export type Database = {
           request_hash?: string | null;
           reversal_kind?: string | null;
           sale_id?: string;
-          warnings?: Json;
+          warnings?: NonNullable<Json>;
         };
         Relationships: [
+          {
+            foreignKeyName: "sale_refunds_cash_movement_fk";
+            columns: ["cash_movement_id"];
+            isOneToOne: false;
+            referencedRelation: "cash_movements";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_refunds_cash_session_id_fkey";
+            columns: ["cash_session_id"];
+            isOneToOne: false;
+            referencedRelation: "cash_sessions";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "sale_refunds_company_id_fkey";
             columns: ["company_id"];
@@ -4878,10 +5581,31 @@ export type Database = {
         };
         Relationships: [
           {
+            foreignKeyName: "sale_reversals_cash_movement_fk";
+            columns: ["cash_movement_id"];
+            isOneToOne: false;
+            referencedRelation: "cash_movements";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_reversals_cash_session_id_fkey";
+            columns: ["cash_session_id"];
+            isOneToOne: false;
+            referencedRelation: "cash_sessions";
+            referencedColumns: ["id"];
+          },
+          {
             foreignKeyName: "sale_reversals_company_id_fkey";
             columns: ["company_id"];
             isOneToOne: false;
             referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_reversals_refund_id_fkey";
+            columns: ["refund_id"];
+            isOneToOne: false;
+            referencedRelation: "sale_refunds";
             referencedColumns: ["id"];
           },
           {
@@ -4902,6 +5626,7 @@ export type Database = {
           company_id: string | null;
           created_at: string;
           customer_address: string | null;
+          customer_id: string | null;
           customer_name: string | null;
           customer_phone: string | null;
           delivery_fee: number;
@@ -4910,6 +5635,7 @@ export type Database = {
           idempotency_key: string | null;
           last_printed_at: string | null;
           number: number;
+          offline_auth_jti: string | null;
           offline_created_at: string | null;
           offline_terminal_id: string | null;
           operator_name_snapshot: string | null;
@@ -4927,11 +5653,10 @@ export type Database = {
           surcharge: number;
           surcharge_amount: number;
           synced_from_offline: boolean;
+          terminal_id: string | null;
           total: number;
           total_amount: number;
           user_id: string;
-          customer_id: string | null;
-          terminal_id: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -4942,6 +5667,7 @@ export type Database = {
           company_id?: string | null;
           created_at?: string;
           customer_address?: string | null;
+          customer_id?: string | null;
           customer_name?: string | null;
           customer_phone?: string | null;
           delivery_fee?: number;
@@ -4950,6 +5676,7 @@ export type Database = {
           idempotency_key?: string | null;
           last_printed_at?: string | null;
           number?: number;
+          offline_auth_jti?: string | null;
           offline_created_at?: string | null;
           offline_terminal_id?: string | null;
           operator_name_snapshot?: string | null;
@@ -4967,11 +5694,10 @@ export type Database = {
           surcharge?: number;
           surcharge_amount?: number;
           synced_from_offline?: boolean;
+          terminal_id?: string | null;
           total?: number;
           total_amount?: number;
           user_id?: string;
-          customer_id?: string | null;
-          terminal_id?: string | null;
         };
         Update: {
           amount_paid?: number;
@@ -4981,6 +5707,7 @@ export type Database = {
           company_id?: string | null;
           created_at?: string;
           customer_address?: string | null;
+          customer_id?: string | null;
           customer_name?: string | null;
           customer_phone?: string | null;
           delivery_fee?: number;
@@ -4989,6 +5716,7 @@ export type Database = {
           idempotency_key?: string | null;
           last_printed_at?: string | null;
           number?: number;
+          offline_auth_jti?: string | null;
           offline_created_at?: string | null;
           offline_terminal_id?: string | null;
           operator_name_snapshot?: string | null;
@@ -5006,19 +5734,39 @@ export type Database = {
           surcharge?: number;
           surcharge_amount?: number;
           synced_from_offline?: boolean;
+          terminal_id?: string | null;
           total?: number;
           total_amount?: number;
           user_id?: string;
-          customer_id?: string | null;
-          terminal_id?: string | null;
         };
         Relationships: [
+          {
+            foreignKeyName: "sales_cash_session_id_fkey";
+            columns: ["cash_session_id"];
+            isOneToOne: false;
+            referencedRelation: "cash_sessions";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "sales_company_id_fkey";
             columns: ["company_id"];
             isOneToOne: false;
             referencedRelation: "companies";
             referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_customer_id_fkey";
+            columns: ["customer_id"];
+            isOneToOne: false;
+            referencedRelation: "customers";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_offline_auth_jti_fkey";
+            columns: ["offline_auth_jti"];
+            isOneToOne: false;
+            referencedRelation: "offline_authorizations";
+            referencedColumns: ["jti"];
           },
           {
             foreignKeyName: "sales_session_id_fkey";
@@ -5036,6 +5784,9 @@ export type Database = {
           details: string | null;
           event_type: string;
           id: string;
+          outcome: string;
+          source_origin: string;
+          terminal_id: string | null;
           user_id: string | null;
         };
         ComputedFields: never;
@@ -5045,6 +5796,9 @@ export type Database = {
           details?: string | null;
           event_type: string;
           id?: string;
+          outcome?: string;
+          source_origin?: string;
+          terminal_id?: string | null;
           user_id?: string | null;
         };
         Update: {
@@ -5053,6 +5807,9 @@ export type Database = {
           details?: string | null;
           event_type?: string;
           id?: string;
+          outcome?: string;
+          source_origin?: string;
+          terminal_id?: string | null;
           user_id?: string | null;
         };
         Relationships: [];
@@ -5212,6 +5969,20 @@ export type Database = {
             referencedRelation: "products";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "stock_ledger_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_inventory_valuation";
+            referencedColumns: ["product_id"];
+          },
+          {
+            foreignKeyName: "stock_ledger_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_product_availability";
+            referencedColumns: ["product_id"];
+          },
         ];
       };
       stock_movements: {
@@ -5250,6 +6021,20 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "products";
             referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_movements_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_inventory_valuation";
+            referencedColumns: ["product_id"];
+          },
+          {
+            foreignKeyName: "stock_movements_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_product_availability";
+            referencedColumns: ["product_id"];
           },
           {
             foreignKeyName: "stock_movements_sale_id_fkey";
@@ -5313,6 +6098,20 @@ export type Database = {
             referencedRelation: "products";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "stock_reservations_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_inventory_valuation";
+            referencedColumns: ["product_id"];
+          },
+          {
+            foreignKeyName: "stock_reservations_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "vw_product_availability";
+            referencedColumns: ["product_id"];
+          },
         ];
       };
       superadmin_audit_logs: {
@@ -5347,16 +6146,22 @@ export type Database = {
           metadata?: NonNullable<Json>;
           target_company_id?: string | null;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "superadmin_audit_logs_target_company_id_fkey";
+            columns: ["target_company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       supplier_payables: {
         Row: {
-          competence_date: string | null;
-          bank_account_id: string | null;
-          payment_method: string | null;
-          settled_amount: number;
           amount: number;
+          bank_account_id: string | null;
           company_id: string;
+          competence_date: string | null;
           created_at: string;
           description: string | null;
           document_number: string | null;
@@ -5364,18 +6169,18 @@ export type Database = {
           id: string;
           paid: boolean;
           paid_at: string | null;
+          payment_method: string | null;
           purchase_order_id: string | null;
           purchase_receipt_id: string | null;
+          settled_amount: number;
           supplier_name: string;
         };
         ComputedFields: never;
         Insert: {
-          competence_date?: string | null;
-          bank_account_id?: string | null;
-          payment_method?: string | null;
-          settled_amount?: number;
           amount?: number;
+          bank_account_id?: string | null;
           company_id: string;
+          competence_date?: string | null;
           created_at?: string;
           description?: string | null;
           document_number?: string | null;
@@ -5383,17 +6188,17 @@ export type Database = {
           id?: string;
           paid?: boolean;
           paid_at?: string | null;
+          payment_method?: string | null;
           purchase_order_id?: string | null;
           purchase_receipt_id?: string | null;
+          settled_amount?: number;
           supplier_name: string;
         };
         Update: {
-          competence_date?: string | null;
-          bank_account_id?: string | null;
-          payment_method?: string | null;
-          settled_amount?: number;
           amount?: number;
+          bank_account_id?: string | null;
           company_id?: string;
+          competence_date?: string | null;
           created_at?: string;
           description?: string | null;
           document_number?: string | null;
@@ -5401,11 +6206,20 @@ export type Database = {
           id?: string;
           paid?: boolean;
           paid_at?: string | null;
+          payment_method?: string | null;
           purchase_order_id?: string | null;
           purchase_receipt_id?: string | null;
+          settled_amount?: number;
           supplier_name?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "supplier_payables_bank_account_id_fkey";
+            columns: ["bank_account_id"];
+            isOneToOne: false;
+            referencedRelation: "bank_accounts";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "supplier_payables_company_id_fkey";
             columns: ["company_id"];
@@ -5530,6 +6344,58 @@ export type Database = {
             columns: ["company_id"];
             isOneToOne: false;
             referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      user_company_memberships: {
+        Row: {
+          company_id: string;
+          created_at: string;
+          id: string;
+          is_default: boolean;
+          role: string;
+          role_id: string | null;
+          status: string;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          company_id: string;
+          created_at?: string;
+          id?: string;
+          is_default?: boolean;
+          role?: string;
+          role_id?: string | null;
+          status?: string;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          company_id?: string;
+          created_at?: string;
+          id?: string;
+          is_default?: boolean;
+          role?: string;
+          role_id?: string | null;
+          status?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "user_company_memberships_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "user_company_memberships_role_id_fkey";
+            columns: ["role_id"];
+            isOneToOne: false;
+            referencedRelation: "company_roles";
             referencedColumns: ["id"];
           },
         ];
@@ -5725,6 +6591,13 @@ export type Database = {
         };
         Relationships: [
           {
+            foreignKeyName: "webhook_endpoints_api_key_id_fkey";
+            columns: ["api_key_id"];
+            isOneToOne: false;
+            referencedRelation: "api_keys";
+            referencedColumns: ["id"];
+          },
+          {
             foreignKeyName: "webhook_endpoints_company_id_fkey";
             columns: ["company_id"];
             isOneToOne: false;
@@ -5784,6 +6657,37 @@ export type Database = {
           stock_value_cost: number | null;
         };
         ComputedFields: never;
+        Relationships: [
+          {
+            foreignKeyName: "products_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      vw_managerial_dre_summary: {
+        Row: {
+          cancelled_sales_amount: number | null;
+          card_fees: number | null;
+          cmv_cost: number | null;
+          company_id: string | null;
+          competence_month: string | null;
+          completed_sales_count: number | null;
+          fixed_expenses: number | null;
+          gross_profit: number | null;
+          gross_revenue: number | null;
+          net_revenue: number | null;
+          online_gross_revenue: number | null;
+          online_orders_count: number | null;
+          other_income: number | null;
+          refunds_deduction: number | null;
+          sales_discounts: number | null;
+          taxes: number | null;
+          variable_expenses: number | null;
+        };
+        ComputedFields: never;
         Relationships: [];
       };
       vw_product_availability: {
@@ -5820,201 +6724,43 @@ export type Database = {
           },
         ];
       };
-      vw_managerial_dre_summary: {
-        Row: {
-          cancelled_sales_amount: number | null;
-          card_fees: number | null;
-          cmv_cost: number | null;
-          company_id: string | null;
-          competence_month: string | null;
-          completed_sales_count: number | null;
-          fixed_expenses: number | null;
-          gross_profit: number | null;
-          gross_revenue: number | null;
-          net_revenue: number | null;
-          online_gross_revenue: number | null;
-          online_orders_count: number | null;
-          other_income: number | null;
-          refunds_deduction: number | null;
-          sales_discounts: number | null;
-          taxes: number | null;
-          variable_expenses: number | null;
-        };
-        ComputedFields: never;
-        Relationships: [
-          {
-            foreignKeyName: "sales_company_id_fkey";
-            columns: ["company_id"];
-            isOneToOne: false;
-            referencedRelation: "companies";
-            referencedColumns: ["id"];
-          },
-        ];
-      };
     };
     Functions: {
       adjust_stock: {
         Args: { _kind: string; _product: string; _qty: number; _reason: string };
         Returns: undefined;
       };
-      close_cash_session_tx: {
-        Args: { _counted_amount: number; _justification?: string; _session_id: string };
+      adjust_stock_external_tx: {
+        Args: {
+          p_company_id: string;
+          p_expected_revision: number;
+          p_idempotency_key?: string;
+          p_integration_provider: string;
+          p_product_id: string;
+          p_reason: string;
+          p_sku: string;
+          p_target_stock: number;
+        };
         Returns: Json;
       };
-      create_bank_account_tx: {
-        Args: { _bank_name?: string; _initial_balance?: number; _name: string };
-        Returns: Json;
+      allocate_next_receipt_number: {
+        Args: { _sale_id?: string };
+        Returns: number;
       };
-      create_financial_entry_tx: {
+      apply_bank_account_movement: {
         Args: {
           _amount: number;
-          _bank_account_id?: string;
-          _category: string;
-          _competence_date?: string;
-          _cost_center_id?: string;
+          _bank_account_id: string;
+          _company_id: string;
           _description: string;
-          _document_number?: string;
-          _due_date: string;
-          _expense_type: string;
-          _idempotency_key?: string;
+          _idempotency_key: string;
           _kind: string;
-          _notes?: string;
-          _paid?: boolean;
-          _party_name?: string;
-          _payment_method?: string;
+          _payment_method: string;
+          _reference_id: string;
+          _reference_type: string;
         };
-        Returns: Json;
+        Returns: string;
       };
-      create_sale_remaining_title_tx: {
-        Args: { _sale_id: string };
-        Returns: Json;
-      };
-      get_cash_flow_realized: {
-        Args: { _from: string; _to: string };
-        Returns: Json;
-      };
-      get_cash_session_summary: {
-        Args: { _session_id: string };
-        Returns: Json;
-      };
-      commercial_indicators_json: {
-        Args: { _can_cost: boolean; _comp: string; _from: string; _to: string };
-        Returns: Json;
-      };
-      get_fiscal_config_tx: {
-        Args: { p_company_id: string };
-        Returns: Json;
-      };
-      save_fiscal_settings_tx: {
-        Args: {
-          p_company_id: string;
-          p_settings: Json;
-          p_nfce_csc_id?: string | null;
-          p_nfce_csc_token?: string | null;
-          p_clear_csc?: boolean;
-        };
-        Returns: Json;
-      };
-      configure_fiscal_provider_tx: {
-        Args: {
-          p_company_id: string;
-          p_provider_code: string;
-          p_environment: string;
-          p_display_name?: string | null;
-          p_provider_company_ref?: string | null;
-        };
-        Returns: Json;
-      };
-      verify_fiscal_homologation_tx: {
-        Args: { p_company_id: string; p_provider_code: string; p_evidence: string };
-        Returns: Json;
-      };
-      approve_fiscal_production_tx: {
-        Args: { p_company_id: string; p_evidence: string };
-        Returns: Json;
-      };
-      set_fiscal_emission_enabled_tx: {
-        Args: { p_company_id: string; p_enabled: boolean };
-        Returns: Json;
-      };
-      get_commercial_indicators: {
-        Args: { _from: string; _to: string };
-        Returns: Json;
-      };
-      get_dashboard_indicators: {
-        Args: { _period: string };
-        Returns: Json;
-      };
-      get_dre_report: { Args: { _month: string }; Returns: Json };
-      list_pending_reconciliations: { Args: Record<string, never>; Returns: Json };
-      open_cash_session_tx: {
-        Args: {
-          _blind_closing?: boolean;
-          _opening_amount?: number;
-          _register_id?: string;
-          _shift_label?: string;
-          _terminal_name?: string;
-        };
-        Returns: Json;
-      };
-      register_cash_movement_tx: {
-        Args: {
-          _amount: number;
-          _bank_account_id?: string;
-          _kind: string;
-          _reason?: string;
-          _session_id: string;
-        };
-        Returns: Json;
-      };
-      set_financial_entry_reconciled_tx: {
-        Args: { _entry_id: string; _reconciled: boolean };
-        Returns: Json;
-      };
-      settle_card_receivable_tx: {
-        Args: { _bank_account_id?: string; _idempotency_key?: string; _receivable_id: string };
-        Returns: Json;
-      };
-      settle_financial_entry_tx: {
-        Args: {
-          _amount?: number;
-          _bank_account_id?: string;
-          _entry_id: string;
-          _evidence_reference?: string;
-          _idempotency_key?: string;
-          _payment_method?: string;
-        };
-        Returns: Json;
-      };
-      settle_pending_provider_refund_tx: {
-        Args: {
-          _allocation_id: string;
-          _bank_account_id?: string;
-          _evidence_reference: string;
-        };
-        Returns: Json;
-      };
-      settle_supplier_payable_tx: {
-        Args: {
-          _amount?: number;
-          _bank_account_id?: string;
-          _idempotency_key?: string;
-          _payable_id: string;
-          _payment_method?: string;
-        };
-        Returns: Json;
-      };
-      transfer_between_accounts_tx: {
-        Args: {
-          _amount: number;
-          _description?: string;
-          _from_account_id: string;
-          _idempotency_key?: string;
-          _to_account_id: string;
-        };
-        Returns: Json;
-      };
-      allocate_next_receipt_number: { Args: { _sale_id?: string }; Returns: number };
       apply_fiscal_provider_result_tx: {
         Args: {
           p_access_key?: string;
@@ -6027,6 +6773,19 @@ export type Database = {
           p_sefaz_code?: string;
           p_sefaz_message?: string;
           p_xml_content?: string;
+        };
+        Returns: Json;
+      };
+      apply_settlement_cash_effect: {
+        Args: {
+          _bank_account_id: string;
+          _company_id: string;
+          _description: string;
+          _idempotency_key: string;
+          _payment_method: string;
+          _reference_id: string;
+          _reference_type: string;
+          _signed_amount: number;
         };
         Returns: Json;
       };
@@ -6049,12 +6808,33 @@ export type Database = {
         };
         Returns: Json;
       };
+      approve_fiscal_production_tx: {
+        Args: { p_company_id: string; p_evidence: string };
+        Returns: Json;
+      };
       approve_purchase_order_tx: {
         Args: { p_purchase_order_id: string };
         Returns: Json;
       };
+      assert_fiscal_config_permission: {
+        Args: { p_company_id: string };
+        Returns: string;
+      };
+      assert_omnichannel_actor: {
+        Args: { p_company_id: string };
+        Returns: string;
+      };
       assert_same_tenant_fk: {
-        Args: { _expected_company_id: string; _fk_id: string; _label: string; _table: unknown };
+        Args: {
+          _expected_company_id: string;
+          _fk_id: string;
+          _label: string;
+          _table: unknown;
+        };
+        Returns: undefined;
+      };
+      assert_server_only_context: {
+        Args: { p_operation: string };
         Returns: undefined;
       };
       audit_tenant_duplicates: {
@@ -6068,13 +6848,29 @@ export type Database = {
         }[];
       };
       auth_company_id: { Args: Record<PropertyKey, never>; Returns: string };
+      can_access_support_company: {
+        Args: { target_company_id: string };
+        Returns: boolean;
+      };
       cancel_purchase_order_tx: {
         Args: { p_purchase_order_id: string; p_reason: string };
         Returns: Json;
       };
-      cancel_sale: { Args: { _reason?: string; _sale_id: string }; Returns: undefined };
+      cancel_sale: {
+        Args: { _reason?: string; _sale_id: string };
+        Returns: undefined;
+      };
+      cash_close_mode: { Args: Record<PropertyKey, never>; Returns: string };
+      cash_session_summary_data: {
+        Args: { _session_id: string };
+        Returns: Json;
+      };
       check_rate_limit: {
-        Args: { _action: string; _max_requests: number; _window_seconds: number };
+        Args: {
+          _action: string;
+          _max_requests: number;
+          _window_seconds: number;
+        };
         Returns: undefined;
       };
       checkout_sale_v2: {
@@ -6105,54 +6901,125 @@ export type Database = {
           change_amount: number;
           idempotent_replay: boolean;
           number: number;
-          receipt_number: number | null;
+          receipt_number: number;
           remaining_amount: number;
           sale_id: string;
           total: number;
         }[];
       };
-      create_product_variant_tx: {
+      claim_outbox_deliveries: {
         Args: {
-          _barcode?: string;
-          _name: string;
-          _opening_stock?: number;
-          _price?: number;
-          _product_id: string;
-          _sku?: string;
+          p_company_id?: string;
+          p_lease_seconds?: number;
+          p_limit?: number;
+          p_worker_id: string;
         };
-        Returns: string;
+        Returns: {
+          aggregate_id: string;
+          aggregate_type: string;
+          attempt_number: number;
+          company_id: string;
+          delivery_id: string;
+          endpoint_allowed_scopes: string[];
+          endpoint_events: string[];
+          endpoint_id: string;
+          endpoint_max_payload_bytes: number;
+          endpoint_secret: string;
+          endpoint_timeout_ms: number;
+          endpoint_url: string;
+          event_created_at: string;
+          event_sequence: number;
+          event_type: string;
+          outbox_event_id: string;
+          payload: Json;
+        }[];
       };
-      create_omnichannel_order_tx: {
+      close_cash_session_tx: {
         Args: {
-          p_channel: string;
-          p_company_id: string;
-          p_customer: Json;
-          p_discount?: number;
-          p_external_order_id: string;
-          p_items: Json;
-          p_metadata?: Json;
-          p_notes?: string;
-          p_payment_method?: string;
-          p_payment_status?: string;
-          p_idempotency_key?: string;
-          p_payment_evidence?: Json;
-          p_provider: string;
-          p_request_hash?: string;
-          p_reserve_minutes?: number;
-          p_shipping?: number;
+          _counted_amount: number;
+          _justification?: string;
+          _session_id: string;
         };
         Returns: Json;
       };
-      adjust_stock_external_tx: {
+      commercial_indicators_json: {
+        Args: { _can_cost: boolean; _comp: string; _from: string; _to: string };
+        Returns: Json;
+      };
+      company_purge_delete_authorized: {
+        Args: { p_company_id: string };
+        Returns: boolean;
+      };
+      compensate_omnichannel_cancellation: {
+        Args: {
+          p_actor: string;
+          p_order: Omit<
+            Database["public"]["Tables"]["omnichannel_orders"]["Row"],
+            Database["public"]["Tables"]["omnichannel_orders"]["ComputedFields"]
+          >;
+          p_refund_amount: number;
+          p_refund_document: string;
+          p_target_status: string;
+        };
+        Returns: {
+          channel: string;
+          company_id: string;
+          created_at: string;
+          customer_document: string | null;
+          customer_email: string | null;
+          customer_name: string;
+          customer_phone: string | null;
+          delivery_address: NonNullable<Json>;
+          delivery_status: string;
+          discount_amount: number;
+          external_order_id: string;
+          id: string;
+          integration_provider: string;
+          metadata: NonNullable<Json>;
+          notes: string | null;
+          order_number: number;
+          order_status: string;
+          paid_amount: number;
+          payment_confirmation_source: string | null;
+          payment_confirmed_at: string | null;
+          payment_evidence: Json | null;
+          payment_method: string;
+          payment_status: string;
+          refund_pending_amount: number;
+          refunded_amount: number;
+          request_hash: string | null;
+          shipping_amount: number;
+          stock_status: string;
+          subtotal: number;
+          total_amount: number;
+          updated_at: string;
+        };
+        SetofOptions: {
+          from: "*";
+          to: "omnichannel_orders";
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      complete_outbox_delivery: {
+        Args: {
+          p_delivery_id: string;
+          p_error_code?: string;
+          p_payload?: Json;
+          p_response_snippet?: string;
+          p_response_status?: number;
+          p_success: boolean;
+          p_worker_id: string;
+        };
+        Returns: Json;
+      };
+      configure_fiscal_provider_tx: {
         Args: {
           p_company_id: string;
-          p_expected_revision: number;
-          p_idempotency_key?: string;
-          p_integration_provider: string;
-          p_product_id?: string;
-          p_reason: string;
-          p_sku?: string;
-          p_target_stock: number;
+          p_display_name?: string;
+          p_environment: string;
+          p_provider_code: string;
+          p_provider_company_ref?: string;
         };
         Returns: Json;
       };
@@ -6167,6 +7034,55 @@ export type Database = {
         };
         Returns: Json;
       };
+      consume_api_rate_limit_tx: {
+        Args: { p_api_key_id: string; p_limit_per_min: number };
+        Returns: Json;
+      };
+      create_bank_account_tx: {
+        Args: { _bank_name?: string; _initial_balance?: number; _name: string };
+        Returns: Json;
+      };
+      create_financial_entry_tx: {
+        Args: {
+          _amount: number;
+          _bank_account_id?: string;
+          _category: string;
+          _competence_date?: string;
+          _cost_center_id?: string;
+          _description: string;
+          _document_number?: string;
+          _due_date: string;
+          _expense_type: string;
+          _idempotency_key?: string;
+          _kind: string;
+          _notes?: string;
+          _paid?: boolean;
+          _party_name?: string;
+          _payment_method?: string;
+        };
+        Returns: Json;
+      };
+      create_omnichannel_order_tx: {
+        Args: {
+          p_channel: string;
+          p_company_id: string;
+          p_customer: Json;
+          p_discount?: number;
+          p_external_order_id: string;
+          p_idempotency_key?: string;
+          p_items: Json;
+          p_metadata?: Json;
+          p_notes?: string;
+          p_payment_evidence?: Json;
+          p_payment_method?: string;
+          p_payment_status?: string;
+          p_provider: string;
+          p_request_hash?: string;
+          p_reserve_minutes?: number;
+          p_shipping?: number;
+        };
+        Returns: Json;
+      };
       create_payment_refund_tx: {
         Args: {
           p_amount: number;
@@ -6177,6 +7093,17 @@ export type Database = {
           p_transaction_id: string;
         };
         Returns: Json;
+      };
+      create_product_variant_tx: {
+        Args: {
+          _barcode?: string;
+          _name: string;
+          _opening_stock?: number;
+          _price?: number;
+          _product_id: string;
+          _sku?: string;
+        };
+        Returns: string;
       };
       create_products_with_opening_stock_tx: {
         Args: { p_products: Json };
@@ -6194,7 +7121,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      create_sale_remaining_title_tx: {
+        Args: { _sale_id: string };
+        Returns: Json;
+      };
+      create_webhook_endpoint: {
+        Args: { p_events?: string[]; p_name: string; p_url: string };
+        Returns: Json;
+      };
       current_company_id: { Args: Record<PropertyKey, never>; Returns: string };
+      enqueue_outbox_test_event: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       export_customer_personal_data: {
         Args: {
           p_customer_id: string;
@@ -6203,6 +7142,14 @@ export type Database = {
           p_terminal_id?: string;
         };
         Returns: Json;
+      };
+      financial_actor_company: {
+        Args: { _permissions: string[] };
+        Returns: string;
+      };
+      fiscal_document_transition_allowed: {
+        Args: { p_from: string; p_to: string };
+        Returns: boolean;
       };
       generate_payment_reconciliation: {
         Args: {
@@ -6213,9 +7160,30 @@ export type Database = {
         };
         Returns: Json;
       };
-      get_company_cash_registers: { Args: Record<PropertyKey, never>; Returns: Json };
-      get_company_license_state: { Args: { _company_id: string }; Returns: Json };
-      get_company_payment_fees: { Args: Record<PropertyKey, never>; Returns: Json };
+      get_cash_flow_realized: {
+        Args: { _from: string; _to: string };
+        Returns: Json;
+      };
+      get_cash_session_summary: { Args: { _session_id: string }; Returns: Json };
+      get_commercial_indicators: {
+        Args: { _from: string; _to: string };
+        Returns: Json;
+      };
+      get_company_cash_registers: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      get_company_license_state: {
+        Args: { _company_id: string };
+        Returns: Json;
+      };
+      get_company_payment_fees: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      get_dashboard_indicators: { Args: { _period: string }; Returns: Json };
+      get_dre_report: { Args: { _month: string }; Returns: Json };
+      get_fiscal_config_tx: { Args: { p_company_id: string }; Returns: Json };
       get_my_company_id: { Args: Record<PropertyKey, never>; Returns: string };
       get_my_permissions: { Args: Record<PropertyKey, never>; Returns: Json };
       get_platform_role: { Args: Record<PropertyKey, never>; Returns: string };
@@ -6226,17 +7194,95 @@ export type Database = {
           total_qty: number;
         }[];
       };
+      has_company_module: { Args: { p_module: string }; Returns: boolean };
       has_company_permission: { Args: { p_perm: string }; Returns: boolean };
       invite_company_member: {
         Args: { _email: string; _full_name: string; _role_id: string };
         Returns: string;
       };
+      is_company_operational: {
+        Args: { _company_id: string };
+        Returns: boolean;
+      };
       is_nexa_admin: { Args: Record<PropertyKey, never>; Returns: boolean };
       is_nexa_staff: { Args: Record<PropertyKey, never>; Returns: boolean };
-      is_nexapdv_superadmin: { Args: Record<PropertyKey, never>; Returns: boolean };
+      is_nexapdv_superadmin: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      is_own_company_cash_session: {
+        Args: { _session_id: string };
+        Returns: boolean;
+      };
+      is_own_company_product: {
+        Args: { _product_id: string };
+        Returns: boolean;
+      };
+      is_own_company_refund: { Args: { _refund_id: string }; Returns: boolean };
+      is_own_company_sale: { Args: { _sale_id: string }; Returns: boolean };
       is_superadmin: { Args: Record<PropertyKey, never>; Returns: boolean };
+      is_trusted_mutation: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
       list_company_roles: { Args: Record<PropertyKey, never>; Returns: Json };
       list_company_team: { Args: Record<PropertyKey, never>; Returns: Json };
+      list_pending_reconciliations: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      mask_pii_value: { Args: { _kind: string; _val: string }; Returns: string };
+      materialize_outbox_deliveries: {
+        Args: { p_limit?: number };
+        Returns: Json;
+      };
+      materialize_outbox_deliveries_impl: {
+        Args: { p_company_id?: string; p_event_id?: string; p_limit?: number };
+        Returns: Json;
+      };
+      omnichannel_dimensions: {
+        Args: {
+          p_order: Omit<
+            Database["public"]["Tables"]["omnichannel_orders"]["Row"],
+            Database["public"]["Tables"]["omnichannel_orders"]["ComputedFields"]
+          >;
+        };
+        Returns: Json;
+      };
+      omnichannel_order_response: {
+        Args: {
+          p_order: Omit<
+            Database["public"]["Tables"]["omnichannel_orders"]["Row"],
+            Database["public"]["Tables"]["omnichannel_orders"]["ComputedFields"]
+          >;
+        };
+        Returns: Json;
+      };
+      open_cash_session_tx: {
+        Args: {
+          _blind_closing?: boolean;
+          _opening_amount?: number;
+          _register_id?: string;
+          _shift_label?: string;
+          _terminal_name?: string;
+        };
+        Returns: Json;
+      };
+      outbox_backoff_seconds: { Args: { p_attempts: number }; Returns: number };
+      outbox_endpoint_subscribes: {
+        Args: {
+          p_allowed_scopes: string[];
+          p_event_type: string;
+          p_events: string[];
+        };
+        Returns: boolean;
+      };
+      outbox_is_permanent_failure: {
+        Args: { p_error_code: string; p_response_status: number };
+        Returns: boolean;
+      };
+      outbox_queue_health: { Args: { p_company_id?: string }; Returns: Json };
+      outbox_recent_events: { Args: { p_limit?: number }; Returns: Json };
       payment_status_rank: { Args: { p_status: string }; Returns: number };
       prepare_fiscal_document_tx: {
         Args: {
@@ -6274,35 +7320,30 @@ export type Database = {
       process_verified_pix_webhook_tx: {
         Args: {
           p_currency?: string;
+          p_expected_company_id?: string;
           p_new_status?: string;
           p_paid_amount: number;
           p_payer_document?: string;
           p_payer_name?: string;
           p_provider_code: string;
           p_provider_event_id: string;
+          p_provider_verified?: boolean;
           p_raw_payload?: Json;
           p_txid: string;
         };
         Returns: Json;
       };
-      reverse_sale_tx: {
-        Args: {
-          _cash_session_id?: string;
-          _idempotency_key?: string;
-          _items?: Json;
-          _kind: string;
-          _manager_pin?: string;
-          _reason: string;
-          _refund_allocations?: Json;
-          _refund_amount?: number;
-          _refund_method?: string;
-          _sale_id: string;
-        };
-        Returns: Json;
+      provision_default_company_roles: {
+        Args: { p_company_id: string };
+        Returns: undefined;
       };
       purchasing_actor_company_id: {
         Args: { p_permissions: string[] };
         Returns: string;
+      };
+      purge_company_tx: {
+        Args: { p_company_id: string; p_reason: string };
+        Returns: Json;
       };
       receive_purchase_order_tx: {
         Args: {
@@ -6315,6 +7356,10 @@ export type Database = {
           p_receipt_key: string;
         };
         Returns: Json;
+      };
+      recompute_outbox_event_status: {
+        Args: { p_event_id: string };
+        Returns: string;
       };
       record_audit_event: {
         Args: {
@@ -6345,6 +7390,19 @@ export type Database = {
         };
         Returns: string;
       };
+      record_omnichannel_event: {
+        Args: {
+          p_actor: string;
+          p_event_type: string;
+          p_order: Omit<
+            Database["public"]["Tables"]["omnichannel_orders"]["Row"],
+            Database["public"]["Tables"]["omnichannel_orders"]["ComputedFields"]
+          >;
+          p_previous_dimensions: Json;
+          p_reason: string;
+        };
+        Returns: undefined;
+      };
       record_sale_payments_tx: {
         Args: {
           p_channel?: string;
@@ -6364,6 +7422,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      redact_sensitive_text: { Args: { p_input: string }; Returns: string };
+      register_cash_movement_tx: {
+        Args: {
+          _amount: number;
+          _bank_account_id?: string;
+          _kind: string;
+          _reason?: string;
+          _session_id: string;
+        };
+        Returns: Json;
+      };
       register_purchase_return_tx: {
         Args: {
           p_purchase_order_id: string;
@@ -6375,74 +7444,11 @@ export type Database = {
         Returns: Json;
       };
       register_receipt_print: { Args: { _sale_id: string }; Returns: number };
-      claim_outbox_deliveries: {
-        Args: {
-          p_company_id?: string;
-          p_lease_seconds?: number;
-          p_limit?: number;
-          p_worker_id: string;
-        };
-        Returns: {
-          aggregate_id: string;
-          aggregate_type: string;
-          attempt_number: number;
-          company_id: string;
-          delivery_id: string;
-          endpoint_allowed_scopes: string[];
-          endpoint_events: string[];
-          endpoint_id: string;
-          endpoint_max_payload_bytes: number;
-          endpoint_secret: string;
-          endpoint_timeout_ms: number;
-          endpoint_url: string;
-          event_created_at: string;
-          event_sequence: number;
-          event_type: string;
-          outbox_event_id: string;
-          payload: Json;
-        }[];
-      };
-      complete_outbox_delivery: {
-        Args: {
-          p_delivery_id: string;
-          p_error_code?: string;
-          p_payload?: Json;
-          p_response_snippet?: string;
-          p_response_status?: number;
-          p_success: boolean;
-          p_worker_id: string;
-        };
-        Returns: Json;
-      };
-      create_webhook_endpoint: {
-        Args: { p_events?: string[]; p_name: string; p_url: string };
-        Returns: Json;
-      };
-      enqueue_outbox_test_event: {
+      release_expired_stock_reservations: {
         Args: Record<PropertyKey, never>;
-        Returns: Json;
+        Returns: number;
       };
-      materialize_outbox_deliveries: {
-        Args: { p_limit?: number };
-        Returns: Json;
-      };
-      outbox_backoff_seconds: { Args: { p_attempts: number }; Returns: number };
-      outbox_endpoint_subscribes: {
-        Args: { p_allowed_scopes: string[]; p_event_type: string; p_events: string[] };
-        Returns: boolean;
-      };
-      outbox_is_permanent_failure: {
-        Args: { p_error_code: string; p_response_status: number };
-        Returns: boolean;
-      };
-      outbox_queue_health: { Args: { p_company_id?: string }; Returns: Json };
-      outbox_recent_events: { Args: { p_limit?: number }; Returns: Json };
       reprocess_outbox_event: { Args: { p_event_id: string }; Returns: Json };
-      schedule_outbox_processor: {
-        Args: Record<PropertyKey, never>;
-        Returns: Json;
-      };
-      release_expired_stock_reservations: { Args: Record<PropertyKey, never>; Returns: number };
       request_support_access_session: {
         Args: {
           _company_id: string;
@@ -6452,12 +7458,124 @@ export type Database = {
         };
         Returns: Json;
       };
-      review_cash_session: { Args: { _notes?: string; _session_id: string }; Returns: undefined };
-      revoke_member_sessions: { Args: { _member_id: string }; Returns: undefined };
-      revoke_support_access_session: { Args: { _session_id: string }; Returns: undefined };
-      run_commercial_integrity_audit: { Args: { p_company_id: string }; Returns: Json };
-      seed_default_company_roles: { Args: { _comp_id: string }; Returns: undefined };
+      reverse_sale_tx: {
+        Args: {
+          _cash_session_id?: string;
+          _idempotency_key?: string;
+          _items?: Json;
+          _kind: string;
+          _manager_pin?: string;
+          _reason: string;
+          _refund_allocations?: Json;
+          _refund_amount?: number;
+          _refund_method?: string;
+          _sale_id: string;
+        };
+        Returns: Json;
+      };
+      review_cash_session: {
+        Args: { _notes?: string; _session_id: string };
+        Returns: undefined;
+      };
+      revoke_member_sessions: {
+        Args: { _member_id: string };
+        Returns: undefined;
+      };
+      revoke_support_access_session: {
+        Args: { _session_id: string };
+        Returns: undefined;
+      };
+      rotate_api_key_tx: {
+        Args: {
+          p_company_id: string;
+          p_expires_at?: string;
+          p_new_key_hash: string;
+          p_new_key_prefix: string;
+          p_old_key_id: string;
+        };
+        Returns: Json;
+      };
+      run_commercial_integrity_audit: {
+        Args: { p_company_id: string };
+        Returns: Json;
+      };
+      sale_reversal_authorization_mode: {
+        Args: { _kind: string };
+        Returns: string;
+      };
+      sale_reversal_result: {
+        Args: { _refund_id: string; _replay: boolean };
+        Returns: Json;
+      };
+      sanitize_audit_jsonb: { Args: { p_data: Json }; Returns: Json };
+      save_fiscal_settings_tx: {
+        Args: {
+          p_clear_csc?: boolean;
+          p_company_id: string;
+          p_nfce_csc_id?: string;
+          p_nfce_csc_token?: string;
+          p_settings: Json;
+        };
+        Returns: Json;
+      };
+      schedule_outbox_processor: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      seed_default_company_roles: {
+        Args: { _comp_id: string };
+        Returns: undefined;
+      };
+      set_financial_entry_reconciled_tx: {
+        Args: { _entry_id: string; _reconciled: boolean };
+        Returns: Json;
+      };
+      set_fiscal_emission_enabled_tx: {
+        Args: { p_company_id: string; p_enabled: boolean };
+        Returns: Json;
+      };
       set_manager_pin: { Args: { _new_pin: string }; Returns: undefined };
+      settle_card_receivable_tx: {
+        Args: {
+          _bank_account_id?: string;
+          _idempotency_key?: string;
+          _receivable_id: string;
+        };
+        Returns: Json;
+      };
+      settle_financial_entry_tx: {
+        Args: {
+          _amount?: number;
+          _bank_account_id?: string;
+          _entry_id: string;
+          _evidence_reference?: string;
+          _idempotency_key?: string;
+          _payment_method?: string;
+        };
+        Returns: Json;
+      };
+      settle_omnichannel_receipt_entry: {
+        Args: { _entry_id: string };
+        Returns: boolean;
+      };
+      settle_pending_provider_refund_tx: {
+        Args: {
+          _allocation_id: string;
+          _bank_account_id?: string;
+          _evidence_reference: string;
+        };
+        Returns: Json;
+      };
+      settle_supplier_payable_tx: {
+        Args: {
+          _amount?: number;
+          _bank_account_id?: string;
+          _idempotency_key?: string;
+          _payable_id: string;
+          _payment_method?: string;
+        };
+        Returns: Json;
+      };
       show_limit: { Args: Record<PropertyKey, never>; Returns: number };
       show_trgm: { Args: { "": string }; Returns: string[] };
       superadmin_create_announcement: {
@@ -6470,10 +7588,25 @@ export type Database = {
         };
         Returns: undefined;
       };
-      superadmin_get_overview: { Args: Record<PropertyKey, never>; Returns: Json };
+      superadmin_get_overview: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       superadmin_inspect_company: {
         Args: { _company_id: string; _justification: string };
         Returns: Json;
+      };
+      superadmin_list_companies: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          business_segment: string;
+          company_id: string;
+          company_name: string;
+          created_at: string;
+          enabled_modules: Json;
+          owner_email: string;
+          owner_status: string;
+        }[];
       };
       superadmin_set_company_segment: {
         Args: {
@@ -6500,8 +7633,29 @@ export type Database = {
         };
         Returns: undefined;
       };
-      superadmin_verify_access: { Args: { _record_audit?: boolean }; Returns: Json };
-      toggle_product_favorite: { Args: { _product_id: string }; Returns: boolean };
+      superadmin_verify_access: {
+        Args: { _record_audit?: boolean };
+        Returns: Json;
+      };
+      switch_active_company: {
+        Args: { p_target_company_id: string };
+        Returns: string;
+      };
+      text_eq_uuid: { Args: { a: string; b: string }; Returns: boolean };
+      toggle_product_favorite: {
+        Args: { _product_id: string };
+        Returns: boolean;
+      };
+      transfer_between_accounts_tx: {
+        Args: {
+          _amount: number;
+          _description?: string;
+          _from_account_id: string;
+          _idempotency_key?: string;
+          _to_account_id: string;
+        };
+        Returns: Json;
+      };
       transition_omnichannel_order_tx: {
         Args: {
           p_actor?: string;
@@ -6537,6 +7691,19 @@ export type Database = {
         };
         Returns: string;
       };
+      uuid_eq_text: { Args: { a: string; b: string }; Returns: boolean };
+      validate_integration_license: {
+        Args: { _company_id: string; _required_scope?: string };
+        Returns: Json;
+      };
+      verify_fiscal_homologation_tx: {
+        Args: {
+          p_company_id: string;
+          p_evidence: string;
+          p_provider_code: string;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       payment_method: "dinheiro" | "pix" | "debito" | "credito";
@@ -6561,7 +7728,9 @@ export type Tables<
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
     : never) = never,
-> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
       DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
       Row: infer R;
@@ -6584,7 +7753,9 @@ export type TablesInsert<
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
     : never) = never,
-> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Insert: infer I;
     }
@@ -6606,7 +7777,9 @@ export type TablesUpdate<
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
     : never) = never,
-> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Update: infer U;
     }
@@ -6628,7 +7801,9 @@ export type Enums<
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
     : never) = never,
-> = DefaultSchemaEnumNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
   : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
     ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
@@ -6642,13 +7817,18 @@ export type CompositeTypes<
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
     : never) = never,
-> = PublicCompositeTypeNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
   : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
     ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
     : never;
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {
       payment_method: ["dinheiro", "pix", "debito", "credito"],

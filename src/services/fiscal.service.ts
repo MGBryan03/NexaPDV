@@ -234,8 +234,8 @@ export async function saveFiscalSettings(
       accountant_crc: record.accountant_crc ?? null,
     },
     // Write-only: vazio mantém o CSC já gravado no servidor.
-    p_nfce_csc_id: record.nfce_csc_id?.trim() || null,
-    p_nfce_csc_token: record.nfce_csc_token?.trim() || null,
+    p_nfce_csc_id: record.nfce_csc_id?.trim() || undefined,
+    p_nfce_csc_token: record.nfce_csc_token?.trim() || undefined,
     p_clear_csc: false,
   });
   if (error) throw new Error(error.message);

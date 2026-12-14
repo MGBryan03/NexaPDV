@@ -424,11 +424,8 @@ $$;
 DO $$
 BEGIN
   IF to_regclass('public.company_branches') IS NOT NULL THEN
-    DROP TRIGGER IF EXISTS trg_enforce_plan_branch_limit ON public.company_branches;
-    CREATE TRIGGER trg_enforce_plan_branch_limit
-      BEFORE INSERT OR UPDATE ON public.company_branches
-      FOR EACH ROW
-      EXECUTE FUNCTION public.enforce_plan_branch_limit();
+    EXECUTE 'DROP TRIGGER IF EXISTS trg_enforce_plan_branch_limit ON public.company_branches';
+    EXECUTE 'CREATE TRIGGER trg_enforce_plan_branch_limit BEFORE INSERT OR UPDATE ON ' || 'public.company_branches FOR EACH ROW EXECUTE FUNCTION public.enforce_plan_branch_limit()';
   END IF;
 END $$;
 
