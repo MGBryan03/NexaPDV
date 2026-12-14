@@ -24,7 +24,6 @@ import {
   applyPromoCoupon,
   toggleAutoRenew,
   requestPlanChangeAndGenerateInvoice,
-  processPaymentWebhookEvent,
   getSaasBillingSettings,
   buildPixCopyPastePayload,
 } from "@/services/subscription.service";
@@ -52,7 +51,6 @@ function MinhaAssinaturaPage() {
   });
 
   const sub = data?.subscription;
-  const plans = data?.plans || [];
   const invoices = data?.invoices || [];
   const announcements = data?.announcements || [];
 
@@ -227,22 +225,6 @@ function MinhaAssinaturaPage() {
         paymentMethod,
       });
       toast.success("Fatura gerada! Confira abaixo na lista de cobranças.");
-      qc.invalidateQueries({ queryKey: ["my-subscription-dashboard"] });
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleSimulateWebhookApproved(invoiceId: string) {
-    setBusy(true);
-    try {
-      await processPaymentWebhookEvent({
-        invoiceId,
-        eventType: "payment.approved",
-      });
-      toast.success("Pagamento confirmado e assinatura renovada automaticamente!");
       qc.invalidateQueries({ queryKey: ["my-subscription-dashboard"] });
     } catch (e) {
       toast.error((e as Error).message);

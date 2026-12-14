@@ -155,5 +155,5 @@ export async function triggerCashDrawerPulse(): Promise<{ ok: boolean; method: s
 export function buildWhatsAppOrderLink(phone: string, message: string): string {
   const cleanPhone = phone.replace(/\D/g, "");
   const fullPhone = cleanPhone.startsWith("55") ? cleanPhone : `55${cleanPhone}`;
-  return `https://wa.me{fullPhone}?text=${encodeURIComponent(message)}`;
+  return `https://wa.me/${fullPhone}?text=${encodeURIComponent(message)}`;
 }

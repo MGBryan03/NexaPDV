@@ -18,7 +18,6 @@ import {
   ShieldCheck,
   Search,
   CheckCircle2,
-  Ban,
   Eye,
   Building2,
   Layers,

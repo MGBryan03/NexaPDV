@@ -1,5 +1,11 @@
 export function toCents(amount: number | string | null | undefined): number {
-  const num = typeof amount === "string" ? Number(amount.replace(",", ".")) : Number(amount ?? 0);
+  // String em formato pt-BR ("1.234,56"): o ponto é separador de milhar e a
+  // vírgula é o decimal. Sem vírgula, o ponto é decimal ("1234.56").
+  const parsed =
+    typeof amount === "string"
+      ? Number(amount.includes(",") ? amount.replace(/\./g, "").replace(",", ".") : amount)
+      : Number(amount ?? 0);
+  const num = parsed;
   if (!Number.isFinite(num)) return 0;
   return Math.round((num + Number.EPSILON) * 100);
 }
@@ -35,12 +41,15 @@ export function allocateDiscountCents(
   lineTotalsCents: number[],
   totalDiscountCents: number,
 ): number[] {
-  const subtotal = lineTotalsCents.reduce((a, b) => a + b, 0);
+  // Linha negativa (ex.: devolução na mesma venda) não recebe desconto nem
+  // entra na base do rateio; sem isso a alocação dela ficaria negativa.
+  const weights = lineTotalsCents.map((line) => Math.max(0, line));
+  const subtotal = weights.reduce((a, b) => a + b, 0);
   if (subtotal <= 0 || totalDiscountCents <= 0 || lineTotalsCents.length === 0) {
     return lineTotalsCents.map(() => 0);
   }
   const cappedDiscount = Math.min(totalDiscountCents, subtotal);
-  const allocated = lineTotalsCents.map((line) => Math.floor((line * cappedDiscount) / subtotal));
+  const allocated = weights.map((line) => Math.floor((line * cappedDiscount) / subtotal));
   let remainder = cappedDiscount - allocated.reduce((a, b) => a + b, 0);
 
   for (let i = 0; i < allocated.length && remainder > 0; i++) {

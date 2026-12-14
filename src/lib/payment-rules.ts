@@ -109,7 +109,8 @@ export function evaluatePayments(params: {
       .trim()
       .toLowerCase();
     const amountReceived = round2(p.amount);
-    const installments = Math.trunc(Number(p.installments || 1));
+    // Ausente = 1x; explícito 0/negativo/NaN é inválido, não vira 1x em silêncio.
+    const installments = p.installments === undefined ? 1 : Math.trunc(Number(p.installments));
     if (!method) errors.push("Forma de pagamento não informada.");
     if (!(amountReceived > 0)) {
       errors.push(`Valor inválido na forma de pagamento ${method || "—"}.`);

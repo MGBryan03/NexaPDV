@@ -22,7 +22,9 @@ export function cartItemKey(item: Pick<CartItem, "id" | "variant_id">): string {
 }
 
 export function parseCurrencyInput(raw: string): number {
-  const normalized = Number(String(raw || "").replace(",", "."));
+  // Formato pt-BR com milhar ("1.234,56"): ponto é milhar, vírgula é decimal.
+  const text = String(raw || "").trim();
+  const normalized = Number(text.includes(",") ? text.replace(/\./g, "").replace(",", ".") : text);
   return Number.isFinite(normalized) ? roundMoney(normalized) : 0;
 }
 
@@ -90,7 +92,9 @@ export function updateCartItemQty(
   return cart.flatMap((item) => {
     if (cartItemKey(item) !== productIdOrKey && item.id !== productIdOrKey) return [item];
     if (item.variant_id && item.id === productIdOrKey) return [item];
-    if (nextQty <= 0) return [];
+    // Quantidade não finita (NaN de input vazio/inválido) remove a linha,
+    // como zero — nunca grava NaN no carrinho.
+    if (!Number.isFinite(nextQty) || nextQty <= 0) return [];
     if (nextQty > item.stock) {
       throw new Error(`Estoque insuficiente (${item.stock} un disponíveis)`);
     }

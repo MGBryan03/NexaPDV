@@ -156,8 +156,9 @@ export function offlineLimitsUsage(queue: OfflineQueueItemLike[]): {
   const counted = queue.filter((item) => countsTowardOfflineLimits(item.status));
   return {
     count: counted.length,
+    // Total negativo/corrompido não reduz o uso do limite offline.
     cumulativeAmount: round4(
-      counted.reduce((acc, item) => acc + Number(item.payload?.total || 0), 0),
+      counted.reduce((acc, item) => acc + Math.max(0, Number(item.payload?.total || 0)), 0),
     ),
   };
 }

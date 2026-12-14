@@ -20,6 +20,8 @@ export function buildPixCopyPastePayload(params: {
 }): string {
   const cleanKey = params.pixKey.trim();
   if (!cleanKey) return "";
+  // Valor inválido (NaN/negativo/zero) geraria BR Code impagável em silêncio.
+  if (!Number.isFinite(params.amount) || params.amount <= 0) return "";
 
   const cleanName =
     params.receiverName

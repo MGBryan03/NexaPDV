@@ -190,19 +190,26 @@ export async function fetchCustomerHistoryAndLedger(customer: CustomerRecord) {
   };
 }
 
-export async function addCustomerLedgerEntry(params: {
-  customer: CustomerRecord;
+/**
+ * Regra pura dos saldos do cliente (fiado/pontos/cashback) para um lançamento
+ * do ledger. Valor/pontos negativos são rejeitados: sem isso, um
+ * `fiado_payment` negativo aumentaria a dívida e um resgate negativo criaria
+ * saldo. O banco continua sendo a autoridade final.
+ */
+export function computeCustomerLedgerBalances(params: {
+  customer: Pick<
+    CustomerRecord,
+    "fiado_balance" | "points_balance" | "cashback_balance" | "credit_limit"
+  >;
   kind: LedgerKind;
   amount?: number;
   points?: number;
-  description: string;
-  due_date?: string | null;
-}) {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
-
+}): { amount: number; points: number; fiado: number; pointsBalance: number; cashback: number } {
   const amt = Number(params.amount || 0);
   const pts = Number(params.points || 0);
+  if (!Number.isFinite(amt) || amt < 0 || !Number.isFinite(pts) || pts < 0) {
+    throw new Error("Valor/pontos do lançamento não podem ser negativos.");
+  }
 
   let nextFiado = Number(params.customer.fiado_balance || 0);
   let nextPoints = Number(params.customer.points_balance || 0);
@@ -228,6 +235,34 @@ export async function addCustomerLedgerEntry(params: {
     if (amt > nextCashback) throw new Error("Saldo de cashback insuficiente.");
     nextCashback -= amt;
   }
+
+  return {
+    amount: amt,
+    points: pts,
+    fiado: nextFiado,
+    pointsBalance: nextPoints,
+    cashback: nextCashback,
+  };
+}
+
+export async function addCustomerLedgerEntry(params: {
+  customer: CustomerRecord;
+  kind: LedgerKind;
+  amount?: number;
+  points?: number;
+  description: string;
+  due_date?: string | null;
+}) {
+  const companyId = await getCurrentCompanyId();
+  if (!companyId) throw new Error("Empresa não identificada.");
+
+  const {
+    amount: amt,
+    points: pts,
+    fiado: nextFiado,
+    pointsBalance: nextPoints,
+    cashback: nextCashback,
+  } = computeCustomerLedgerBalances(params);
 
   const { error: ledErr } = await supabase.from("customer_ledger").insert({
     company_id: companyId,

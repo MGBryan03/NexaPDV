@@ -56,7 +56,8 @@ export function computeReversalGrossValue(params: {
   } else {
     raw = 0;
   }
-  return Math.min(roundMoney(raw), remainingGross);
+  // Quantidade/preço inválidos (negativos) nunca geram reversão negativa.
+  return Math.max(0, Math.min(roundMoney(raw), remainingGross));
 }
 
 /**
@@ -73,7 +74,7 @@ export function splitReceivableAndRefund(params: {
   const receivableReduction = roundMoney(
     Math.min(Math.max(params.grossValue, 0), Math.max(params.outstandingReceivable, 0)),
   );
-  const wanted = roundMoney(params.grossValue - receivableReduction);
+  const wanted = Math.max(0, roundMoney(params.grossValue - receivableReduction));
   const refundable = Math.max(roundMoney(params.paidEffective - params.priorMoneyRefunded), 0);
   const moneyRefund = Math.min(wanted, refundable);
   return { receivableReduction, moneyRefund, cappedByPaid: moneyRefund < wanted - 0.009 };
@@ -132,9 +133,12 @@ export function autoAllocateRefund(params: {
   const allocations: RefundAllocation[] = [];
   let allocated = 0;
   caps.forEach((entry, index) => {
+    // A última modalidade absorve o resíduo de arredondamento, mas nunca
+    // passa do próprio teto: pedir mais que o total dos tetos aloca só os
+    // tetos (não devolve em Pix o que entrou em dinheiro).
     const amount =
       index === caps.length - 1
-        ? roundMoney(money - allocated)
+        ? Math.min(entry.cap, roundMoney(money - allocated))
         : Math.min(entry.cap, roundMoney((money * entry.cap) / totalCap));
     if (amount > 0) {
       allocations.push({ method: entry.method, amount });

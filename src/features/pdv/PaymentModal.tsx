@@ -133,15 +133,6 @@ export function PaymentModal({
     [grandTotal, totalPaid],
   );
 
-  const change = useMemo(() => {
-    if (totalPaid <= grandTotal) return 0;
-    const cashPaid = payments
-      .filter((p) => p.method === "dinheiro")
-      .reduce((acc, p) => acc + p.amount, 0);
-    if (cashPaid <= 0) return 0;
-    return Number(Math.min(cashPaid, totalPaid - grandTotal).toFixed(2));
-  }, [payments, totalPaid, grandTotal]);
-
   const perPerson = useMemo(
     () => (splitPeople > 1 ? Number((grandTotal / splitPeople).toFixed(2)) : grandTotal),
     [grandTotal, splitPeople],

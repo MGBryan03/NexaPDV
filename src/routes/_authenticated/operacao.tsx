@@ -1,16 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import {
-  Bike,
-  CheckCircle2,
-  ChefHat,
-  Clock,
-  PackageCheck,
-  Plus,
-  RefreshCw,
-  ShoppingBag,
-  Utensils,
-} from "lucide-react";
+import { Bike, CheckCircle2, ChefHat, PackageCheck, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
