@@ -300,6 +300,12 @@ describe("Fase 38.20 — homologação comercial completa (Postgres embarcado)",
         INSERT INTO public.audit_logs (company_id, entity_type, action, details)
         VALUES ('${COMPANY}', 'company', 'homologacao', 'registro da empresa expurgada'),
                ('${OTHER_COMPANY}', 'company', 'preservada', 'registro da empresa preservada');
+        -- O banco real tem esta FK (ON DELETE SET NULL); reproduz aqui para
+        -- o expurgo provar que só anula target_company_id no seu registro.
+        ALTER TABLE public.superadmin_audit_logs
+          ADD CONSTRAINT superadmin_audit_logs_target_company_fk
+          FOREIGN KEY (target_company_id) REFERENCES public.companies(id)
+          ON DELETE SET NULL;
         SELECT set_config('nexa.allow_company_purge', '', false);
       `);
     await expect(db.query(`DELETE FROM public.sales WHERE id = '${saleId}'`)).rejects.toThrow();
