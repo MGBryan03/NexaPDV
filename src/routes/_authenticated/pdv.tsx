@@ -415,7 +415,7 @@ function PDVPage() {
   );
 
   const maxAllowedDiscountReais = useMemo(() => {
-    if (discountMode === "unlimited") return subtotal;
+    if (discountMode === "all") return subtotal;
     if (discountMode === "none") return 0;
     return Number(((subtotal * maxDiscountPercent) / 100).toFixed(2));
   }, [subtotal, discountMode, maxDiscountPercent]);

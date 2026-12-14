@@ -49,10 +49,18 @@ export function RoleEditorModal({ open, editingRole, onClose, onSuccess }: RoleE
       setCanManageProducts(editingRole.can_manage_products);
       setCanMoveStock(editingRole.can_move_stock);
       setCanViewCosts(editingRole.can_view_costs);
-      setCancelSaleMode(editingRole.cancel_sale_mode);
-      setDiscountMode(editingRole.discount_mode);
+      setCancelSaleMode(
+        editingRole.cancel_sale_mode === "auth_required"
+          ? "pin"
+          : editingRole.cancel_sale_mode === "all"
+            ? "direct"
+            : editingRole.cancel_sale_mode,
+      );
+      setDiscountMode(
+        editingRole.discount_mode === "unlimited" ? "all" : editingRole.discount_mode,
+      );
       setMaxDiscountPercent(String(editingRole.max_discount_percent ?? 0));
-      setCloseCashMode(editingRole.close_cash_mode);
+      setCloseCashMode(editingRole.close_cash_mode === "all" ? "any" : editingRole.close_cash_mode);
       setCanViewProfits(editingRole.can_view_profits);
       setManageUsersMode(editingRole.manage_users_mode);
       setCanConfigureCompany(editingRole.can_configure_company);
@@ -88,11 +96,12 @@ export function RoleEditorModal({ open, editingRole, onClose, onSuccess }: RoleE
         can_move_stock: canMoveStock,
         can_view_costs: canViewCosts,
         cancel_sale_mode: cancelSaleMode,
+        refund_sale_mode: cancelSaleMode,
         discount_mode: discountMode,
         max_discount_percent:
           discountMode === "limited"
             ? Number(maxDiscountPercent) || 0
-            : discountMode === "unlimited"
+            : discountMode === "all"
               ? 100
               : 0,
         close_cash_mode: closeCashMode,
@@ -209,8 +218,8 @@ export function RoleEditorModal({ open, editingRole, onClose, onSuccess }: RoleE
                 onChange={(e) => setCancelSaleMode(e.target.value as CancelSaleMode)}
                 className="w-full rounded-md border bg-background p-2 text-sm"
               >
-                <option value="all">Direto (Sem PIN)</option>
-                <option value="auth_required">Exige Autorização (PIN Gerente)</option>
+                <option value="direct">Direto (Sem PIN)</option>
+                <option value="pin">Exige Autorização (PIN Gerente)</option>
                 <option value="none">Bloqueado</option>
               </select>
             </div>
@@ -225,7 +234,7 @@ export function RoleEditorModal({ open, editingRole, onClose, onSuccess }: RoleE
                 onChange={(e) => setCloseCashMode(e.target.value as CloseCashMode)}
                 className="w-full rounded-md border bg-background p-2 text-sm"
               >
-                <option value="all">Qualquer caixa</option>
+                <option value="any">Qualquer caixa</option>
                 <option value="own">Apenas o próprio caixa</option>
                 <option value="none">Bloqueado</option>
               </select>
@@ -241,7 +250,7 @@ export function RoleEditorModal({ open, editingRole, onClose, onSuccess }: RoleE
                 onChange={(e) => setDiscountMode(e.target.value as DiscountMode)}
                 className="w-full rounded-md border bg-background p-2 text-sm"
               >
-                <option value="unlimited">Ilimitado</option>
+                <option value="all">Ilimitado</option>
                 <option value="limited">Limitado (%)</option>
                 <option value="none">Bloqueado</option>
               </select>

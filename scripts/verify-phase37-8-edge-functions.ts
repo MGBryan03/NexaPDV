@@ -44,7 +44,7 @@ assert(
 );
 assert(
   apiSrc.includes("timingSafeEqualHex("),
-  "nexapdv-api sem comparaÃ§Ã£o HMAC em tempo constante",
+  "nexapdv-api sem comparação HMAC em tempo constante",
 );
 assert(apiSrc.includes("readBoundedText("), "nexapdv-api sem limite de tamanho de payload");
 assert(fiscalSrc.includes("readBoundedText("), "nexapdv-fiscal sem limite de tamanho de payload");
@@ -53,20 +53,17 @@ assert(
   apiSrc.includes("apply_stock_movement_tx") ||
     apiSrc.includes("sync_external_channel_stock_tx") ||
     apiSrc.includes("omnichannel"),
-  "nexapdv-api /v1/stock/sync nÃ£o usa apply_stock_movement_tx",
+  "nexapdv-api /v1/stock/sync não usa apply_stock_movement_tx",
 );
 assert(
   fiscalSrc.includes("prepare_fiscal_document_tx") || fiscalSrc.includes("issue_fiscal"),
   "nexapdv-fiscal sem RBAC granular",
 );
 
-assert(isValidUuid("11111111-1111-4111-8111-111111111111"), "isValidUuid falhou para UUID vÃ¡lido");
-assert(!isValidUuid("not-a-uuid"), "isValidUuid aceitou string invÃ¡lida");
+assert(isValidUuid("11111111-1111-4111-8111-111111111111"), "isValidUuid falhou para UUID válido");
+assert(!isValidUuid("not-a-uuid"), "isValidUuid aceitou string inválida");
 assert(isFiniteNumber(10.5) && !isFiniteNumber(NaN), "isFiniteNumber falhou");
-assert(
-  timingSafeEqualHex("abcdef1234", "ABCDEF1234"),
-  "timingSafeEqualHex falhou em match vÃ¡lido",
-);
+assert(timingSafeEqualHex("abcdef1234", "ABCDEF1234"), "timingSafeEqualHex falhou em match válido");
 assert(
   !timingSafeEqualHex("abcdef1234", "abcdef1235"),
   "timingSafeEqualHex aceitou digest divergente",

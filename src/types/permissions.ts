@@ -1,7 +1,7 @@
 export type CancelSaleMode = "all" | "auth_required" | "direct" | "pin" | "none";
 export type RefundSaleMode = CancelSaleMode;
-export type DiscountMode = "unlimited" | "limited" | "none";
-export type CloseCashMode = "all" | "own" | "none";
+export type DiscountMode = "all" | "unlimited" | "limited" | "none";
+export type CloseCashMode = "any" | "all" | "own" | "none";
 export type ManageUsersMode = "all" | "limited" | "none";
 
 export interface CompanyRole {

@@ -367,7 +367,7 @@ function UsuariosPage() {
                   </li>
                   <li>
                     Desconto:{" "}
-                    {r.discount_mode === "unlimited"
+                    {r.discount_mode === "unlimited" || r.discount_mode === "all"
                       ? "Ilimitado"
                       : r.discount_mode === "limited"
                         ? `Até ${r.max_discount_percent}%`
@@ -375,9 +375,9 @@ function UsuariosPage() {
                   </li>
                   <li>
                     Estorno:{" "}
-                    {r.cancel_sale_mode === "all"
+                    {r.cancel_sale_mode === "all" || r.cancel_sale_mode === "direct"
                       ? "Direto"
-                      : r.cancel_sale_mode === "auth_required"
+                      : r.cancel_sale_mode === "auth_required" || r.cancel_sale_mode === "pin"
                         ? "Com PIN"
                         : "—"}
                   </li>
