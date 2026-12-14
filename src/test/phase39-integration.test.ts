@@ -1,0 +1,667 @@
+// @vitest-environment node
+/**
+ * FASE 39 — Unidade 3: integração real (39.6), concorrência determinística
+ * (39.9) e falhas simuladas (39.10) sobre TODAS as migrations aplicadas
+ * num PostgreSQL embarcado (PGlite/WASM, banco isolado descartável —
+ * nunca produção).
+ *
+ * Limitação honesta do ambiente: o PGlite é single-backend (uma sessão,
+ * queries serializadas), então aqui os cenários de concorrência rodam
+ * como duplicidades sequenciais repetidas (mesmo resultado determinístico
+ * esperado). A concorrência com conexões paralelas de verdade roda em
+ * PostgreSQL real isolado via scripts/phase39-real-pg-concurrency.mjs
+ * (70/70 em 14/12/2026, incluindo a regressão do cancelamento
+ * concorrente com a mesma chave corrigida na migration 202612140008).
+ */
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  isEligibleForOfflineSync,
+  summarizeOfflineQueue,
+  type OfflineQueueItemLike,
+} from "@/lib/offline-rules";
+
+const COMPANY_A = "11111111-1111-4111-8111-111111111111";
+const COMPANY_B = "55555555-5555-4555-8555-555555555555";
+const USER_A = "22222222-2222-4222-8222-222222222222";
+const USER_B = "66666666-6666-4666-8666-666666666666";
+const PRODUCT_A = "33333333-3333-4333-8333-333333333333";
+const PRODUCT_B = "77777777-7777-4777-8777-777777777777";
+const REPS = 5;
+
+const MIGRATIONS_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../supabase/migrations",
+);
+
+type Row = Record<string, unknown>;
+let db: PGlite;
+let sessionA = "";
+let productSeq = 0;
+
+const query = async (sql: string): Promise<Row[]> => (await db.query(sql)).rows as Row[];
+const one = async (sql: string): Promise<Row> => (await query(sql))[0];
+const num = (v: unknown) => Number(v);
+
+async function asUser(uid: string): Promise<void> {
+  await db.exec(`
+    SELECT set_config('test.uid', '${uid}', false);
+    SELECT set_config('test.role', 'authenticated', false);
+    SELECT set_config('request.jwt.claim.role', 'authenticated', false);`);
+}
+async function asService(): Promise<void> {
+  await db.exec(`
+    SELECT set_config('test.uid', '', false);
+    SELECT set_config('test.role', 'service_role', false);
+    SELECT set_config('request.jwt.claim.role', 'service_role', false);`);
+}
+
+async function newProduct(stock: number, company = COMPANY_A): Promise<string> {
+  productSeq += 1;
+  const row = await one(
+    `INSERT INTO public.products (company_id, name, barcode, price, cost, stock, active, sync_online)
+     VALUES ('${company}', 'Produto 39.${productSeq}', '79100${String(productSeq).padStart(8, "0")}',
+             10, 5, ${stock}, true, true)
+     RETURNING id`,
+  );
+  return row.id as string;
+}
+async function stockOf(productId: string): Promise<number> {
+  return num((await one(`SELECT stock FROM public.products WHERE id = '${productId}'`)).stock);
+}
+async function checkout(productId: string, qty: number, key: string): Promise<Row> {
+  return one(
+    `SELECT * FROM public.checkout_sale_v2(
+       _items => '[{"id":"${productId}","qty":${qty},"price":10}]'::jsonb,
+       _payments => '[{"method":"dinheiro","amount":${qty * 10},"status":"manual_registered"}]'::jsonb,
+       _idempotency_key => '${key}', _client_operation_id => '${key}',
+       _cash_session_id => '${sessionA}'::uuid)`,
+  );
+}
+async function omnichannelOrder(
+  productId: string,
+  externalId: string,
+  paymentStatus: "paid" | "pending",
+): Promise<Row> {
+  const evidence =
+    paymentStatus === "paid"
+      ? `'{"provider":"psp-39","reference":"${externalId}","amount":10}'::jsonb`
+      : "NULL";
+  const row = await one(
+    `SELECT public.create_omnichannel_order_tx(
+       p_company_id => '${COMPANY_A}'::uuid, p_provider => 'wl-39',
+       p_channel => 'ecommerce', p_external_order_id => '${externalId}',
+       p_customer => '{"name":"Cliente 39"}'::jsonb,
+       p_items => '[{"product_id":"${productId}","quantity":1,"unit_price":10}]'::jsonb,
+       p_discount => 0, p_shipping => 0, p_payment_method => 'pix',
+       p_payment_status => '${paymentStatus}', p_reserve_minutes => 30,
+       p_notes => NULL, p_metadata => '{}'::jsonb,
+       p_idempotency_key => '${externalId}', p_request_hash => 'hash-${externalId}',
+       p_payment_evidence => ${evidence}) AS r`,
+  );
+  return row.r as Row;
+}
+
+beforeAll(async () => {
+  db = new PGlite({ extensions: { pgcrypto, pg_trgm } });
+  await db.exec(`
+    CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+    CREATE ROLE supabase_admin; CREATE ROLE authenticator;
+    CREATE SCHEMA auth; CREATE SCHEMA extensions; CREATE SCHEMA realtime;
+    CREATE TABLE auth.users (
+      id uuid PRIMARY KEY, email text,
+      raw_user_meta_data jsonb DEFAULT '{}', created_at timestamptz DEFAULT now());
+    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+      SELECT NULLIF(current_setting('test.uid', true), '')::uuid $$;
+    CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$
+      SELECT COALESCE(NULLIF(current_setting('test.role', true), ''), 'authenticated') $$;
+    CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{}'::jsonb $$;
+    CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+  `);
+  const files = readdirSync(MIGRATIONS_DIR)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  expect(files.length).toBeGreaterThan(50);
+  for (const file of files) {
+    await db.exec(readFileSync(path.join(MIGRATIONS_DIR, file), "utf8"));
+  }
+  await db.exec(`
+    INSERT INTO auth.users (id, email) VALUES
+      ('${USER_A}', 'a@nexa.local'), ('${USER_B}', 'b@nexa.local');
+    INSERT INTO public.companies (id, name, timezone) VALUES
+      ('${COMPANY_A}', 'Empresa A 39', 'America/Sao_Paulo'),
+      ('${COMPANY_B}', 'Empresa B 39', 'America/Sao_Paulo');
+    INSERT INTO public.user_profiles (id, company_id, role, status, full_name) VALUES
+      ('${USER_A}', '${COMPANY_A}', 'admin', 'ativo', 'Operador A'),
+      ('${USER_B}', '${COMPANY_B}', 'admin', 'ativo', 'Operador B');
+    INSERT INTO public.products (id, company_id, name, barcode, price, cost, stock, active, sync_online)
+    VALUES ('${PRODUCT_A}', '${COMPANY_A}', 'Produto A', '7890001', 10, 5, 50, true, true),
+           ('${PRODUCT_B}', '${COMPANY_B}', 'Produto B', '7890002', 20, 8, 7, true, true);
+  `);
+  await asUser(USER_A);
+  const opened = await one(
+    `SELECT public.open_cash_session_tx(100, NULL::uuid, 'Terminal 1', 'Turno 39', false) AS r`,
+  );
+  sessionA = ((opened.r as Row).session as Row).id as string;
+}, 180_000);
+
+afterAll(async () => {
+  await db.close();
+});
+
+describe("39.6 — integração real (migrations + RPCs oficiais)", { timeout: 120_000 }, () => {
+  it("venda completa registra itens, pagamentos, estoque, ledger, caixa e outbox", async () => {
+    await asUser(USER_A);
+    const sale = await checkout(PRODUCT_A, 2, "int-venda-1");
+    expect(num(sale.total)).toBe(20);
+    expect(sale.idempotent_replay).toBe(false);
+
+    const items = await query(
+      `SELECT quantity, unit_price, total FROM public.sale_items WHERE sale_id = '${sale.sale_id}'`,
+    );
+    expect(items).toHaveLength(1);
+    expect(num(items[0].quantity)).toBe(2);
+    expect(num(items[0].total)).toBe(20);
+
+    const payments = await query(
+      `SELECT payment_method, amount, status FROM public.sale_payments WHERE sale_id = '${sale.sale_id}'`,
+    );
+    expect(payments).toHaveLength(1);
+    expect(payments[0].payment_method).toBe("dinheiro");
+    expect(num(payments[0].amount)).toBe(20);
+
+    expect(await stockOf(PRODUCT_A)).toBe(48);
+    const ledger = await query(
+      `SELECT movement_type, quantity_delta, balance_after FROM public.stock_ledger
+        WHERE product_id = '${PRODUCT_A}' AND reference_type = 'sale'`,
+    );
+    expect(ledger).toHaveLength(1);
+    expect(num(ledger[0].quantity_delta)).toBe(-2);
+    expect(num(ledger[0].balance_after)).toBe(48);
+
+    const summary = (await one(`SELECT public.get_cash_session_summary('${sessionA}'::uuid) AS r`))
+      .r as Row;
+    expect(num(summary.opening_amount)).toBe(100);
+    expect(num(summary.cash_sales)).toBe(20);
+    expect(num(summary.expected_cash)).toBe(120);
+
+    const outbox = await query(
+      `SELECT event_type, status FROM public.integration_outbox_events
+        WHERE company_id = '${COMPANY_A}' AND event_type = 'sale.created'`,
+    );
+    expect(outbox.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("RLS: empresa A não lê nem escreve dados da empresa B", async () => {
+    await asUser(USER_A);
+    await db.exec("SET ROLE authenticated;");
+    try {
+      const visible = await query(`SELECT name FROM public.products ORDER BY name`);
+      expect(visible.map((r) => r.name)).toEqual(["Produto A"]);
+      const salesB = await query(`SELECT id FROM public.sales WHERE company_id = '${COMPANY_B}'`);
+      expect(salesB).toHaveLength(0);
+      // Escrita direta é negada (authenticated só tem SELECT; escrita é via RPC).
+      await expect(
+        db.query(`UPDATE public.products SET price = 1 WHERE id = '${PRODUCT_B}'`),
+      ).rejects.toThrow(/permission denied/);
+      await expect(
+        db.query(
+          `INSERT INTO public.products (company_id, name, price) VALUES ('${COMPANY_B}', 'invasao', 1)`,
+        ),
+      ).rejects.toThrow(/permission denied/);
+      await expect(
+        db.query(`DELETE FROM public.products WHERE id = '${PRODUCT_B}'`),
+      ).rejects.toThrow(/permission denied/);
+    } finally {
+      await db.exec("RESET ROLE;");
+    }
+    // Nem pela RPC oficial: produto de outra empresa não vende no caixa de A.
+    await expect(checkout(PRODUCT_B, 1, "int-rls-checkout")).rejects.toThrow(
+      /não encontrado ou pertence a outra empresa/,
+    );
+    expect(await stockOf(PRODUCT_B)).toBe(7);
+  });
+
+  it("constraints: barcode único por empresa, tenant, precisão e FK", async () => {
+    await asUser(USER_A);
+    await expect(
+      db.query(
+        `INSERT INTO public.products (company_id, name, barcode, price)
+         VALUES ('${COMPANY_A}', 'dup', '7890001', 1)`,
+      ),
+    ).rejects.toThrow(/uq_products_company_barcode/);
+    // Mesmo barcode em outra empresa é permitido (unicidade é por tenant).
+    await asUser(USER_B);
+    const other = await one(
+      `INSERT INTO public.products (company_id, name, barcode, price)
+       VALUES ('${COMPANY_B}', 'mesmo barcode B', '7890001', 1) RETURNING id`,
+    );
+    expect(other.id).toBeTruthy();
+    await asUser(USER_A);
+    // Trigger de tenant barra inserir em outra empresa com o GUC de A.
+    await expect(
+      db.query(
+        `INSERT INTO public.products (company_id, name, price)
+         VALUES ('${COMPANY_B}', 'invasao trigger', 1)`,
+      ),
+    ).rejects.toThrow(/outra empresa/);
+    const sale = await one(`SELECT id FROM public.sales WHERE company_id = '${COMPANY_A}' LIMIT 1`);
+    await expect(
+      db.query(
+        `INSERT INTO public.sale_items (sale_id, product_id, quantity, unit_price)
+         VALUES ('${sale.id}', '${PRODUCT_A}', 0, 10)`,
+      ),
+    ).rejects.toThrow(/quantidade do item deve ser maior que zero/);
+    await expect(
+      db.query(
+        `INSERT INTO public.sale_items (sale_id, product_id, quantity, unit_price)
+         VALUES ('${sale.id}', '88888888-8888-4888-8888-888888888888', 1, 10)`,
+      ),
+    ).rejects.toThrow();
+  });
+
+  it("RPCs críticas: compra → recebimento → contas a pagar → indicadores", async () => {
+    await asUser(USER_A);
+    const product = await newProduct(0);
+    const po = (
+      await one(
+        `SELECT public.create_purchase_order_tx('Fornecedor 39',
+           '[{"product_id":"${product}","quantity":10,"unit_cost":5}]'::jsonb,
+           NULL, NULL, NULL, CURRENT_DATE + 30, 'compra 39.6') AS r`,
+      )
+    ).r as Row;
+    await query(`SELECT public.approve_purchase_order_tx('${po.order_id}')`);
+    const item = await one(
+      `SELECT id FROM public.purchase_order_items WHERE purchase_order_id = '${po.order_id}'`,
+    );
+    const receipt = (
+      await one(
+        `SELECT public.receive_purchase_order_tx('${po.order_id}', 'int-recv-1',
+           '[{"purchase_order_item_id":"${item.id}","quantity":10}]'::jsonb) AS r`,
+      )
+    ).r as Row;
+    expect(num(receipt.total_received)).toBe(50);
+    expect(await stockOf(product)).toBe(10);
+    const payable = await one(
+      `SELECT amount FROM public.supplier_payables WHERE purchase_order_id = '${po.order_id}'`,
+    );
+    expect(num(payable.amount)).toBe(50);
+    const indicators = (
+      await one(`SELECT public.get_commercial_indicators(CURRENT_DATE - 1, CURRENT_DATE + 1) AS r`)
+    ).r as Row;
+    expect(num(indicators.net_revenue)).toBeGreaterThanOrEqual(20);
+  });
+
+  it("recuperação após erro transacional: rollback e checkout inválido sem resíduo", async () => {
+    await asUser(USER_A);
+    await db.exec("BEGIN");
+    await query(
+      `INSERT INTO public.products (company_id, name, price) VALUES ('${COMPANY_A}', 'rollback-me', 1)`,
+    );
+    await db.exec("ROLLBACK");
+    const residue = await one(
+      `SELECT count(*)::int AS c FROM public.products WHERE name = 'rollback-me'`,
+    );
+    expect(residue.c).toBe(0);
+
+    const before = await one(
+      `SELECT count(*)::int AS c FROM public.sales WHERE company_id = '${COMPANY_A}'`,
+    );
+    const stockBefore = await stockOf(PRODUCT_A);
+    await expect(
+      one(
+        `SELECT * FROM public.checkout_sale_v2(
+           _items => '[{"id":"${PRODUCT_A}","qty":1,"price":10},
+                       {"id":"88888888-8888-4888-8888-888888888888","qty":1,"price":10}]'::jsonb,
+           _payments => '[{"method":"dinheiro","amount":20,"status":"manual_registered"}]'::jsonb,
+           _idempotency_key => 'int-erro-1', _client_operation_id => 'int-erro-1',
+           _cash_session_id => '${sessionA}'::uuid)`,
+      ),
+    ).rejects.toThrow(/não encontrado ou pertence a outra empresa/);
+    const after = await one(
+      `SELECT count(*)::int AS c FROM public.sales WHERE company_id = '${COMPANY_A}'`,
+    );
+    expect(after.c).toBe(before.c);
+    expect(await stockOf(PRODUCT_A)).toBe(stockBefore);
+  });
+});
+
+describe(
+  "39.9 — concorrência (duplicidades repetidas; paralelo real no script PG)",
+  { timeout: 120_000 },
+  () => {
+    it(`última unidade: segundo caixa falha (${REPS}x)`, async () => {
+      await asUser(USER_A);
+      for (let i = 0; i < REPS; i += 1) {
+        const product = await newProduct(1);
+        await checkout(product, 1, `last-a-${i}`);
+        await expect(checkout(product, 1, `last-b-${i}`)).rejects.toThrow(/Estoque insuficiente/);
+        expect(await stockOf(product)).toBe(0);
+      }
+    });
+
+    it(`PDV x e-commerce na última unidade: só um vence (${REPS}x, ordem alternada)`, async () => {
+      for (let i = 0; i < REPS; i += 1) {
+        const product = await newProduct(1);
+        if (i % 2 === 0) {
+          await asUser(USER_A);
+          await checkout(product, 1, `pdv-ec-${i}`);
+          await asService();
+          await expect(omnichannelOrder(product, `ec-${i}`, "paid")).rejects.toThrow(
+            /Estoque insuficiente/,
+          );
+        } else {
+          await asService();
+          await omnichannelOrder(product, `ec-${i}`, "paid");
+          await asUser(USER_A);
+          await expect(checkout(product, 1, `pdv-ec-${i}`)).rejects.toThrow(/Estoque insuficiente/);
+        }
+        expect(await stockOf(product)).toBe(0);
+      }
+      await asUser(USER_A);
+    });
+
+    it(`dois cancelamentos: mesma chave = replay, chave nova = erro, efeito único (${REPS}x)`, async () => {
+      await asUser(USER_A);
+      for (let i = 0; i < REPS; i += 1) {
+        const product = await newProduct(10);
+        const sale = await checkout(product, 2, `cancel-base-${i}`);
+        const item = await one(
+          `SELECT id FROM public.sale_items WHERE sale_id = '${sale.sale_id}'`,
+        );
+        const key = `44444444-4444-4444-8444-${String(i).padStart(12, "0")}`;
+        const reverse = (k: string) =>
+          one(
+            `SELECT public.reverse_sale_tx(
+             _sale_id => '${sale.sale_id}'::uuid, _kind => 'cancelamento',
+             _reason => 'concorrência 39',
+             _items => '[{"sale_item_id":"${item.id}","quantity":2,"condition":"revendavel"}]'::jsonb,
+             _refund_method => 'dinheiro', _cash_session_id => '${sessionA}'::uuid,
+             _idempotency_key => '${k}'::uuid) AS r`,
+          );
+        const first = (await reverse(key)).r as Row;
+        expect(num(first.refunded_amount)).toBe(20);
+        const replay = (await reverse(key)).r as Row;
+        expect(num(replay.refunded_amount)).toBe(20);
+        await expect(
+          reverse(`44444444-4444-4444-8444-${String(1000 + i).padStart(12, "0")}`),
+        ).rejects.toThrow(/já foi totalmente cancelada/);
+        expect(await stockOf(product)).toBe(10);
+      }
+    });
+
+    it("regressão 39.9: re-check de idempotência fica antes do status na função", async () => {
+      const def = (
+        await one(
+          `SELECT pg_get_functiondef(p.oid) AS def FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public' AND p.proname = 'reverse_sale_tx'`,
+        )
+      ).def as string;
+      const recheck = def.indexOf("Fase 39.9: re-check de idempotência");
+      const status = def.indexOf("IF _sale.status IN ('cancelled', 'cancelada')");
+      expect(recheck).toBeGreaterThan(-1);
+      expect(status).toBeGreaterThan(recheck);
+    });
+
+    it(`dois webhooks do mesmo pagamento: baixa única (${REPS}x)`, async () => {
+      for (let i = 0; i < REPS; i += 1) {
+        const product = await newProduct(5);
+        await asService();
+        const order = await omnichannelOrder(product, `wh-ord-${i}`, "pending");
+        const confirm = (key: string) =>
+          one(
+            `SELECT public.confirm_omnichannel_payment_tx('${COMPANY_A}'::uuid,
+             '${order.order_id}'::uuid,
+             '{"provider":"psp-39","reference":"pix-39","amount":10}'::jsonb,
+             'webhook', '${key}', 'hash-${key}') AS r`,
+          );
+        await confirm(`wh-a-${i}`);
+        await confirm(`wh-b-${i}`);
+        await confirm(`wh-a-${i}`);
+        expect(await stockOf(product)).toBe(4);
+        const paid = await one(
+          `SELECT paid_amount FROM public.omnichannel_orders WHERE id = '${order.order_id}'`,
+        );
+        expect(num(paid.paid_amount)).toBe(10);
+      }
+      await asUser(USER_A);
+    });
+
+    it(`dois workers outbox: claims disjuntos (${REPS}x)`, async () => {
+      await asUser(USER_A);
+      await query(
+        `SELECT public.create_webhook_endpoint('hook-39', 'https://example.com/hook39', ARRAY['sale.created'])`,
+      );
+      for (let i = 0; i < REPS; i += 1) {
+        const product = await newProduct(10);
+        await checkout(product, 1, `outbox-sale-${i}`);
+        await asService();
+        const claimA = await query(
+          `SELECT delivery_id FROM public.claim_outbox_deliveries('worker-1', 25, 120, '${COMPANY_A}'::uuid)`,
+        );
+        const claimB = await query(
+          `SELECT delivery_id FROM public.claim_outbox_deliveries('worker-2', 25, 120, '${COMPANY_A}'::uuid)`,
+        );
+        const idsA = claimA.map((r) => r.delivery_id as string);
+        const idsB = claimB.map((r) => r.delivery_id as string);
+        expect(idsA.filter((id) => idsB.includes(id))).toHaveLength(0);
+        expect(idsA.length + idsB.length).toBeGreaterThanOrEqual(1);
+        for (const [worker, ids] of [
+          ["worker-1", idsA],
+          ["worker-2", idsB],
+        ] as const) {
+          for (const id of ids) {
+            await query(
+              `SELECT public.complete_outbox_delivery('${id}'::uuid, '${worker}', true, 200)`,
+            );
+          }
+        }
+        await asUser(USER_A);
+      }
+    });
+
+    it(`dois recebimentos da mesma compra: replay/erro, estoque uma vez (${REPS}x)`, async () => {
+      await asUser(USER_A);
+      for (let i = 0; i < REPS; i += 1) {
+        const product = await newProduct(0);
+        const po = (
+          await one(
+            `SELECT public.create_purchase_order_tx('Fornecedor 39',
+             '[{"product_id":"${product}","quantity":10,"unit_cost":5}]'::jsonb,
+             NULL, NULL, NULL, CURRENT_DATE + 30, 'compra 39.9') AS r`,
+          )
+        ).r as Row;
+        await query(`SELECT public.approve_purchase_order_tx('${po.order_id}')`);
+        const item = await one(
+          `SELECT id FROM public.purchase_order_items WHERE purchase_order_id = '${po.order_id}'`,
+        );
+        const receive = (key: string) =>
+          one(
+            `SELECT public.receive_purchase_order_tx('${po.order_id}', '${key}',
+             '[{"purchase_order_item_id":"${item.id}","quantity":10}]'::jsonb) AS r`,
+          );
+        const first = (await receive(`recv-${i}`)).r as Row;
+        const replay = (await receive(`recv-${i}`)).r as Row;
+        expect(replay.receipt_id).toBe(first.receipt_id);
+        await expect(receive(`recv-outra-${i}`)).rejects.toThrow(/já foi recebido integralmente/);
+        expect(await stockOf(product)).toBe(10);
+      }
+    });
+
+    it(`sync offline repetido: mesma operação 4x = uma venda (${REPS}x)`, async () => {
+      await asUser(USER_A);
+      for (let i = 0; i < REPS; i += 1) {
+        const product = await newProduct(10);
+        const results: Row[] = [];
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+          results.push(await checkout(product, 3, `offline-sync-${i}`));
+        }
+        expect(new Set(results.map((r) => r.sale_id)).size).toBe(1);
+        expect(results[0].idempotent_replay).toBe(false);
+        expect(results.slice(1).every((r) => r.idempotent_replay === true)).toBe(true);
+        expect(await stockOf(product)).toBe(7);
+      }
+    });
+  },
+);
+
+describe("39.10 — falhas simuladas (testável neste ambiente)", { timeout: 120_000 }, () => {
+  it("resposta perdida após commit: retry idempotente não duplica", async () => {
+    await asUser(USER_A);
+    const product = await newProduct(10);
+    const committed = await checkout(product, 2, "falha-resposta-perdida");
+    // Cliente não viu a resposta e repete a MESMA operação.
+    const retry = await checkout(product, 2, "falha-resposta-perdida");
+    expect(retry.sale_id).toBe(committed.sale_id);
+    expect(retry.idempotent_replay).toBe(true);
+    expect(await stockOf(product)).toBe(8);
+    const sales = await one(
+      `SELECT count(*)::int AS c FROM public.sales
+        WHERE company_id = '${COMPANY_A}' AND id = '${committed.sale_id}'`,
+    );
+    expect(sales.c).toBe(1);
+  });
+
+  it("webhook rejeitado: backoff controlado e retry posterior entrega", async () => {
+    await asUser(USER_A);
+    const product = await newProduct(10);
+    await checkout(product, 1, "falha-webhook-1");
+    await asService();
+    const claimed = await query(
+      `SELECT delivery_id, attempt_number FROM public.claim_outbox_deliveries(
+         'worker-falha', 25, 120, '${COMPANY_A}'::uuid)`,
+    );
+    expect(claimed.length).toBeGreaterThanOrEqual(1);
+    const deliveryId = claimed[0].delivery_id as string;
+    const failed = (
+      await one(
+        `SELECT public.complete_outbox_delivery('${deliveryId}'::uuid, 'worker-falha',
+           false, 500, 'HTTP_500', 'erro simulado') AS r`,
+      )
+    ).r as Row;
+    expect(failed.delivery_status).toBe("failed");
+    expect(num(failed.attempts)).toBeGreaterThanOrEqual(1);
+    const delivery = await one(
+      `SELECT status, next_retry_at > now() AS backoff_future
+         FROM public.integration_outbox_deliveries WHERE id = '${deliveryId}'`,
+    );
+    expect(delivery.status).toBe("failed");
+    expect(delivery.backoff_future).toBe(true);
+    // Antes do backoff vencer, ninguém reivindica a mesma entrega.
+    const early = await query(
+      `SELECT delivery_id FROM public.claim_outbox_deliveries(
+         'worker-falha', 25, 120, '${COMPANY_A}'::uuid)`,
+    );
+    expect(early.map((r) => r.delivery_id)).not.toContain(deliveryId);
+    // Vencido o backoff (simulado), o retry reivindica e entrega.
+    await query(
+      `UPDATE public.integration_outbox_deliveries
+          SET next_retry_at = now() - interval '1 second' WHERE id = '${deliveryId}'`,
+    );
+    const retried = await query(
+      `SELECT delivery_id, attempt_number FROM public.claim_outbox_deliveries(
+         'worker-falha', 25, 120, '${COMPANY_A}'::uuid)`,
+    );
+    const mine = retried.find((r) => r.delivery_id === deliveryId);
+    expect(mine).toBeTruthy();
+    expect(num(mine?.attempt_number)).toBeGreaterThanOrEqual(2);
+    const done = (
+      await one(
+        `SELECT public.complete_outbox_delivery('${deliveryId}'::uuid, 'worker-falha',
+           true, 200) AS r`,
+      )
+    ).r as Row;
+    expect(done.delivery_status).toBe("delivered");
+    await asUser(USER_A);
+  });
+
+  it("fila offline preservada após reinício: reabre, sincroniza uma vez", async () => {
+    await asUser(USER_A);
+    const product = await newProduct(10);
+    const queue: OfflineQueueItemLike[] = [
+      {
+        client_operation_id: "falha-fila-offline-1",
+        status: "pending",
+        attempts: 1,
+        payload: { total: 20, items: [{ product_id: product, quantity: 2 }] },
+      },
+      {
+        client_operation_id: "falha-fila-offline-2",
+        status: "syncing",
+        attempts: 1,
+        sync_lease: null,
+        payload: { total: 10, items: [{ product_id: product, quantity: 1 }] },
+      },
+    ];
+    // "Reinício": a fila persistida (IndexedDB no cliente) é serializada e
+    // relida num processo novo; nada se perde e o item preso em syncing
+    // sem lease volta a ser elegível.
+    const reopened = JSON.parse(JSON.stringify(queue)) as OfflineQueueItemLike[];
+    const summary = summarizeOfflineQueue(reopened);
+    expect(summary.unsyncedCount).toBe(2);
+    expect(summary.pending).toBe(1);
+    expect(summary.syncing).toBe(1);
+    const now = Date.now();
+    expect(reopened.every((item) => isEligibleForOfflineSync(item, now))).toBe(true);
+    // Sincroniza as duas operações; repetir o sync não duplica.
+    for (const item of reopened) {
+      const qty = item.payload?.items?.[0]?.quantity ?? 1;
+      await checkout(product, qty, item.client_operation_id);
+      const again = await checkout(product, qty, item.client_operation_id);
+      expect(again.idempotent_replay).toBe(true);
+    }
+    expect(await stockOf(product)).toBe(7);
+  });
+
+  it("licença expirada: bloqueia escrita, preserva dados e leitura", async () => {
+    await asUser(USER_A);
+    await query(
+      `INSERT INTO public.saas_plans (code, name) VALUES ('essencial', 'Essencial')
+       ON CONFLICT (code) DO NOTHING`,
+    );
+    await query(
+      `INSERT INTO public.saas_subscriptions (company_id, plan_code, status, expires_at)
+       VALUES ('${COMPANY_A}', 'essencial', 'active', now() - interval '30 days')`,
+    );
+    try {
+      const state = (await one(`SELECT public.get_company_license_state('${COMPANY_A}') AS r`))
+        .r as Row;
+      expect(state.effective_status).toBe("expired");
+      expect(state.can_write_operations).toBe(false);
+      expect(state.can_read_and_export).toBe(true);
+      expect(state.can_sync_offline_pending).toBe(true);
+      const salesBefore = await one(
+        `SELECT count(*)::int AS c FROM public.sales WHERE company_id = '${COMPANY_A}'`,
+      );
+      await expect(checkout(PRODUCT_A, 1, "falha-licenca-1")).rejects.toThrow(
+        /Licença expired: novas operações estão bloqueadas/,
+      );
+      const salesAfter = await one(
+        `SELECT count(*)::int AS c FROM public.sales WHERE company_id = '${COMPANY_A}'`,
+      );
+      expect(salesAfter.c).toBe(salesBefore.c);
+      expect(num(salesAfter.c)).toBeGreaterThan(0);
+    } finally {
+      await query(`DELETE FROM public.saas_subscriptions WHERE company_id = '${COMPANY_A}'`);
+    }
+  });
+
+  it("banco fora: erro é lançado e tratável, sem sucesso silencioso", async () => {
+    const isolated = new PGlite({ extensions: { pgcrypto, pg_trgm } });
+    await isolated.query("SELECT 1");
+    await isolated.close();
+    let treated: string | null = null;
+    try {
+      await isolated.query("SELECT 1");
+    } catch (error) {
+      treated = error instanceof Error ? error.message : String(error);
+    }
+    expect(treated).toBeTruthy();
+  });
+});
