@@ -155,10 +155,16 @@ function FiscalModulePage() {
     if (!current) return;
     setSavingSettings(true);
     try {
-      await saveFiscalSettings(current);
-      qc.setQueryData(["fiscal-settings"], current);
-      setDraft(current);
-      toast.success("Configurações fiscais salvas!");
+      const saved = await saveFiscalSettings(current);
+      qc.setQueryData(["fiscal-settings"], saved);
+      setDraft(saved);
+      if (saved.activation_blocker) {
+        toast.warning(
+          `Configuração salva, mas a emissão segue bloqueada: ${saved.activation_blocker}.`,
+        );
+      } else {
+        toast.success("Configurações fiscais salvas!");
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao salvar configurações fiscais.");
     } finally {
@@ -216,10 +222,10 @@ function FiscalModulePage() {
           {
             code: sampleProd?.sku || "001",
             name: sampleProd?.name || "MERCADORIA TESTE HOMOLOGACAO",
-            ncm: sampleProfile?.ncm || "22021000",
-            cfop: sampleProfile?.cfop_internal || "5102",
+            ncm: sampleProfile?.ncm || "",
+            cfop: sampleProfile?.cfop_internal || "",
             origin_code: sampleProfile?.origin_code ?? 0,
-            csosn: sampleProfile?.csosn || "102",
+            csosn: sampleProfile?.csosn || "",
             qty: 1,
             unit_price: amount,
             total: amount,
@@ -328,6 +334,16 @@ function FiscalModulePage() {
       {/* ABA 1: CONFIGURAÇÃO DO EMITENTE, REGIME TRIBUTÁRIO E CERTIFICADO A1 */}
       {tab === "settings" && current && (
         <div className="space-y-5">
+          {readinessIssues.length > 0 && (
+            <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3.5 text-xs">
+              <strong>Emissão fiscal bloqueada.</strong> Pendências para homologação:
+              <ul className="list-disc pl-5 mt-1 space-y-0.5">
+                {readinessIssues.map((issue) => (
+                  <li key={issue}>{issue}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="rounded-2xl border bg-card p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
               <div>
@@ -376,10 +392,10 @@ function FiscalModulePage() {
                     })
                   }
                 >
+                  <option value="disabled">Nenhum (emissão bloqueada)</option>
                   <option value="focus_nfe">Focus NFe API</option>
                   <option value="nuvem_fiscal">Nuvem Fiscal API</option>
                   <option value="plugnotas">PlugNotas / TecnoSpeed</option>
-                  <option value="sandbox_local">Simulador Homologação Interno</option>
                 </select>
               </div>
 
@@ -468,7 +484,11 @@ function FiscalModulePage() {
                   <Input
                     value={current.nfce_csc_id || ""}
                     onChange={(e) => setDraft({ ...current, nfce_csc_id: e.target.value })}
-                    placeholder="Ex: 000001"
+                    placeholder={
+                      current.csc_configured
+                        ? "Configurado no servidor — deixe vazio para manter"
+                        : "Ex: 000001"
+                    }
                     className="h-8 text-xs"
                   />
                 </div>
@@ -478,7 +498,11 @@ function FiscalModulePage() {
                     type="password"
                     value={current.nfce_csc_token || ""}
                     onChange={(e) => setDraft({ ...current, nfce_csc_token: e.target.value })}
-                    placeholder="Token fornecido pela SEFAZ"
+                    placeholder={
+                      current.csc_configured
+                        ? "Configurado — deixe vazio para manter"
+                        : "Token fornecido pela SEFAZ"
+                    }
                     className="h-8 text-xs"
                   />
                 </div>
@@ -788,30 +812,51 @@ function FiscalModulePage() {
                     <div className="font-bold flex items-center gap-2">
                       {doc.doc_model === "65" ? "NFC-e" : "NF-e"} #{doc.doc_number} (Série{" "}
                       {doc.series})
-                      <Badge variant={doc.status === "authorized" ? "default" : "destructive"}>
-                        {doc.status === "authorized" ? "AUTORIZADA" : "CANCELADA"}
+                      <Badge
+                        variant={
+                          doc.status === "authorized"
+                            ? "default"
+                            : doc.status === "cancelled" || doc.status === "rejected"
+                              ? "destructive"
+                              : "secondary"
+                        }
+                      >
+                        {
+                          {
+                            draft: "RASCUNHO",
+                            pending: "PENDENTE",
+                            processing: "PROCESSANDO",
+                            authorized: "AUTORIZADA",
+                            rejected: "REJEITADA",
+                            comm_error: "ERRO DE COMUNICAÇÃO",
+                            cancel_requested: "CANCELAMENTO SOLICITADO",
+                            cancelled: "CANCELADA",
+                          }[doc.status]
+                        }
                       </Badge>
                       <Badge variant="outline">
                         {doc.environment === "production" ? "Produção" : "Homologação"}
                       </Badge>
                     </div>
                     <div className="font-mono text-[11px] text-muted-foreground">
-                      Chave: {doc.access_key}
+                      Chave: {doc.access_key || "— (sem autorização)"}
                     </div>
                     <div className="text-muted-foreground">
-                      Protocolo: {doc.protocol_number} • Valor:{" "}
+                      Protocolo: {doc.protocol_number || "—"} • Valor:{" "}
                       <strong>R$ {Number(doc.total_amount).toFixed(2)}</strong>
                     </div>
                   </div>
 
                   <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => printFiscalDanfe(doc, current ?? undefined)}
-                    >
-                      Imprimir DANFE
-                    </Button>
+                    {(doc.status === "authorized" || doc.status === "cancelled") && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => printFiscalDanfe(doc, current ?? undefined)}
+                      >
+                        Imprimir DANFE
+                      </Button>
+                    )}
                     {doc.xml_authorized && (
                       <Button
                         size="sm"

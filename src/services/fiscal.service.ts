@@ -1,15 +1,35 @@
 import { supabase } from "@/integrations/supabase/client";
-import type { TablesUpdate } from "@/integrations/supabase/types";
 import QRCode from "qrcode";
+import {
+  fiscalEmissionBlockers,
+  isValidAccessKey,
+  type FiscalDocumentStatus,
+  type FiscalProviderCode,
+} from "@/lib/fiscal-rules";
+
+// Módulo fiscal (38.19): BLOQUEADO até existir adaptador real de provedor
+// validado em homologação. Nenhum caminho aqui fabrica documento, chave,
+// protocolo, XML, NCM ou CFOP — nem em DEV. Segredos (CSC) são
+// server-only: a leitura é mascarada (csc_configured) e a escrita é
+// write-only via save_fiscal_settings_tx.
 
 export type TaxRegime =
   "mei" | "simples_nacional" | "simples_excesso" | "lucro_presumido" | "lucro_real";
+
+export type { FiscalDocumentStatus, FiscalProviderCode };
 
 export interface FiscalSettingsRecord {
   company_id: string;
   fiscal_enabled: boolean;
   environment: "homologation" | "production";
-  provider: "focus_nfe" | "nuvem_fiscal" | "plugnotas" | "sandbox_local";
+  /** Código oficial sincronizado (active_provider_code no banco). */
+  provider: FiscalProviderCode;
+  active_provider_code?: FiscalProviderCode;
+  production_approved?: boolean;
+  /** Estado do provedor registrado (fiscal_providers), quando existe. */
+  provider_emission_enabled?: boolean;
+  provider_homologation_verified?: boolean;
+  provider_adapter_registered?: boolean;
   provider_token_hint?: string | null;
   cnpj: string;
   ie: string;
@@ -26,8 +46,11 @@ export interface FiscalSettingsRecord {
   nfce_enabled: boolean;
   nfce_series: number;
   nfce_next_number: number;
+  /** Write-only: valor digitado para gravar; nunca retornado pelo servidor. */
   nfce_csc_id?: string | null;
   nfce_csc_token?: string | null;
+  /** true quando ID + CSC já estão gravados no servidor (valor oculto). */
+  csc_configured?: boolean;
   nfe_enabled: boolean;
   nfe_series: number;
   nfe_next_number: number;
@@ -37,6 +60,8 @@ export interface FiscalSettingsRecord {
   accountant_validated: boolean;
   accountant_name?: string | null;
   accountant_crc?: string | null;
+  /** Motivo explícito quando a ativação pedida foi bloqueada (38.19). */
+  activation_blocker?: string | null;
 }
 
 export interface ProductFiscalProfileRecord {
@@ -63,10 +88,14 @@ export interface FiscalDocumentRecord {
   environment: "homologation" | "production";
   series: number;
   doc_number: number;
-  access_key: string;
-  protocol_number: string;
-  status: "draft" | "processing" | "authorized" | "rejected" | "cancelled";
+  access_key: string | null;
+  protocol_number: string | null;
+  status: FiscalDocumentStatus;
+  provider_code?: string | null;
+  verified_by_sefaz?: boolean;
   rejection_reason?: string | null;
+  rejection_code?: string | null;
+  rejection_message?: string | null;
   customer_document?: string | null;
   customer_name?: string | null;
   total_amount: number;
@@ -82,70 +111,137 @@ export function validateFiscalReadiness(
   settings: Partial<FiscalSettingsRecord>,
   docModel: "65" | "55" = "65",
 ): string[] {
-  const issues: string[] = [];
-  const cleanCnpj = String(settings.cnpj || "").replace(/\D/g, "");
-  if (cleanCnpj.length !== 14) {
-    issues.push("CNPJ do estabelecimento deve conter 14 dígitos.");
-  }
-  if (!settings.legal_name?.trim()) {
-    issues.push("Razão Social do emitente é obrigatória.");
-  }
-  if (!settings.uf || settings.uf.trim().length !== 2) {
-    issues.push("UF do estabelecimento deve ser informada (ex: SP, MG, RJ).");
-  }
-  if (settings.tax_regime !== "mei" && !String(settings.ie || "").trim()) {
-    issues.push("Inscrição Estadual (IE) obrigatória para este regime tributário.");
-  }
-  if (settings.cert_status !== "valid" && settings.cert_status !== "expiring_soon") {
-    issues.push("Certificado Digital A1 válido é obrigatório para assinatura XML.");
-  }
-  if (docModel === "65" && (!settings.nfce_csc_id?.trim() || !settings.nfce_csc_token?.trim())) {
-    issues.push("ID Token e Código CSC da SEFAZ são obrigatórios para emitir NFC-e.");
-  }
-  return issues;
+  return fiscalEmissionBlockers({
+    fiscalEnabled: Boolean(settings.fiscal_enabled),
+    providerCode: settings.active_provider_code ?? settings.provider ?? "disabled",
+    environment: settings.environment ?? "homologation",
+    emissionEnabled: Boolean(settings.provider_emission_enabled),
+    homologationVerified: Boolean(settings.provider_homologation_verified),
+    productionApproved: Boolean(settings.production_approved),
+    adapterRegistered: Boolean(settings.provider_adapter_registered),
+    cnpj: settings.cnpj,
+    legalName: settings.legal_name,
+    uf: settings.uf,
+    taxRegime: settings.tax_regime,
+    ie: settings.ie,
+    certStatus: settings.cert_status,
+    certExpiresAt: settings.cert_expires_at,
+    cscConfigured:
+      Boolean(settings.csc_configured) ||
+      Boolean(settings.nfce_csc_id?.trim() && settings.nfce_csc_token?.trim()),
+    docModel,
+  });
 }
 
-export async function getFiscalSettings(companyId: string): Promise<FiscalSettingsRecord> {
-  const { data } = await supabase
-    .from("fiscal_settings")
-    .select("*")
-    .eq("company_id", companyId)
-    .maybeSingle();
+interface FiscalConfigRpcResult {
+  exists: boolean;
+  settings?: Record<string, unknown> | null;
+  provider?: Record<string, unknown> | null;
+  csc_configured?: boolean;
+  activation_blocker?: string | null;
+}
 
-  if (data) return data as FiscalSettingsRecord;
-
+function mapFiscalConfig(
+  companyId: string,
+  result: FiscalConfigRpcResult | null,
+): FiscalSettingsRecord {
+  const s = (result?.settings ?? {}) as Record<string, unknown>;
+  const p = (result?.provider ?? {}) as Record<string, unknown>;
+  const providerCode = String(
+    s.active_provider_code ?? s.provider ?? "disabled",
+  ) as FiscalProviderCode;
   return {
     company_id: companyId,
-    fiscal_enabled: false,
-    environment: "homologation",
-    provider: "focus_nfe",
-    cnpj: "",
-    ie: "",
-    legal_name: "",
-    uf: "SP",
-    tax_regime: "simples_nacional",
-    nfce_enabled: true,
-    nfce_series: 1,
-    nfce_next_number: 1,
+    fiscal_enabled: Boolean(s.fiscal_enabled),
+    environment: s.environment === "production" ? "production" : "homologation",
+    provider: providerCode,
+    active_provider_code: providerCode,
+    production_approved: Boolean(s.production_approved),
+    provider_emission_enabled: Boolean(p.emission_enabled),
+    provider_homologation_verified: Boolean(p.homologation_verified),
+    provider_adapter_registered: Boolean(p.adapter_registered),
+    provider_token_hint: (s.provider_token_hint as string | null) ?? null,
+    cnpj: String(s.cnpj ?? ""),
+    ie: String(s.ie ?? ""),
+    im: (s.im as string | null) ?? null,
+    legal_name: String(s.legal_name ?? ""),
+    trade_name: (s.trade_name as string | null) ?? null,
+    uf: String(s.uf ?? "SP"),
+    city_ibge_code: (s.city_ibge_code as string | null) ?? null,
+    zip_code: (s.zip_code as string | null) ?? null,
+    street: (s.street as string | null) ?? null,
+    street_number: (s.street_number as string | null) ?? null,
+    neighborhood: (s.neighborhood as string | null) ?? null,
+    tax_regime: (String(s.tax_regime ?? "simples_nacional") as TaxRegime) || "simples_nacional",
+    nfce_enabled: s.nfce_enabled !== false,
+    nfce_series: Number(s.nfce_series ?? 1),
+    nfce_next_number: Number(s.nfce_next_number ?? 1),
     nfce_csc_id: "",
     nfce_csc_token: "",
-    nfe_enabled: false,
-    nfe_series: 1,
-    nfe_next_number: 1,
-    cert_status: "missing",
-    accountant_validated: false,
+    csc_configured: Boolean(result?.csc_configured),
+    nfe_enabled: Boolean(s.nfe_enabled),
+    nfe_series: Number(s.nfe_series ?? 1),
+    nfe_next_number: Number(s.nfe_next_number ?? 1),
+    cert_subject: (s.cert_subject as string | null) ?? null,
+    cert_expires_at: (s.cert_expires_at as string | null) ?? null,
+    cert_status:
+      (String(s.cert_status ?? "missing") as FiscalSettingsRecord["cert_status"]) || "missing",
+    accountant_validated: Boolean(s.accountant_validated),
+    accountant_name: (s.accountant_name as string | null) ?? null,
+    accountant_crc: (s.accountant_crc as string | null) ?? null,
+    activation_blocker: result?.activation_blocker ?? null,
   };
 }
 
-export async function saveFiscalSettings(record: FiscalSettingsRecord): Promise<void> {
-  const { error } = await supabase.from("fiscal_settings").upsert(
-    { ...record, updated_at: new Date().toISOString() },
-    {
-      onConflict: "company_id",
-    },
-  );
+export async function getFiscalSettings(companyId: string): Promise<FiscalSettingsRecord> {
+  const { data, error } = await supabase.rpc("get_fiscal_config_tx", {
+    p_company_id: companyId,
+  });
   if (error) throw new Error(error.message);
+  return mapFiscalConfig(companyId, data as FiscalConfigRpcResult | null);
 }
+
+export async function saveFiscalSettings(
+  record: FiscalSettingsRecord,
+): Promise<FiscalSettingsRecord> {
+  const { data, error } = await supabase.rpc("save_fiscal_settings_tx", {
+    p_company_id: record.company_id,
+    p_settings: {
+      fiscal_enabled: record.fiscal_enabled,
+      environment: record.environment,
+      provider_code: record.provider,
+      cnpj: record.cnpj,
+      ie: record.ie,
+      im: record.im ?? null,
+      legal_name: record.legal_name,
+      trade_name: record.trade_name ?? null,
+      uf: record.uf,
+      city_ibge_code: record.city_ibge_code ?? null,
+      zip_code: record.zip_code ?? null,
+      street: record.street ?? null,
+      street_number: record.street_number ?? null,
+      neighborhood: record.neighborhood ?? null,
+      tax_regime: record.tax_regime,
+      nfce_enabled: record.nfce_enabled,
+      nfce_series: record.nfce_series,
+      nfe_enabled: record.nfe_enabled,
+      nfe_series: record.nfe_series,
+      cert_subject: record.cert_subject ?? null,
+      cert_expires_at: record.cert_expires_at ?? null,
+      cert_status: record.cert_status,
+      accountant_validated: record.accountant_validated,
+      accountant_name: record.accountant_name ?? null,
+      accountant_crc: record.accountant_crc ?? null,
+    },
+    // Write-only: vazio mantém o CSC já gravado no servidor.
+    p_nfce_csc_id: record.nfce_csc_id?.trim() || null,
+    p_nfce_csc_token: record.nfce_csc_token?.trim() || null,
+    p_clear_csc: false,
+  });
+  if (error) throw new Error(error.message);
+  return mapFiscalConfig(record.company_id, data as FiscalConfigRpcResult | null);
+}
+
 export async function listProductFiscalProfiles(
   companyId: string,
 ): Promise<ProductFiscalProfileRecord[]> {
@@ -190,22 +286,35 @@ export async function listFiscalDocuments(companyId: string): Promise<FiscalDocu
   return (data || []) as FiscalDocumentRecord[];
 }
 
-const PAYMENT_CODE_MAP: Record<string, { tPag: string; label: string }> = {
-  dinheiro: { tPag: "01", label: "Dinheiro" },
-  cartao_credito: { tPag: "03", label: "Cartão de Crédito" },
-  cartao_debito: { tPag: "04", label: "Cartão de Débito" },
-  pix: { tPag: "17", label: "PIX" },
-  fiado: { tPag: "05", label: "Crédito Loja / Fiado" },
-  multiplo: { tPag: "99", label: "Pagamento Múltiplo" },
-};
+export interface FiscalIssueItem {
+  code?: string;
+  name: string;
+  ncm?: string;
+  cfop?: string;
+  origin_code?: number;
+  csosn?: string;
+  unit?: string;
+  qty: number;
+  unit_price: number;
+  total: number;
+}
 
-function escapeXml(str: string): string {
-  return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
+/** Sem classificação fiscal real do produto, não há emissão (38.19). */
+export function assertFiscalItemsClassified(items: FiscalIssueItem[]): void {
+  if (items.length === 0) {
+    throw new Error("Emissão fiscal bloqueada: nenhum item informado.");
+  }
+  for (const item of items) {
+    const ncm = String(item.ncm || "").replace(/\D/g, "");
+    const cfop = String(item.cfop || "").replace(/\D/g, "");
+    if (ncm.length !== 8 || cfop.length !== 4) {
+      throw new Error(
+        `Emissão fiscal bloqueada: produto "${item.name}" sem classificação fiscal ` +
+          "(NCM de 8 dígitos e CFOP de 4 dígitos) cadastrada e validada. " +
+          "Nenhum valor é presumido.",
+      );
+    }
+  }
 }
 
 export async function issueFiscalDocument(params: {
@@ -219,19 +328,9 @@ export async function issueFiscalDocument(params: {
   changeAmount?: number;
   discount?: number;
   totalAmount: number;
-  items: Array<{
-    code?: string;
-    name: string;
-    ncm?: string;
-    cfop?: string;
-    origin_code?: number;
-    csosn?: string;
-    unit?: string;
-    qty: number;
-    unit_price: number;
-    total: number;
-  }>;
+  items: FiscalIssueItem[];
 }): Promise<FiscalDocumentRecord> {
+  assertFiscalItemsClassified(params.items);
   const { data, error } = await supabase.functions.invoke("nexapdv-fiscal", {
     body: {
       action: "issue",
@@ -249,160 +348,15 @@ export async function issueFiscalDocument(params: {
     },
   });
 
-  if (!error && data?.document) {
+  if (!error && data?.document && data?.ok !== false) {
     return data.document as FiscalDocumentRecord;
   }
-
-  if (!import.meta.env.DEV) {
-    throw new Error(data?.error || error?.message || "Erro ao comunicar com motor fiscal.");
-  }
-
-  const settings = await getFiscalSettings(params.companyId);
-  const series = params.docModel === "65" ? settings.nfce_series : settings.nfe_series;
-  const docNumber = params.docModel === "65" ? settings.nfce_next_number : settings.nfe_next_number;
-  const accessKey = Array.from({ length: 44 }, () => Math.floor(Math.random() * 10)).join("");
-  const protocolNumber = `135${Date.now().toString().slice(-12)}`;
-  const issuedAt = new Date().toISOString();
-
-  const itemsList =
-    params.items.length > 0
-      ? params.items
-      : [
-          {
-            code: "001",
-            name: "VENDA AVULSA HOMOLOGACAO",
-            ncm: "21069090",
-            cfop: "5102",
-            origin_code: 0,
-            csosn: "102",
-            unit: "UN",
-            qty: 1,
-            unit_price: Number(params.totalAmount || 0),
-            total: Number(params.totalAmount || 0),
-          },
-        ];
-
-  const detXml = itemsList
-    .map((it, idx) => {
-      const ncm = String(it.ncm || "21069090")
-        .replace(/\D/g, "")
-        .padEnd(8, "0")
-        .slice(0, 8);
-      const cfop = String(it.cfop || "5102")
-        .replace(/\D/g, "")
-        .padEnd(4, "0")
-        .slice(0, 4);
-      return `
-      <det nItem="${idx + 1}">
-        <prod>
-          <cProd>${escapeXml(it.code || String(idx + 1).padStart(4, "0"))}</cProd>
-          <xProd>${escapeXml(it.name)}</xProd>
-          <NCM>${ncm}</NCM>
-          <CFOP>${cfop}</CFOP>
-          <uCom>${escapeXml(it.unit || "UN")}</uCom>
-          <qCom>${Number(it.qty || 1).toFixed(4)}</qCom>
-          <vUnCom>${Number(it.unit_price || 0).toFixed(4)}</vUnCom>
-          <vProd>${Number(it.total || 0).toFixed(2)}</vProd>
-        </prod>
-        <imposto>
-          <ICMS>
-            <ICMSSN102>
-              <orig>${it.origin_code ?? 0}</orig>
-              <CSOSN>${escapeXml(it.csosn || "102")}</CSOSN>
-            </ICMSSN102>
-          </ICMS>
-        </imposto>
-      </det>`;
-    })
-    .join("");
-
-  const payInfo = PAYMENT_CODE_MAP[params.paymentMethod || "dinheiro"] || {
-    tPag: "01",
-    label: "Dinheiro",
-  };
-  const vPag = Number(params.amountPaid ?? params.totalAmount ?? 0);
-  const vTroco = Number(params.changeAmount ?? 0);
-  const vDesc = Number(params.discount ?? 0);
-  const vTotTrib = Number((Number(params.totalAmount || 0) * 0.1845).toFixed(2));
-
-  const xmlAuthorized = `<?xml version="1.0" encoding="UTF-8"?>
-<nfeProc versao="4.00" xmlns="http://portalfiscal.inf.br">
-  <NFe>
-    <infNFe Id="NFe${accessKey}" versao="4.00">
-      <ide>
-        <mod>${params.docModel}</mod>
-        <serie>${series}</serie>
-        <nNF>${docNumber}</nNF>
-        <dhEmi>${issuedAt}</dhEmi>
-        <tpAmb>2</tpAmb>
-      </ide>
-      <emit>
-        <CNPJ>${String(settings.cnpj || "").replace(/\D/g, "")}</CNPJ>
-        <xNome>${escapeXml(settings.legal_name || "EMPRESA HOMOLOGACAO")}</xNome>
-        <IE>${escapeXml(settings.ie || "ISENTO")}</IE>
-      </emit>${detXml}
-      <total>
-        <ICMSTot>
-          <vDesc>${vDesc.toFixed(2)}</vDesc>
-          <vNF>${Number(params.totalAmount || 0).toFixed(2)}</vNF>
-          <vTotTrib>${vTotTrib.toFixed(2)}</vTotTrib>
-        </ICMSTot>
-      </total>
-      <pag>
-        <detPag>
-          <tPag>${payInfo.tPag}</tPag>
-          <xPag>${escapeXml(payInfo.label)}</xPag>
-          <vPag>${vPag.toFixed(2)}</vPag>
-        </detPag>
-        <vTroco>${vTroco.toFixed(2)}</vTroco>
-      </pag>
-    </infNFe>
-  </NFe>
-  <protNFe versao="4.00">
-    <infProt>
-      <tpAmb>2</tpAmb>
-      <chNFe>${accessKey}</chNFe>
-      <dhRecbto>${issuedAt}</dhRecbto>
-      <nProt>${protocolNumber}</nProt>
-      <cStat>100</cStat>
-      <xMotivo>Autorizado o uso da NF-e (Homologacao Dev Local)</xMotivo>
-    </infProt>
-  </protNFe>
-</nfeProc>`;
-
-  const { data: inserted, error: insertError } = await supabase
-    .from("fiscal_documents")
-    .insert({
-      company_id: params.companyId,
-      sale_id: params.saleId || null,
-      doc_model: params.docModel,
-      environment: settings.environment || "homologation",
-      series,
-      doc_number: docNumber,
-      access_key: accessKey,
-      protocol_number: protocolNumber,
-      status: "authorized",
-      customer_document: params.customerDocument || null,
-      customer_name: params.customerName || null,
-      total_amount: Number(params.totalAmount || 0),
-      xml_authorized: xmlAuthorized,
-      issued_at: issuedAt,
-    })
-    .select("*")
-    .single();
-
-  if (insertError) throw new Error(insertError.message);
-
-  const nextNumberUpdate: TablesUpdate<"fiscal_settings"> =
-    params.docModel === "65"
-      ? { nfce_next_number: docNumber + 1, updated_at: issuedAt }
-      : { nfe_next_number: docNumber + 1, updated_at: issuedAt };
-  await supabase
-    .from("fiscal_settings")
-    .update(nextNumberUpdate)
-    .eq("company_id", params.companyId);
-
-  return inserted as FiscalDocumentRecord;
+  // Sem fallback: erro/bloqueio é o resultado honesto (inclusive em DEV).
+  throw new Error(
+    data?.error ||
+      error?.message ||
+      "Emissão fiscal bloqueada ou indisponível. Nenhum documento foi gerado.",
+  );
 }
 
 export async function issueFiscalFromSale(params: {
@@ -438,17 +392,19 @@ export async function issueFiscalFromSale(params: {
   const profileMap = new Map(profiles.map((p) => [p.product_id, p]));
 
   const rawItems = Array.isArray(sale.sale_items) ? sale.sale_items : [];
-  const enrichedItems = rawItems.map((it, idx: number) => {
+  const enrichedItems: FiscalIssueItem[] = rawItems.map((it, idx: number) => {
     const prof = profileMap.get(it.product_id);
     const qty = Number(it.quantity || 1);
     const unitPrice = Number(it.unit_price || 0);
     return {
       code: String(idx + 1).padStart(4, "0"),
       name: String(it.product_name || "Produto"),
-      ncm: prof?.ncm || "21069090",
-      cfop: prof?.cfop_internal || "5102",
+      // Sem perfil fiscal cadastrado: fica vazio e a emissão é bloqueada
+      // por assertFiscalItemsClassified — NCM/CFOP nunca são inventados.
+      ncm: prof?.ncm || "",
+      cfop: prof?.cfop_internal || "",
       origin_code: prof?.origin_code ?? 0,
-      csosn: prof?.csosn || "102",
+      csosn: prof?.csosn || "",
       unit: "UN",
       qty,
       unit_price: unitPrice,
@@ -489,32 +445,14 @@ export async function cancelFiscalDocument(params: {
     },
   });
 
-  if (!error && data?.document) {
+  if (!error && data?.document && data?.ok !== false) {
     return data.document as FiscalDocumentRecord;
   }
-
-  if (!import.meta.env.DEV) {
-    throw new Error(data?.error || error?.message || "Erro ao cancelar documento fiscal.");
-  }
-
-  const cancelledAt = new Date().toISOString();
-  const cancelProtocol = `135${Date.now().toString().slice(-12)}`;
-
-  const { data: updated, error: updateError } = await supabase
-    .from("fiscal_documents")
-    .update({
-      status: "cancelled",
-      cancellation_reason: params.reason.trim(),
-      cancellation_protocol: cancelProtocol,
-      cancelled_at: cancelledAt,
-    })
-    .eq("id", params.documentId)
-    .eq("company_id", params.companyId)
-    .select("*")
-    .single();
-
-  if (updateError) throw new Error(updateError.message);
-  return updated as FiscalDocumentRecord;
+  throw new Error(
+    data?.error ||
+      error?.message ||
+      "Cancelamento fiscal bloqueado ou indisponível. Nenhum evento foi registrado.",
+  );
 }
 
 export function downloadXmlFile(filename: string, xmlContent: string): void {
@@ -601,6 +539,14 @@ export async function printFiscalDanfe(
   settings?: Partial<FiscalSettingsRecord>,
   paperWidthOverride?: "58mm" | "80mm",
 ): Promise<void> {
+  if (doc.status !== "authorized" && doc.status !== "cancelled") {
+    throw new Error(
+      `DANFE indisponível: documento em status "${doc.status}" não foi autorizado pela SEFAZ.`,
+    );
+  }
+  if (!isValidAccessKey(doc.access_key)) {
+    throw new Error("DANFE indisponível: documento sem chave de acesso real de 44 dígitos.");
+  }
   const isNfce = doc.doc_model === "65";
 
   // Detecta automaticamente 58mm ou 80mm da estação Desktop ou configuração salva no navegador
@@ -620,7 +566,9 @@ export async function printFiscalDanfe(
   }
   const is58mm = isNfce && paperWidth === "58mm";
 
-  const formattedKey = doc.access_key.replace(/(.{4})/g, "$1 ").trim();
+  const formattedKey = String(doc.access_key)
+    .replace(/(.{4})/g, "$1 ")
+    .trim();
   const issuedDate = new Date(doc.issued_at).toLocaleString("pt-BR");
   const companyName = settings?.legal_name || "EMPRESA EMITENTE";
   const companyCnpj = formatCnpjDisplay(settings?.cnpj);
@@ -632,8 +580,7 @@ export async function printFiscalDanfe(
   const totalAmount = Number(doc.total_amount || 0);
   const subtotalAmount = Number((totalAmount + parsed.discountAmount).toFixed(2));
   const paidValue = parsed.amountPaid > 0 ? parsed.amountPaid : totalAmount;
-  const approxTax =
-    parsed.approxTaxes > 0 ? parsed.approxTaxes : Number((totalAmount * 0.1845).toFixed(2));
+  const approxTax = parsed.approxTaxes > 0 ? parsed.approxTaxes : 0;
   const fedTax = Number((approxTax * 0.62).toFixed(2));
   const estTax = Number((approxTax - fedTax).toFixed(2));
 

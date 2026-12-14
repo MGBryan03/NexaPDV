@@ -13,91 +13,18 @@ import {
 
 const MAX_FISCAL_BODY_BYTES = 524_288; // 512 KB
 const MAX_FISCAL_ITEMS = 250;
-const FISCAL_PROVIDER_TIMEOUT_MS = 15_000; // 15s
 const ALLOWED_METHODS = "POST, OPTIONS";
 const ALLOWED_HEADERS = "authorization, x-client-info, apikey, content-type, x-idempotency-key";
 
-interface FiscalProviderResponse {
-  status: "processing" | "authorized" | "rejected" | "comm_error" | "cancelled";
-  access_key?: string;
-  protocol_number?: string;
-  xml_content?: string;
-  sefaz_code?: string;
-  sefaz_message?: string;
-  provider_doc_id?: string;
-  raw?: Record<string, unknown>;
-}
-
-async function dispatchToRealFiscalProvider(params: {
-  providerCode: string;
-  environment: string;
-  endpointPath: string;
-  payload: Record<string, unknown>;
-}): Promise<FiscalProviderResponse> {
-  const safeProvider = params.providerCode.toUpperCase().replace(/[^A-Z0-9_]/g, "");
-  const safeEnv = params.environment.toUpperCase().replace(/[^A-Z0-9_]/g, "");
-  const prefix = `FISCAL_PROVIDER_${safeProvider}`;
-
-  const baseUrl = Deno.env.get(`${prefix}_${safeEnv}_URL`) || Deno.env.get(`${prefix}_URL`);
-  const apiToken = Deno.env.get(`${prefix}_${safeEnv}_TOKEN`) || Deno.env.get(`${prefix}_TOKEN`);
-
-  if (!baseUrl || !apiToken) {
-    return {
-      status: "comm_error",
-      sefaz_code: "PROVIDER_UNCONFIGURED",
-      sefaz_message:
-        "Credenciais do provedor fiscal não configuradas no servidor. Emissão automática bloqueada.",
-    };
-  }
-
-  try {
-    const res = await fetch(`${baseUrl.replace(/\/$/, "")}${params.endpointPath}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiToken}`,
-      },
-      body: JSON.stringify(params.payload),
-      signal: AbortSignal.timeout(FISCAL_PROVIDER_TIMEOUT_MS),
-    });
-
-    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) {
-      return {
-        status: res.status >= 500 ? "comm_error" : "rejected",
-        sefaz_code: sanitizeString(data.codigo ?? res.status, 32),
-        sefaz_message:
-          sanitizeString(data.mensagem ?? data.error, 300) ||
-          "Rejeição retornada pelo provedor fiscal.",
-        raw: data,
-      };
-    }
-
-    return {
-      status:
-        data.status === "autorizado" || data.status === "authorized" ? "authorized" : "processing",
-      access_key: sanitizeString(data.chave_nfe ?? data.access_key, 64) || undefined,
-      protocol_number: sanitizeString(data.protocolo ?? data.protocol_number, 64) || undefined,
-      xml_content:
-        typeof (data.xml ?? data.xml_authorized) === "string"
-          ? String(data.xml ?? data.xml_authorized)
-          : undefined,
-      sefaz_code: sanitizeString(data.codigo_sefaz || "100", 32),
-      sefaz_message: sanitizeString(data.mensagem_sefaz || "Processado pelo provedor fiscal", 300),
-      provider_doc_id: sanitizeString(data.ref ?? data.id, 128) || undefined,
-      raw: data,
-    };
-  } catch (err) {
-    const isTimeout = err instanceof DOMException && err.name === "TimeoutError";
-    return {
-      status: "comm_error",
-      sefaz_code: isTimeout ? "PROVIDER_TIMEOUT" : "NETWORK_ERROR",
-      sefaz_message: isTimeout
-        ? "Tempo limite excedido (15s) ao aguardar resposta do provedor fiscal."
-        : "Falha de comunicação com o provedor fiscal.",
-    };
-  }
-}
+// 38.19 — Registro de adaptadores reais de provedor fiscal.
+// VAZIO de propósito: nenhum provedor foi contratado/homologado ainda.
+// Sem adaptador registrado aqui E fiscal_providers.adapter_registered
+// no banco, toda ação fiscal é bloqueada explicitamente — sem chamar
+// endpoint genérico inventado, sem reservar numeração, sem fabricar
+// documento/chave/protocolo/XML. Ao contratar um provedor (escolha do
+// Miguel), implementar o adaptador real neste registro, marcar
+// adapter_registered via migration e homologar antes de habilitar.
+const FISCAL_ADAPTER_REGISTRY: Readonly<Record<string, { displayName: string }>> = {};
 
 Deno.serve(async (req) => {
   const { headers: corsHeaders, originAllowed } = buildCorsHeaders(
@@ -256,260 +183,127 @@ Deno.serve(async (req) => {
     }
   }
 
-  let customPerms: Record<string, unknown> = {};
+  let rolePerms = { can_sell: false, can_configure_company: false };
   if (membership.role_id) {
     const { data: customRole } = await supabase
       .from("company_roles")
-      .select("permissions")
+      .select("can_sell, can_configure_company")
       .eq("id", membership.role_id)
       .eq("company_id", companyId)
       .maybeSingle();
-    customPerms = (customRole?.permissions as Record<string, unknown> | null) ?? {};
+    if (customRole) {
+      rolePerms = {
+        can_sell: Boolean(customRole.can_sell),
+        can_configure_company: Boolean(customRole.can_configure_company),
+      };
+    }
   }
 
   const isAdminRole =
     Boolean(membership.is_superadmin) ||
-    ["owner", "admin", "manager"].includes(String(membership.role || ""));
+    ["owner", "proprietario", "admin", "gerente", "manager"].includes(
+      String(membership.role || ""),
+    );
 
-  const canIssueOrQuery =
-    isAdminRole || customPerms.issue_fiscal === true || customPerms.fiscal === true;
-  const canCancel =
-    isAdminRole || customPerms.cancel_fiscal === true || customPerms.fiscal === true;
+  const canIssueOrQuery = isAdminRole || rolePerms.can_sell || rolePerms.can_configure_company;
+  const canCancel = isAdminRole || rolePerms.can_configure_company;
 
   if ((action === "issue" || action === "query") && !canIssueOrQuery) {
-    return json({ error: "Acesso negado: permissão issue_fiscal exigida." }, 403);
+    return json({ error: "Acesso negado: permissão de venda/configuração fiscal exigida." }, 403);
   }
   if (action === "cancel" && !canCancel) {
-    return json({ error: "Acesso negado: permissão cancel_fiscal exigida." }, 403);
+    return json({ error: "Acesso negado: permissão can_configure_company exigida." }, 403);
   }
 
-  // 1. EMISSÃO REAL DE NFC-e (65) OU NF-e (55)
+  // Validação mínima da ação antes do bloqueio (erros de entrada são 400,
+  // bloqueio de homologação é 503 explícito).
   if (action === "issue") {
     const docModel =
       body.doc_model === "55" ? "55" : body.doc_model === "65" || !body.doc_model ? "65" : "";
     if (!docModel) {
       return json({ error: "doc_model inválido (use 65 para NFC-e ou 55 para NF-e)." }, 400);
     }
-
     const items = Array.isArray(body.items) ? body.items : [];
     const totalAmount = Number(body.total_amount ?? NaN);
-
     if (items.length === 0 || items.length > MAX_FISCAL_ITEMS) {
       return json({ error: `Informe entre 1 e ${MAX_FISCAL_ITEMS} itens.` }, 400);
     }
     if (!isFiniteNumber(totalAmount) || totalAmount <= 0 || totalAmount > 10_000_000) {
       return json({ error: "Valor total fiscal inválido." }, 400);
     }
-
     const saleId = sanitizeString(body.sale_id, 64);
     if (saleId && !isValidUuid(saleId)) {
       return json({ error: "sale_id deve ser um UUID válido." }, 400);
     }
-
-    const customerDocument = sanitizeString(body.customer_document, 24).replace(/\D/g, "") || null;
-    const customerName = sanitizeString(body.customer_name, 160) || null;
-
-    const idempotencyKey =
-      sanitizeString(req.headers.get("x-idempotency-key"), 128) ||
-      (saleId ? `sale:${saleId}:${docModel}` : `manual:${crypto.randomUUID()}`);
-
-    const { data: prep, error: prepErr } = await supabase.rpc("prepare_fiscal_document_tx", {
-      p_company_id: companyId,
-      p_actor_user_id: actorUserId,
-      p_doc_model: docModel,
-      p_idempotency_key: idempotencyKey,
-      p_sale_id: saleId || null,
-      p_customer_document: customerDocument,
-      p_customer_name: customerName,
-      p_total_amount: totalAmount,
-    });
-
-    if (prepErr) {
-      logSecurityEvent("nexapdv-fiscal", "prepare_fiscal_error", {
-        userId: actorUserId,
-        companyId,
-      });
-      return json(
-        {
-          error:
-            "Pré-condição fiscal não atendida. Verifique configuração fiscal e dados da venda.",
-          code: "FISCAL_PRECONDITION_FAILED",
-        },
-        422,
-      );
-    }
-
-    if (prep?.idempotent_replay) {
-      return json({ ok: true, idempotent_replay: true, document: prep }, 200);
-    }
-
-    const providerResult = await dispatchToRealFiscalProvider({
-      providerCode: String(prep.provider_code || ""),
-      environment: String(prep.environment || "homologation"),
-      endpointPath: docModel === "55" ? "/v2/nfe" : "/v2/nfce",
-      payload: {
-        ref: prep.document_id,
-        series: prep.series,
-        number: prep.doc_number,
-        customer_document: customerDocument,
-        customer_name: customerName,
-        items,
-        total_amount: totalAmount,
-      },
-    });
-
-    await supabase.rpc("apply_fiscal_provider_result_tx", {
-      p_company_id: companyId,
-      p_document_id: prep.document_id,
-      p_new_status: providerResult.status,
-      p_access_key: providerResult.access_key || null,
-      p_protocol_number: providerResult.protocol_number || null,
-      p_xml_content: providerResult.xml_content || null,
-      p_sefaz_code: providerResult.sefaz_code || null,
-      p_sefaz_message: providerResult.sefaz_message || null,
-      p_provider_doc_id: providerResult.provider_doc_id || null,
-      p_raw_response: providerResult.raw || {},
-    });
-
-    const { data: finalDoc } = await supabase
-      .from("fiscal_documents")
-      .select("*")
-      .eq("id", prep.document_id)
-      .eq("company_id", companyId)
-      .single();
-
-    if (providerResult.status === "comm_error" || providerResult.status === "rejected") {
-      return json(
-        {
-          ok: false,
-          error: providerResult.sefaz_message,
-          code: providerResult.sefaz_code,
-          document: finalDoc,
-        },
-        providerResult.status === "comm_error" ? 503 : 422,
-      );
-    }
-
-    return json({ ok: true, document: finalDoc }, 200);
   }
-
-  // 2. CONSULTA DE SITUAÇÃO REAL NO PROVEDOR
-  if (action === "query") {
+  if (action === "query" || action === "cancel") {
     const docId = sanitizeString(body.document_id, 64);
     if (!isValidUuid(docId)) {
       return json({ error: "document_id inválido." }, 400);
     }
-
-    const { data: doc } = await supabase
-      .from("fiscal_documents")
-      .select("*")
-      .eq("id", docId)
-      .eq("company_id", companyId)
-      .maybeSingle();
-
-    if (!doc) return json({ error: "Documento fiscal não encontrado." }, 404);
-
-    const queryRes = await dispatchToRealFiscalProvider({
-      providerCode: String(doc.provider_code || ""),
-      environment: String(doc.environment || "homologation"),
-      endpointPath: `/v2/consulta/${encodeURIComponent(String(doc.provider_document_id || doc.id))}`,
-      payload: { access_key: doc.access_key, ref: doc.id },
-    });
-
-    if (queryRes.status !== "comm_error") {
-      await supabase.rpc("apply_fiscal_provider_result_tx", {
-        p_company_id: companyId,
-        p_document_id: doc.id,
-        p_new_status: queryRes.status,
-        p_access_key: queryRes.access_key || null,
-        p_protocol_number: queryRes.protocol_number || null,
-        p_xml_content: queryRes.xml_content || null,
-        p_sefaz_code: queryRes.sefaz_code || null,
-        p_sefaz_message: queryRes.sefaz_message || null,
-        p_provider_doc_id: queryRes.provider_doc_id || null,
-        p_raw_response: queryRes.raw || {},
-      });
-    }
-
-    const { data: refreshed } = await supabase
-      .from("fiscal_documents")
-      .select("*")
-      .eq("id", doc.id)
-      .eq("company_id", companyId)
-      .single();
-    return json({ ok: true, document: refreshed });
-  }
-
-  // 3. CANCELAMENTO FISCAL REAL (EVENTO 110111)
-  if (action === "cancel") {
-    const docId = sanitizeString(body.document_id, 64);
-    const reason = sanitizeString(body.reason, 255);
-    if (!isValidUuid(docId)) {
-      return json({ error: "document_id inválido." }, 400);
-    }
-    if (reason.length < 15) {
+    if (action === "cancel" && sanitizeString(body.reason, 255).length < 15) {
       return json(
         { error: "Justificativa de cancelamento deve ter no mínimo 15 caracteres (regra SEFAZ)." },
         400,
       );
     }
-
-    const { data: doc } = await supabase
-      .from("fiscal_documents")
-      .select("*")
-      .eq("id", docId)
-      .eq("company_id", companyId)
-      .maybeSingle();
-
-    if (!doc) return json({ error: "Documento fiscal não encontrado." }, 404);
-    if (doc.status !== "authorized" || !doc.verified_by_sefaz) {
-      return json(
-        { error: "Apenas documentos efetivamente autorizados pela SEFAZ podem ser cancelados." },
-        400,
-      );
-    }
-
-    await supabase
-      .from("fiscal_documents")
-      .update({ status: "cancel_requested", updated_at: new Date().toISOString() })
-      .eq("id", doc.id)
-      .eq("company_id", companyId);
-
-    const cancelRes = await dispatchToRealFiscalProvider({
-      providerCode: String(doc.provider_code || ""),
-      environment: String(doc.environment || "homologation"),
-      endpointPath: `/v2/cancelamento/${encodeURIComponent(String(doc.provider_document_id || doc.id))}`,
-      payload: { access_key: doc.access_key, justification: reason },
-    });
-
-    if (cancelRes.status !== "cancelled" && cancelRes.status !== "authorized") {
-      await supabase
-        .from("fiscal_documents")
-        .update({ status: "authorized", rejection_message: cancelRes.sefaz_message })
-        .eq("id", doc.id)
-        .eq("company_id", companyId);
-      return json({ ok: false, error: cancelRes.sefaz_message, code: cancelRes.sefaz_code }, 422);
-    }
-
-    await supabase.rpc("apply_fiscal_provider_result_tx", {
-      p_company_id: companyId,
-      p_document_id: doc.id,
-      p_new_status: "cancelled",
-      p_protocol_number: cancelRes.protocol_number || null,
-      p_xml_content: cancelRes.xml_content || null,
-      p_sefaz_code: "135",
-      p_sefaz_message: cancelRes.sefaz_message || "Cancelamento homologado",
-      p_raw_response: cancelRes.raw || {},
-    });
-
-    const { data: updated } = await supabase
-      .from("fiscal_documents")
-      .select("*")
-      .eq("id", doc.id)
-      .eq("company_id", companyId)
-      .single();
-    return json({ ok: true, document: updated });
   }
 
-  return json({ error: "Ação fiscal inválida." }, 400);
+  // Bloqueio explícito (38.19): sem adaptador real registrado no código
+  // e no banco, nenhuma ação fiscal prossegue. Não reserva numeração
+  // (prepare_fiscal_document_tx nem é chamado), não altera status de
+  // documento e não fabrica retorno de provedor/SEFAZ.
+  const { data: fiscalSettings } = await supabase
+    .from("fiscal_settings")
+    .select("active_provider_code, fiscal_enabled")
+    .eq("company_id", companyId)
+    .maybeSingle();
+  const providerCode = String(fiscalSettings?.active_provider_code || "disabled");
+  const { data: fiscalProvider } =
+    providerCode !== "disabled"
+      ? await supabase
+          .from("fiscal_providers")
+          .select("provider_code, adapter_registered, homologation_verified, emission_enabled")
+          .eq("company_id", companyId)
+          .eq("provider_code", providerCode)
+          .maybeSingle()
+      : { data: null };
+
+  const adapterInCode = providerCode in FISCAL_ADAPTER_REGISTRY;
+  if (!adapterInCode || !fiscalProvider?.adapter_registered) {
+    logSecurityEvent("nexapdv-fiscal", "fiscal_adapter_not_registered", {
+      userId: actorUserId,
+      companyId,
+      providerCode,
+      action,
+    });
+    return json(
+      {
+        ok: false,
+        error:
+          providerCode === "disabled"
+            ? "Emissão fiscal bloqueada: nenhum provedor fiscal selecionado. " +
+              "Contrate um provedor, registre o adaptador e homologue antes de emitir."
+            : `Emissão fiscal bloqueada: adaptador do provedor "${providerCode}" ` +
+              "não registrado/validado. Homologação com provedor real pendente; " +
+              "nenhum documento foi gerado.",
+        code: "FISCAL_ADAPTER_NOT_REGISTERED",
+      },
+      503,
+    );
+  }
+
+  // Inalcançável enquanto o registro estiver vazio. Quando um adaptador
+  // real for implementado, o fluxo é: prepare_fiscal_document_tx
+  // (service_role + p_actor_user_id validado no banco) -> adaptador ->
+  // apply_fiscal_provider_result_tx (transição validada), conferindo o
+  // erro de cada RPC. Até lá, não existe caminho de emissão.
+  return json(
+    {
+      ok: false,
+      error: "Emissão fiscal bloqueada: adaptador indisponível.",
+      code: "FISCAL_ADAPTER_NOT_REGISTERED",
+    },
+    503,
+  );
 });

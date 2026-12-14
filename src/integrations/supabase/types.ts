@@ -5901,6 +5901,42 @@ export type Database = {
         Args: { _can_cost: boolean; _comp: string; _from: string; _to: string };
         Returns: Json;
       };
+      get_fiscal_config_tx: {
+        Args: { p_company_id: string };
+        Returns: Json;
+      };
+      save_fiscal_settings_tx: {
+        Args: {
+          p_company_id: string;
+          p_settings: Json;
+          p_nfce_csc_id?: string | null;
+          p_nfce_csc_token?: string | null;
+          p_clear_csc?: boolean;
+        };
+        Returns: Json;
+      };
+      configure_fiscal_provider_tx: {
+        Args: {
+          p_company_id: string;
+          p_provider_code: string;
+          p_environment: string;
+          p_display_name?: string | null;
+          p_provider_company_ref?: string | null;
+        };
+        Returns: Json;
+      };
+      verify_fiscal_homologation_tx: {
+        Args: { p_company_id: string; p_provider_code: string; p_evidence: string };
+        Returns: Json;
+      };
+      approve_fiscal_production_tx: {
+        Args: { p_company_id: string; p_evidence: string };
+        Returns: Json;
+      };
+      set_fiscal_emission_enabled_tx: {
+        Args: { p_company_id: string; p_enabled: boolean };
+        Returns: Json;
+      };
       get_commercial_indicators: {
         Args: { _from: string; _to: string };
         Returns: Json;
