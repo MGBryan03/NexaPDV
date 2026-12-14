@@ -1785,6 +1785,89 @@ export type Database = {
           },
         ];
       };
+      integration_outbox_deliveries: {
+        Row: {
+          attempts: number;
+          company_id: string;
+          created_at: string;
+          delivered_at: string | null;
+          endpoint_id: string;
+          id: string;
+          last_error: string | null;
+          last_error_code: string | null;
+          last_response_status: number | null;
+          lock_expires_at: string | null;
+          locked_at: string | null;
+          locked_by: string | null;
+          max_attempts: number;
+          next_retry_at: string;
+          outbox_event_id: string;
+          status: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          attempts?: number;
+          company_id: string;
+          created_at?: string;
+          delivered_at?: string | null;
+          endpoint_id: string;
+          id?: string;
+          last_error?: string | null;
+          last_error_code?: string | null;
+          last_response_status?: number | null;
+          lock_expires_at?: string | null;
+          locked_at?: string | null;
+          locked_by?: string | null;
+          max_attempts?: number;
+          next_retry_at?: string;
+          outbox_event_id: string;
+          status?: string;
+          updated_at?: string;
+        };
+        Update: {
+          attempts?: number;
+          company_id?: string;
+          created_at?: string;
+          delivered_at?: string | null;
+          endpoint_id?: string;
+          id?: string;
+          last_error?: string | null;
+          last_error_code?: string | null;
+          last_response_status?: number | null;
+          lock_expires_at?: string | null;
+          locked_at?: string | null;
+          locked_by?: string | null;
+          max_attempts?: number;
+          next_retry_at?: string;
+          outbox_event_id?: string;
+          status?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "integration_outbox_deliveries_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "integration_outbox_deliveries_endpoint_id_fkey";
+            columns: ["endpoint_id"];
+            isOneToOne: false;
+            referencedRelation: "webhook_endpoints";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "integration_outbox_deliveries_outbox_event_id_fkey";
+            columns: ["outbox_event_id"];
+            isOneToOne: false;
+            referencedRelation: "integration_outbox_events";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       integration_outbox_events: {
         Row: {
           aggregate_id: string;
@@ -1793,13 +1876,16 @@ export type Database = {
           company_id: string;
           created_at: string;
           delivered_at: string | null;
+          event_sequence: number;
           event_type: string;
           id: string;
           last_error: string | null;
           max_attempts: number;
           next_retry_at: string;
+          no_subscriber_since: string | null;
           payload: NonNullable<Json>;
           status: string;
+          updated_at: string;
         };
         ComputedFields: never;
         Insert: {
@@ -1809,13 +1895,16 @@ export type Database = {
           company_id: string;
           created_at?: string;
           delivered_at?: string | null;
+          event_sequence?: number;
           event_type: string;
           id?: string;
           last_error?: string | null;
           max_attempts?: number;
           next_retry_at?: string;
+          no_subscriber_since?: string | null;
           payload?: NonNullable<Json>;
           status?: string;
+          updated_at?: string;
         };
         Update: {
           aggregate_id?: string;
@@ -1824,13 +1913,16 @@ export type Database = {
           company_id?: string;
           created_at?: string;
           delivered_at?: string | null;
+          event_sequence?: number;
           event_type?: string;
           id?: string;
           last_error?: string | null;
           max_attempts?: number;
           next_retry_at?: string;
+          no_subscriber_since?: string | null;
           payload?: NonNullable<Json>;
           status?: string;
+          updated_at?: string;
         };
         Relationships: [
           {
@@ -5496,36 +5588,54 @@ export type Database = {
       };
       webhook_deliveries: {
         Row: {
+          attempt_number: number | null;
           company_id: string;
           created_at: string;
           endpoint_id: string | null;
+          error_code: string | null;
           event_type: string;
           id: string;
+          idempotency_key: string | null;
+          outbox_delivery_id: string | null;
+          outbox_event_id: string | null;
           payload: NonNullable<Json>;
           response_body: string | null;
+          response_snippet: string | null;
           response_status: number | null;
           success: boolean;
         };
         ComputedFields: never;
         Insert: {
+          attempt_number?: number | null;
           company_id: string;
           created_at?: string;
           endpoint_id?: string | null;
+          error_code?: string | null;
           event_type: string;
           id?: string;
+          idempotency_key?: string | null;
+          outbox_delivery_id?: string | null;
+          outbox_event_id?: string | null;
           payload?: NonNullable<Json>;
           response_body?: string | null;
+          response_snippet?: string | null;
           response_status?: number | null;
           success?: boolean;
         };
         Update: {
+          attempt_number?: number | null;
           company_id?: string;
           created_at?: string;
           endpoint_id?: string | null;
+          error_code?: string | null;
           event_type?: string;
           id?: string;
+          idempotency_key?: string | null;
+          outbox_delivery_id?: string | null;
+          outbox_event_id?: string | null;
           payload?: NonNullable<Json>;
           response_body?: string | null;
+          response_snippet?: string | null;
           response_status?: number | null;
           success?: boolean;
         };
@@ -5544,44 +5654,73 @@ export type Database = {
             referencedRelation: "webhook_endpoints";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "webhook_deliveries_outbox_delivery_id_fkey";
+            columns: ["outbox_delivery_id"];
+            isOneToOne: false;
+            referencedRelation: "integration_outbox_deliveries";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "webhook_deliveries_outbox_event_id_fkey";
+            columns: ["outbox_event_id"];
+            isOneToOne: false;
+            referencedRelation: "integration_outbox_events";
+            referencedColumns: ["id"];
+          },
         ];
       };
       webhook_endpoints: {
         Row: {
           active: boolean;
+          allowed_scopes: string[];
+          api_key_id: string | null;
           company_id: string;
           created_at: string;
           events: string[];
           failure_count: number;
           id: string;
           last_triggered_at: string | null;
+          max_payload_bytes: number;
           name: string;
           secret: string;
+          timeout_ms: number;
+          updated_at: string;
           url: string;
         };
         ComputedFields: never;
         Insert: {
           active?: boolean;
+          allowed_scopes?: string[];
+          api_key_id?: string | null;
           company_id: string;
           created_at?: string;
           events?: string[];
           failure_count?: number;
           id?: string;
           last_triggered_at?: string | null;
+          max_payload_bytes?: number;
           name: string;
           secret: string;
+          timeout_ms?: number;
+          updated_at?: string;
           url: string;
         };
         Update: {
           active?: boolean;
+          allowed_scopes?: string[];
+          api_key_id?: string | null;
           company_id?: string;
           created_at?: string;
           events?: string[];
           failure_count?: number;
           id?: string;
           last_triggered_at?: string | null;
+          max_payload_bytes?: number;
           name?: string;
           secret?: string;
+          timeout_ms?: number;
+          updated_at?: string;
           url?: string;
         };
         Relationships: [
@@ -6200,6 +6339,73 @@ export type Database = {
         Returns: Json;
       };
       register_receipt_print: { Args: { _sale_id: string }; Returns: number };
+      claim_outbox_deliveries: {
+        Args: {
+          p_company_id?: string;
+          p_lease_seconds?: number;
+          p_limit?: number;
+          p_worker_id: string;
+        };
+        Returns: {
+          aggregate_id: string;
+          aggregate_type: string;
+          attempt_number: number;
+          company_id: string;
+          delivery_id: string;
+          endpoint_allowed_scopes: string[];
+          endpoint_events: string[];
+          endpoint_id: string;
+          endpoint_max_payload_bytes: number;
+          endpoint_secret: string;
+          endpoint_timeout_ms: number;
+          endpoint_url: string;
+          event_created_at: string;
+          event_sequence: number;
+          event_type: string;
+          outbox_event_id: string;
+          payload: Json;
+        }[];
+      };
+      complete_outbox_delivery: {
+        Args: {
+          p_delivery_id: string;
+          p_error_code?: string;
+          p_payload?: Json;
+          p_response_snippet?: string;
+          p_response_status?: number;
+          p_success: boolean;
+          p_worker_id: string;
+        };
+        Returns: Json;
+      };
+      create_webhook_endpoint: {
+        Args: { p_events?: string[]; p_name: string; p_url: string };
+        Returns: Json;
+      };
+      enqueue_outbox_test_event: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      materialize_outbox_deliveries: {
+        Args: { p_limit?: number };
+        Returns: Json;
+      };
+      outbox_backoff_seconds: { Args: { p_attempts: number }; Returns: number };
+      outbox_endpoint_subscribes: {
+        Args: { p_allowed_scopes: string[]; p_event_type: string; p_events: string[] };
+        Returns: boolean;
+      };
+      outbox_is_permanent_failure: {
+        Args: { p_error_code: string; p_response_status: number };
+        Returns: boolean;
+      };
+      outbox_queue_health: { Args: { p_company_id?: string }; Returns: Json };
+      outbox_recent_events: { Args: { p_limit?: number }; Returns: Json };
+      reprocess_outbox_event: { Args: { p_event_id: string }; Returns: Json };
+      schedule_outbox_processor: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       release_expired_stock_reservations: { Args: Record<PropertyKey, never>; Returns: number };
       request_support_access_session: {
         Args: {

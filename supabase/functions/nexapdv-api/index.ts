@@ -13,110 +13,18 @@ import {
   sha256Hex,
   timingSafeEqualHex,
 } from "../_shared/security.ts";
+import {
+  deliverClaimedDeliveries,
+  isSafeWebhookUrl,
+  OUTBOX_FETCH_TIMEOUT_MS,
+  type ClaimedDelivery,
+} from "../_shared/outbox.ts";
 
 const MAX_API_BODY_BYTES = 262_144; // 256 KB
 const MAX_BATCH_ITEMS = 200;
-const OUTBOX_FETCH_TIMEOUT_MS = 8_000;
 const ALLOWED_METHODS = "GET, POST, OPTIONS";
 const ALLOWED_HEADERS =
   "authorization, x-client-info, apikey, content-type, x-api-key, x-idempotency-key, x-payment-provider, x-webhook-signature, x-webhook-timestamp, x-event-id";
-
-function isPrivateOrReservedIp(ip: string): boolean {
-  const clean = ip.replace(/^\[|\]$/g, "").toLowerCase();
-  if (
-    clean === "::1" ||
-    clean === "::" ||
-    clean.startsWith("fe80:") ||
-    clean.startsWith("fc") ||
-    clean.startsWith("fd") ||
-    clean.startsWith("::ffff:")
-  ) {
-    if (clean.startsWith("::ffff:")) {
-      const m = clean.replace("::ffff:", "");
-      if (m.includes(".")) return isPrivateOrReservedIp(m);
-    }
-    return true;
-  }
-  if (clean.includes(":")) return false;
-  const p = clean.split(".").map(Number);
-  if (p.length !== 4 || p.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
-  const [a, b] = p;
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    a >= 224 ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 198 && (b === 18 || b === 19))
-  );
-}
-
-async function checkHostDnsSafety(host: string): Promise<boolean> {
-  const queryType = async (
-    type: "A" | "AAAA",
-  ): Promise<{ ok: boolean; ips: string[]; nxdomain: boolean }> => {
-    try {
-      const u = new URL("https://cloudflare-dns.com");
-      u.pathname = "/dns-query";
-      u.searchParams.set("name", host);
-      u.searchParams.set("type", type);
-      const res = await fetch(u.toString(), {
-        headers: { Accept: "application/dns-json" },
-        signal: AbortSignal.timeout(3_000),
-      });
-      if (!res.ok) return { ok: false, ips: [], nxdomain: false };
-      const data = await res.json();
-      if (data?.Status === 3) return { ok: true, ips: [], nxdomain: true };
-      const answers = Array.isArray(data?.Answer) ? data.Answer : [];
-      const ips = answers
-        .filter(
-          (a: { type?: number; data?: string }) =>
-            (type === "A" ? a.type === 1 : a.type === 28) && typeof a.data === "string",
-        )
-        .map((a: { data: string }) => a.data.trim());
-      return { ok: true, ips, nxdomain: false };
-    } catch {
-      return { ok: false, ips: [], nxdomain: false };
-    }
-  };
-
-  const [aRes, aaaaRes] = await Promise.all([queryType("A"), queryType("AAAA")]);
-  const allIps = [...aRes.ips, ...aaaaRes.ips];
-  if (allIps.length > 0) {
-    return allIps.every((ip) => !isPrivateOrReservedIp(ip));
-  }
-  if (aRes.ok && aRes.nxdomain && aaaaRes.ok && aaaaRes.nxdomain) {
-    return false;
-  }
-  return true;
-}
-
-async function isSafeWebhookUrl(rawUrl: string): Promise<boolean> {
-  if (!rawUrl || rawUrl.length > 512) return false;
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== "https:") {
-      const allowHttp = Deno.env.get("ALLOW_INSECURE_WEBHOOK_HTTP") === "true";
-      if (!allowHttp || parsed.protocol !== "http:") return false;
-    }
-    if (parsed.username || parsed.password) return false;
-    const host = parsed.hostname.toLowerCase();
-    if (
-      host === "localhost" ||
-      host.endsWith(".localhost") ||
-      host.endsWith(".local") ||
-      host.endsWith(".internal")
-    )
-      return false;
-    if (/^[\d.]+$/.test(host) || host.includes(":")) return !isPrivateOrReservedIp(host);
-    return await checkHostDnsSafety(host);
-  } catch {
-    return false;
-  }
-}
 
 function validateWebhookTimestamp(req: Request): { valid: boolean; normalizedTs: string } {
   const ts = (req.headers.get("x-webhook-timestamp") || "").trim();
@@ -157,38 +65,6 @@ async function verifyPixStatusIndependently(providerCode: string, txid: string) 
       reason: err instanceof Error ? err.message.slice(0, 80) : "VERIFY_FETCH_ERROR",
     };
   }
-}
-
-const SENSITIVE_OUTBOX_KEYS = new Set([
-  "payer_document",
-  "customer_cpf",
-  "customer_cnpj",
-  "customer_document",
-  "customer_email",
-  "customer_phone",
-  "raw_payload",
-  "raw_provider_payload",
-  "secret",
-  "api_key",
-  "token",
-]);
-
-function minimizeOutboxPayload(payload: unknown, allowedScopes: string[]): unknown {
-  if (
-    allowedScopes.includes("*") ||
-    allowedScopes.includes("pii:read") ||
-    allowedScopes.includes("customers:read")
-  )
-    return payload;
-  if (payload === null || typeof payload !== "object") return payload;
-  if (Array.isArray(payload)) return payload.map((i) => minimizeOutboxPayload(i, allowedScopes));
-  const clean: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(payload as Record<string, unknown>)) {
-    if (!SENSITIVE_OUTBOX_KEYS.has(k.toLowerCase())) {
-      clean[k] = typeof v === "object" && v !== null ? minimizeOutboxPayload(v, allowedScopes) : v;
-    }
-  }
-  return clean;
 }
 
 /**
@@ -1286,170 +1162,36 @@ Deno.serve(async (req) => {
   }
 
   // POST /v1/outbox/dispatch
+  // Dispatch manual da empresa da chave, agora pelo MESMO caminho do
+  // processador automático (38.12): claim atômico com lease, resultado por
+  // destinatário, evento sem destinatário vira no_subscriber (nunca
+  // delivered) e quem já confirmou não recebe de novo.
   if (req.method === "POST" && path === "/v1/outbox/dispatch") {
     if (!hasScope("webhooks:manage")) return denyScope("webhooks:manage");
     await supabase.rpc("release_expired_stock_reservations");
 
-    const { data: events } = await supabase
-      .from("integration_outbox_events")
-      .select("*")
-      .eq("company_id", companyId)
-      .in("status", ["pending", "failed"])
-      .lte("next_retry_at", new Date().toISOString())
-      .order("created_at", { ascending: true })
-      .limit(25);
-    const { data: endpoints } = await supabase
-      .from("webhook_endpoints")
-      .select("*")
-      .eq("company_id", companyId)
-      .eq("active", true);
-
-    const eventList = Array.isArray(events) ? events : [];
-    const endpointList = Array.isArray(endpoints) ? endpoints : [];
-    let deliveredCount = 0;
-
-    for (const ev of eventList) {
-      const targets = endpointList.filter((ep) => {
-        const scopes: string[] =
-          Array.isArray(ep.allowed_scopes) && ep.allowed_scopes.length > 0
-            ? ep.allowed_scopes
-            : Array.isArray(ep.events)
-              ? ep.events
-              : [];
-        return (
-          scopes.includes("*") ||
-          scopes.includes("webhooks:manage") ||
-          scopes.includes(ev.event_type)
-        );
-      });
-
-      if (targets.length === 0) {
-        await supabase
-          .from("integration_outbox_events")
-          .update({ status: "delivered", delivered_at: new Date().toISOString() })
-          .eq("id", ev.id);
-        deliveredCount++;
-        continue;
-      }
-
-      let allOk = true;
-      for (const ep of targets) {
-        if (!(await isSafeWebhookUrl(ep.url))) {
-          allOk = false;
-          await supabase.from("webhook_deliveries").insert({
-            company_id: companyId,
-            endpoint_id: ep.id,
-            event_type: ev.event_type,
-            payload: {},
-            response_status: 0,
-            success: false,
-            error_code: "SSRF_BLOCKED_TARGET",
-            response_snippet: "Destino bloqueado na verificação DNS/SSRF antes do envio.",
-          });
-          continue;
-        }
-
-        const epScopes: string[] = Array.isArray(ep.allowed_scopes) ? ep.allowed_scopes : [];
-        const sanitizedData = minimizeOutboxPayload(ev.payload, epScopes);
-        const serialized = JSON.stringify({
-          id: ev.id,
-          event: ev.event_type,
-          company_id: companyId,
-          created_at: ev.created_at,
-          data: sanitizedData,
-        });
-
-        const maxBytes = Number(ep.max_payload_bytes || 65_536);
-        if (new TextEncoder().encode(serialized).length > maxBytes) {
-          allOk = false;
-          await supabase.from("webhook_deliveries").insert({
-            company_id: companyId,
-            endpoint_id: ep.id,
-            event_type: ev.event_type,
-            payload: sanitizedData,
-            response_status: 413,
-            success: false,
-            error_code: "PAYLOAD_TOO_LARGE",
-            response_snippet: `Payload excedeu limite de ${maxBytes} bytes.`,
-          });
-          continue;
-        }
-
-        const outboxTs = String(Math.floor(Date.now() / 1000));
-        const signature = await hmacSha256Hex(ep.secret, `${outboxTs}.${serialized}`);
-        const timeoutMs = Math.min(
-          10_000,
-          Math.max(1_000, Number(ep.timeout_ms) || OUTBOX_FETCH_TIMEOUT_MS),
-        );
-
-        try {
-          const res = await fetch(ep.url, {
-            method: "POST",
-            redirect: "error",
-            headers: {
-              "Content-Type": "application/json",
-              "X-Nexa-Event": ev.event_type,
-              "X-Nexa-Timestamp": outboxTs,
-              "X-Nexa-Signature": `sha256=${signature}`,
-            },
-            body: serialized,
-            signal: AbortSignal.timeout(timeoutMs),
-          });
-          const snippet = await res.text().catch(() => "");
-          await supabase.from("webhook_deliveries").insert({
-            company_id: companyId,
-            endpoint_id: ep.id,
-            event_type: ev.event_type,
-            payload: sanitizedData,
-            response_status: res.status,
-            success: res.ok,
-            error_code: res.ok ? null : `HTTP_${res.status}`,
-            response_snippet: snippet.slice(0, 500),
-          });
-          if (!res.ok) allOk = false;
-        } catch (err) {
-          allOk = false;
-          await supabase.from("webhook_deliveries").insert({
-            company_id: companyId,
-            endpoint_id: ep.id,
-            event_type: ev.event_type,
-            payload: sanitizedData,
-            response_status: 0,
-            success: false,
-            error_code: "DELIVERY_FETCH_ERROR",
-            response_snippet:
-              err instanceof Error ? err.message.slice(0, 500) : "Erro de rede/redirect",
-          });
-        }
-      }
-
-      const nextAttempts = Number(ev.attempts || 0) + 1;
-      if (allOk) {
-        await supabase
-          .from("integration_outbox_events")
-          .update({
-            status: "delivered",
-            attempts: nextAttempts,
-            delivered_at: new Date().toISOString(),
-          })
-          .eq("id", ev.id);
-        deliveredCount++;
-      } else {
-        const backoffMinutes = Math.min(60, Math.pow(2, nextAttempts));
-        await supabase
-          .from("integration_outbox_events")
-          .update({
-            status: nextAttempts >= Number(ev.max_attempts || 5) ? "dead_letter" : "failed",
-            attempts: nextAttempts,
-            next_retry_at: new Date(Date.now() + backoffMinutes * 60_000).toISOString(),
-            last_error: "Falha ou timeout na entrega HTTP ao endpoint de destino",
-          })
-          .eq("id", ev.id);
-      }
+    const workerId = `api-dispatch:${apiKey.id}:${crypto.randomUUID()}`;
+    const { data, error } = await supabase.rpc("claim_outbox_deliveries", {
+      p_worker_id: workerId,
+      p_limit: 25,
+      p_lease_seconds: 180,
+      p_company_id: companyId,
+    });
+    if (error) {
+      return json({ error: "Falha ao reivindicar entregas da fila." }, 500, rateHeaders);
     }
 
+    const claimed = (Array.isArray(data) ? data : []) as ClaimedDelivery[];
+    const summary = await deliverClaimedDeliveries(supabase, workerId, claimed);
     return json(
-      { ok: true, processed: eventList.length, delivered: deliveredCount },
+      {
+        ok: true,
+        processed: summary.claimed,
+        delivered: summary.delivered,
+        failed: summary.failed,
+        dead_letter: summary.dead_letter,
+        claim_lost: summary.claim_lost,
+      },
       200,
       rateHeaders,
     );

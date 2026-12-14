@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import type { Json } from "@/integrations/supabase/types";
+import type { OutboxDeliveryStatus, OutboxEventStatus } from "@/lib/outbox-rules";
 
 export interface ApiKeyRecord {
   id: string;
@@ -14,17 +14,68 @@ export interface ApiKeyRecord {
   created_at: string;
 }
 
+/**
+ * Endpoint de webhook como o frontend pode ver (38.12): SEM o segredo.
+ * A coluna secret é revogada para authenticated no banco; o segredo é
+ * gerado no servidor e exibido uma única vez na criação.
+ */
 export interface WebhookEndpointRecord {
   id: string;
   company_id: string;
   name: string;
   url: string;
-  secret: string;
   events: string[];
   active: boolean;
   failure_count: number;
   last_triggered_at: string | null;
   created_at: string;
+}
+
+export interface CreatedWebhookEndpoint extends WebhookEndpointRecord {
+  /** Segredo HMAC exibido uma única vez, na resposta da criação. */
+  secret: string;
+}
+
+export interface OutboxQueueHealth {
+  company_id: string | null;
+  events_by_status: Partial<Record<OutboxEventStatus, number>>;
+  deliveries_by_status: Partial<Record<OutboxDeliveryStatus, number>>;
+  oldest_pending_at: string | null;
+  oldest_pending_age_seconds: number | null;
+  dead_letter_events: number;
+  no_subscriber_events: number;
+  active_endpoints: number;
+  last_delivered_at: string | null;
+  checked_at: string;
+}
+
+export interface OutboxDeliveryRecord {
+  delivery_id: string;
+  endpoint_id: string;
+  endpoint_name: string;
+  status: OutboxDeliveryStatus;
+  attempts: number;
+  max_attempts: number;
+  next_retry_at: string;
+  last_error: string | null;
+  last_error_code: string | null;
+  last_response_status: number | null;
+  delivered_at: string | null;
+}
+
+export interface OutboxEventRecord {
+  id: string;
+  event_type: string;
+  aggregate_type: string;
+  aggregate_id: string;
+  event_sequence: number;
+  status: OutboxEventStatus;
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+  delivered_at: string | null;
+  no_subscriber_since: string | null;
+  deliveries: OutboxDeliveryRecord[];
 }
 
 export type IntegrationConnectionConfig = {
@@ -114,35 +165,32 @@ export async function revokeApiKey(id: string): Promise<void> {
   if (error) throw error;
 }
 
+const WEBHOOK_ENDPOINT_COLUMNS =
+  "id, company_id, name, url, events, active, failure_count, last_triggered_at, created_at";
+
 export async function listWebhookEndpoints(companyId: string): Promise<WebhookEndpointRecord[]> {
   const { data, error } = await supabase
     .from("webhook_endpoints")
-    .select("*")
+    .select(WEBHOOK_ENDPOINT_COLUMNS)
     .eq("company_id", companyId)
     .order("created_at", { ascending: false });
   if (error) throw error;
   return data || [];
 }
 
-export async function createWebhookEndpoint(
-  companyId: string,
-  input: { name: string; url: string; events: string[] },
-): Promise<WebhookEndpointRecord> {
-  const secret = `whsec_${randomToken(18)}`;
-  const { data, error } = await supabase
-    .from("webhook_endpoints")
-    .insert({
-      company_id: companyId,
-      name: input.name.trim(),
-      url: input.url.trim(),
-      secret,
-      events: input.events,
-      active: true,
-    })
-    .select("*")
-    .single();
+export async function createWebhookEndpoint(input: {
+  name: string;
+  url: string;
+  events: string[];
+}): Promise<CreatedWebhookEndpoint> {
+  // Segredo gerado no servidor (RPC) e devolvido uma única vez.
+  const { data, error } = await supabase.rpc("create_webhook_endpoint", {
+    p_name: input.name.trim(),
+    p_url: input.url.trim(),
+    p_events: input.events,
+  });
   if (error) throw error;
-  return data;
+  return data as unknown as CreatedWebhookEndpoint;
 }
 
 export async function toggleWebhookEndpoint(id: string, active: boolean): Promise<void> {
@@ -150,67 +198,37 @@ export async function toggleWebhookEndpoint(id: string, active: boolean): Promis
   if (error) throw error;
 }
 
-export async function dispatchOutgoingWebhook(
-  companyId: string,
-  eventType: string,
-  payload: Record<string, unknown>,
-): Promise<void> {
-  const { data: endpoints } = await supabase
-    .from("webhook_endpoints")
-    .select("*")
-    .eq("company_id", companyId)
-    .eq("active", true);
+/**
+ * Teste de webhook pela fila Outbox (38.12): enfileira webhook.test e o
+ * processador automático entrega assinado, com retry e resultado por
+ * destinatário. Não há mais POST direto do navegador com o segredo.
+ */
+export async function enqueueOutboxTestEvent(): Promise<{ event_id: string; status: string }> {
+  const { data, error } = await supabase.rpc("enqueue_outbox_test_event");
+  if (error) throw error;
+  return data as unknown as { event_id: string; status: string };
+}
 
-  if (!Array.isArray(endpoints) || endpoints.length === 0) return;
+export async function getOutboxQueueHealth(): Promise<OutboxQueueHealth> {
+  const { data, error } = await supabase.rpc("outbox_queue_health", { p_company_id: undefined });
+  if (error) throw error;
+  return data as unknown as OutboxQueueHealth;
+}
 
-  for (const ep of endpoints) {
-    if (!Array.isArray(ep.events) || !ep.events.includes(eventType)) continue;
-    const bodyStr = JSON.stringify({
-      event: eventType,
-      timestamp: new Date().toISOString(),
-      company_id: companyId,
-      data: payload,
-    });
-    const signature = await sha256Hex(`${ep.secret}.${bodyStr}`);
+export async function listOutboxRecentEvents(limit = 30): Promise<OutboxEventRecord[]> {
+  const { data, error } = await supabase.rpc("outbox_recent_events", { p_limit: limit });
+  if (error) throw error;
+  return (data as unknown as OutboxEventRecord[]) || [];
+}
 
-    let status = 0;
-    let success = false;
-    let respText = "";
-    try {
-      const res = await fetch(ep.url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-NexaPDV-Event": eventType,
-          "X-NexaPDV-Signature": signature,
-        },
-        body: bodyStr,
-      });
-      status = res.status;
-      success = res.ok;
-      respText = (await res.text()).slice(0, 400);
-    } catch (err) {
-      respText = err instanceof Error ? err.message : "Erro de rede";
-    }
-
-    await supabase.from("webhook_deliveries").insert({
-      company_id: companyId,
-      endpoint_id: ep.id,
-      event_type: eventType,
-      payload: payload as unknown as NonNullable<Json>,
-      response_status: status || null,
-      response_body: respText,
-      success,
-    });
-
-    await supabase
-      .from("webhook_endpoints")
-      .update({
-        last_triggered_at: new Date().toISOString(),
-        failure_count: success ? 0 : (ep.failure_count || 0) + 1,
-      })
-      .eq("id", ep.id);
-  }
+export async function reprocessOutboxEvent(
+  eventId: string,
+): Promise<{ ok: boolean; status: string; deliveries_reset: number }> {
+  const { data, error } = await supabase.rpc("reprocess_outbox_event", {
+    p_event_id: eventId,
+  });
+  if (error) throw error;
+  return data as unknown as { ok: boolean; status: string; deliveries_reset: number };
 }
 
 export async function listIntegrationConnections(
