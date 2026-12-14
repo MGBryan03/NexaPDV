@@ -1,4 +1,4 @@
-project_id = "tssiidmgfkamwaqxocrn"
+project_id = "egfnckltqroptiefzacz"
 
 # Fase 38.12: o processador da Outbox é chamado server-to-server
 # (pg_cron/pg_net ou worker externo) com token próprio
