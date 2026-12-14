@@ -226,6 +226,68 @@ describe("Fase 38.20 — homologação comercial completa (Postgres embarcado)",
     expect(num(inventory.stock_value_cost)).toBe(375); // valor do estoque restante
     expect(num(indicators.online_net_revenue)).toBe(100); // vendas online líquidas
 
+    // Correção 38.12: a constraint de kinds precisa existir e aceitar
+    // exatamente os kinds gravados pelos fluxos (o banco real tinha uma
+    // versão antiga só com sangria/suprimento e a devolução acima
+    // quebrava nele, embora passasse aqui sem a constraint).
+    const kindCheck = await one(
+      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+        WHERE conrelid = 'public.cash_movements'::regclass
+          AND conname = 'cash_movements_kind_check'`,
+    );
+    for (const kind of [
+      "sangria",
+      "suprimento",
+      "estorno_venda",
+      "recebimento_titulo",
+      "pagamento_titulo",
+    ]) {
+      expect(String(kindCheck.def)).toContain(`'${kind}'`);
+    }
+
+    // Correção 38.12: schedule_outbox_processor com pg_cron/pg_net/Vault
+    // presentes (stubs) não pode quebrar nos appends das listas nem
+    // duplicar jobs ao ser chamada de novo sobre jobs já existentes.
+    await db.exec(`
+        CREATE SCHEMA cron; CREATE SCHEMA net; CREATE SCHEMA vault;
+        CREATE TABLE cron.job (
+          jobid bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+          jobname text, schedule text, command text, active boolean DEFAULT true);
+        CREATE FUNCTION cron.unschedule(bigint) RETURNS boolean LANGUAGE sql AS $$
+          DELETE FROM cron.job WHERE jobid = $1 RETURNING true $$;
+        CREATE FUNCTION cron.schedule(text, text, text) RETURNS bigint LANGUAGE sql AS $$
+          INSERT INTO cron.job (jobname, schedule, command) VALUES ($1, $2, $3)
+          RETURNING jobid $$;
+        CREATE FUNCTION net.http_post(url text, headers jsonb, body jsonb)
+          RETURNS bigint LANGUAGE sql AS $$ SELECT 1::bigint $$;
+        CREATE TABLE vault.decrypted_secrets (name text PRIMARY KEY, decrypted_secret text);
+        INSERT INTO vault.decrypted_secrets VALUES
+          ('nexapdv_outbox_processor_url', 'https://example.invalid/outbox'),
+          ('nexapdv_outbox_processor_token', 'token-de-teste');
+        INSERT INTO cron.job (jobname, schedule, command) VALUES
+          ('nexapdv-outbox-processor', '* * * * *', 'manual'),
+          ('nexapdv-release-expired-reservations', '* * * * *', 'manual');
+        SELECT set_config('test.uid', '', false);
+        SELECT set_config('test.role', 'service_role', false);
+        SELECT set_config('request.jwt.claim.role', 'service_role', false);
+      `);
+    for (let call = 0; call < 2; call += 1) {
+      const scheduled = (await one(`SELECT public.schedule_outbox_processor() AS r`)).r as Row;
+      expect(scheduled.ok).toBe(true);
+      expect(scheduled.scheduled).toEqual([
+        "nexapdv-release-expired-reservations",
+        "nexapdv-outbox-processor",
+      ]);
+      expect(scheduled.missing).toEqual([]);
+    }
+    const jobs = await query(
+      `SELECT jobname, count(*)::int AS total FROM cron.job GROUP BY jobname ORDER BY jobname`,
+    );
+    expect(jobs).toEqual([
+      { jobname: "nexapdv-outbox-processor", total: 1 },
+      { jobname: "nexapdv-release-expired-reservations", total: 1 },
+    ]);
+
     await db.close();
   }, 180_000);
 });
