@@ -288,6 +288,74 @@ describe("Fase 38.20 — homologação comercial completa (Postgres embarcado)",
       { jobname: "nexapdv-release-expired-reservations", total: 1 },
     ]);
 
+    // Fase 38.13: expurgo oficial de empresa. Sem GUC, venda e auditoria
+    // continuam imutáveis; com GUC exato mas papel authenticated, também.
+    const OTHER_COMPANY = "55555555-5555-4555-8555-555555555555";
+    const OTHER_PRODUCT = "66666666-6666-4666-8666-666666666666";
+    await db.exec(`
+        INSERT INTO public.companies (id, name, timezone)
+        VALUES ('${OTHER_COMPANY}', 'Empresa Preservada', 'America/Sao_Paulo');
+        INSERT INTO public.products (id, company_id, name, price, cost, stock, active, sync_online)
+        VALUES ('${OTHER_PRODUCT}', '${OTHER_COMPANY}', 'Produto Preservado', 10, 5, 1, true, true);
+        INSERT INTO public.audit_logs (company_id, entity_type, action, details)
+        VALUES ('${COMPANY}', 'company', 'homologacao', 'registro da empresa expurgada'),
+               ('${OTHER_COMPANY}', 'company', 'preservada', 'registro da empresa preservada');
+        SELECT set_config('nexa.allow_company_purge', '', false);
+      `);
+    await expect(db.query(`DELETE FROM public.sales WHERE id = '${saleId}'`)).rejects.toThrow();
+    await db.exec(`
+        SELECT set_config('nexa.allow_company_purge', '${COMPANY}', false);
+        SET ROLE authenticated;
+      `);
+    const wrongRole = await one(
+      `SELECT public.company_purge_delete_authorized('${COMPANY}'::uuid) AS authorized`,
+    );
+    expect(wrongRole.authorized).toBe(false);
+    await expect(
+      db.query(`SELECT public.purge_company_tx('${COMPANY}'::uuid, 'papel errado')`),
+    ).rejects.toThrow();
+    await db.exec(`
+        RESET ROLE;
+        SELECT set_config('nexa.allow_company_purge', '', false);
+      `);
+
+    const purge = (
+      await one(
+        `SELECT public.purge_company_tx('${COMPANY}'::uuid,
+         'Limpeza da homologação 38.20 (teste)') AS r`,
+      )
+    ).r as Row;
+    expect(purge.ok).toBe(true);
+    expect(num(purge.total_rows)).toBeGreaterThan(0);
+
+    const afterPurge = await one(`
+      SELECT
+        (SELECT count(*) FROM public.companies WHERE id = '${COMPANY}') AS purged_company,
+        (SELECT count(*) FROM public.sales WHERE company_id = '${COMPANY}') AS purged_sales,
+        (SELECT count(*) FROM public.audit_logs WHERE company_id = '${COMPANY}') AS purged_audit,
+        (SELECT count(*) FROM public.companies WHERE id = '${OTHER_COMPANY}') AS other_company,
+        (SELECT count(*) FROM public.products WHERE id = '${OTHER_PRODUCT}') AS other_product,
+        (SELECT count(*) FROM public.audit_logs WHERE company_id = '${OTHER_COMPANY}') AS other_audit,
+        (SELECT count(*) FROM public.superadmin_audit_logs
+          WHERE action = 'company_purge'
+            AND metadata ->> 'company_id' = '${COMPANY}') AS purge_record
+    `);
+    expect(num(afterPurge.purged_company)).toBe(0);
+    expect(num(afterPurge.purged_sales)).toBe(0);
+    expect(num(afterPurge.purged_audit)).toBe(0);
+    expect(num(afterPurge.other_company)).toBe(1);
+    expect(num(afterPurge.other_product)).toBe(1);
+    expect(num(afterPurge.other_audit)).toBe(1);
+    expect(num(afterPurge.purge_record)).toBe(1);
+
+    // Depois do expurgo, os guards voltam a bloquear sem o caminho oficial.
+    await expect(
+      db.query(`DELETE FROM public.audit_logs WHERE company_id = '${OTHER_COMPANY}'`),
+    ).rejects.toThrow();
+    await expect(
+      db.query(`SELECT public.purge_company_tx('${COMPANY}'::uuid, 'repetir expurgo')`),
+    ).rejects.toThrow();
+
     await db.close();
   }, 180_000);
 });
