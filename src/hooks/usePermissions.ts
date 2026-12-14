@@ -81,7 +81,7 @@ export function usePermissions() {
           .maybeSingle(),
       ]);
 
-      // plan_code/fiscal_enabled ainda não constam nos tipos gerados de companies.
+      // plan_code/fiscal_enabled ainda nÃ£o constam nos tipos gerados de companies.
       const companyPlan = comp as unknown as {
         plan_code?: string | null;
         fiscal_enabled?: boolean | null;
@@ -131,19 +131,41 @@ export function usePermissions() {
     hasPlanPro: hasMinPlan("pro"),
     hasPlanBusiness: hasMinPlan("business"),
     hasPlanEnterprise: hasMinPlan("enterprise"),
-    // Permissões do Cargo (SuperAdmin herda acesso total)
+    // PermissÃµes do Cargo (SuperAdmin herda acesso total)
     isOwner: isSuperadmin || permissions?.role_slug === "proprietario",
-    canSell: isSuperadmin || Boolean(permissions?.can_sell),
-    canManageProducts: isSuperadmin || Boolean(permissions?.can_manage_products),
-    canMoveStock: isSuperadmin || Boolean(permissions?.can_move_stock),
-    canViewCosts: isSuperadmin || Boolean(permissions?.can_view_costs),
+    canSell:
+      isSuperadmin || permissions?.role_slug === "proprietario" || Boolean(permissions?.can_sell),
+    canManageProducts:
+      isSuperadmin ||
+      permissions?.role_slug === "proprietario" ||
+      Boolean(permissions?.can_manage_products),
+    canMoveStock:
+      isSuperadmin ||
+      permissions?.role_slug === "proprietario" ||
+      Boolean(permissions?.can_move_stock),
+    canViewCosts:
+      isSuperadmin ||
+      permissions?.role_slug === "proprietario" ||
+      Boolean(permissions?.can_view_costs),
     cancelSaleMode: isSuperadmin ? "direct" : (permissions?.cancel_sale_mode ?? "none"),
     refundSaleMode: isSuperadmin ? "direct" : (permissions?.refund_sale_mode ?? "none"),
     discountMode: isSuperadmin ? "unlimited" : (permissions?.discount_mode ?? "none"),
     maxDiscountPercent: isSuperadmin ? 100 : Number(permissions?.max_discount_percent ?? 0),
-    closeCashMode: isSuperadmin ? "full" : (permissions?.close_cash_mode ?? "none"),
-    canViewProfits: isSuperadmin || Boolean(permissions?.can_view_profits),
-    manageUsersMode: isSuperadmin ? "all" : (permissions?.manage_users_mode ?? "none"),
-    canConfigureCompany: isSuperadmin || Boolean(permissions?.can_configure_company),
+    closeCashMode:
+      isSuperadmin || permissions?.role_slug === "proprietario"
+        ? "full"
+        : (permissions?.close_cash_mode ?? "none"),
+    canViewProfits:
+      isSuperadmin ||
+      permissions?.role_slug === "proprietario" ||
+      Boolean(permissions?.can_view_profits),
+    manageUsersMode:
+      isSuperadmin || permissions?.role_slug === "proprietario"
+        ? "all"
+        : (permissions?.manage_users_mode ?? "none"),
+    canConfigureCompany:
+      isSuperadmin ||
+      permissions?.role_slug === "proprietario" ||
+      Boolean(permissions?.can_configure_company),
   };
 }
