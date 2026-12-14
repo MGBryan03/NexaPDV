@@ -37,7 +37,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 
 export const Route = createFileRoute("/_authenticated/caixa")({
-  head: () => ({ meta: [{ title: "Controle de Caixa Profissional — NexaPDV" }] }),
+  head: () => ({ meta: [{ title: "Controle de Caixa Profissional â€” NexaPDV" }] }),
   component: CaixaProfissionalPage,
 });
 
@@ -47,6 +47,7 @@ function CaixaProfissionalPage() {
   const qc = useQueryClient();
   const {
     permissions,
+    isOwner,
     canSell,
     closeCashMode,
     canViewProfits,
@@ -100,7 +101,7 @@ function CaixaProfissionalPage() {
   const [counted, setCounted] = useState("");
   const [justification, setJustification] = useState("");
 
-  // Estados de novo terminal & filtro diário
+  // Estados de novo terminal & filtro diÃ¡rio
   const [newTermName, setNewTermName] = useState("");
   const [newTermCode, setNewTermCode] = useState("");
   const [dailyDate, setDailyDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -135,7 +136,10 @@ function CaixaProfissionalPage() {
   };
   const sessionOwnerId = session?.user_id ?? null;
   const canCloseThisCash =
+    isOwner ||
     closeCashMode === "all" ||
+    closeCashMode === "full" ||
+    closeCashMode === "any" ||
     (closeCashMode === "own" && (!sessionOwnerId || sessionOwnerId === permissions?.user_id));
 
   // Esperado oficial vem do banco; no fechamento cego ele nem chega ao cliente.
@@ -158,8 +162,8 @@ function CaixaProfissionalPage() {
   }, [sessionHistory, onlyDivergent]);
 
   async function handleOpenRegister() {
-    if (!canSell) return void toast.error("Seu cargo não tem permissão para abrir o caixa.");
-    if (!permissions?.user_id) return void toast.error("Operador não identificado.");
+    if (!canSell) return void toast.error("Seu cargo nÃ£o tem permissÃ£o para abrir o caixa.");
+    if (!permissions?.user_id) return void toast.error("Operador nÃ£o identificado.");
 
     const reg = registers.find((r) => r.id === selectedRegisterId);
     try {
@@ -219,12 +223,12 @@ function CaixaProfissionalPage() {
   async function handleCloseCash() {
     if (!session) return;
     if (!canCloseThisCash) {
-      return void toast.error("Seu cargo permite fechar apenas o seu próprio caixa.");
+      return void toast.error("Seu cargo permite fechar apenas o seu prÃ³prio caixa.");
     }
     if (!counted.trim()) return void toast.error("Informe o valor contado em dinheiro.");
     if (hasDivergence && justification.trim().length < 5) {
       return void toast.error(
-        "Há divergência no fechamento. Digite uma justificativa obrigatória (mín. 5 caracteres).",
+        "HÃ¡ divergÃªncia no fechamento. Digite uma justificativa obrigatÃ³ria (mÃ­n. 5 caracteres).",
       );
     }
     if (!confirm("Confirmar fechamento definitivo deste caixa?")) return;
@@ -237,9 +241,9 @@ function CaixaProfissionalPage() {
       });
 
       if (session.blind_closing && !canViewProfits) {
-        toast.success("Fechamento cego registrado! Aguardando conferência do gerente.");
+        toast.success("Fechamento cego registrado! Aguardando conferÃªncia do gerente.");
       } else {
-        toast.success(`Caixa fechado! Diferença apurada: ${brl(closed.differenceAmount)}`);
+        toast.success(`Caixa fechado! DiferenÃ§a apurada: ${brl(closed.differenceAmount)}`);
       }
       setCounted("");
       setJustification("");
@@ -252,7 +256,7 @@ function CaixaProfissionalPage() {
   async function handleCreateTerminal(e: React.FormEvent) {
     e.preventDefault();
     if (!newTermName.trim() || !newTermCode.trim()) {
-      return void toast.error("Informe o código e o nome do terminal.");
+      return void toast.error("Informe o cÃ³digo e o nome do terminal.");
     }
     try {
       await createCashRegister({ name: newTermName, terminal_code: newTermCode });
@@ -267,14 +271,14 @@ function CaixaProfissionalPage() {
 
   async function handleManagerReview(sessionId: string) {
     const notes = window.prompt(
-      "Observação da conferência gerencial (opcional):",
+      "ObservaÃ§Ã£o da conferÃªncia gerencial (opcional):",
       "Conferido e aprovado.",
     );
     if (notes === null) return;
     try {
       await reviewCashSessionByManager(sessionId, notes);
       refresh();
-      toast.success("Sessão conferida pelo gerente!");
+      toast.success("SessÃ£o conferida pelo gerente!");
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -282,12 +286,14 @@ function CaixaProfissionalPage() {
 
   if (isLoading || loadingPerms) return null;
 
-  if (!canSell && closeCashMode === "none") {
+  if (!isOwner && !canSell && closeCashMode === "none") {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-center p-6">
         <Shield className="h-12 w-12 text-destructive" />
         <h1 className="text-3xl font-bold uppercase">Acesso Restrito</h1>
-        <p className="text-muted-foreground">Seu cargo não possui permissão para operar o caixa.</p>
+        <p className="text-muted-foreground">
+          Seu cargo nÃ£o possui permissÃ£o para operar o caixa.
+        </p>
       </div>
     );
   }
@@ -297,14 +303,14 @@ function CaixaProfissionalPage() {
         <div>
           <h1 className="text-4xl font-bold uppercase">Controle de Caixa Profissional</h1>
           <p className="text-muted-foreground">
-            Operação multi-terminal simultânea, turnos, fechamento cego e auditoria gerencial.
+            OperaÃ§Ã£o multi-terminal simultÃ¢nea, turnos, fechamento cego e auditoria gerencial.
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {[
             { id: "operacao", label: "Meu Turno", icon: Monitor },
             { id: "terminais", label: `Terminais (${allOpenSessions.length} abertos)`, icon: Plus },
-            { id: "historico", label: "Histórico & Auditoria", icon: History },
+            { id: "historico", label: "HistÃ³rico & Auditoria", icon: History },
             { id: "movimentacoes", label: "Sangrias & Suprimentos", icon: ArrowDownCircle },
           ].map((tab) => (
             <Button
@@ -328,7 +334,7 @@ function CaixaProfissionalPage() {
 
               <div className="space-y-1">
                 <label className="text-xs uppercase text-muted-foreground">
-                  Terminal / Caixa Físico
+                  Terminal / Caixa FÃ­sico
                 </label>
                 <select
                   value={selectedRegisterId}
@@ -339,7 +345,7 @@ function CaixaProfissionalPage() {
                     const busy = allOpenSessions.some((s) => s.register_id === r.id);
                     return (
                       <option key={r.id} value={r.id} disabled={busy}>
-                        {r.terminal_code} — {r.name} {busy ? "(Em uso)" : "(Livre)"}
+                        {r.terminal_code} â€” {r.name} {busy ? "(Em uso)" : "(Livre)"}
                       </option>
                     );
                   })}
@@ -349,7 +355,7 @@ function CaixaProfissionalPage() {
               <div className="space-y-1">
                 <label className="text-xs uppercase text-muted-foreground">Turno de Trabalho</label>
                 <div className="grid grid-cols-4 gap-1.5">
-                  {["Manhã", "Tarde", "Noite", "Integral"].map((t) => (
+                  {["ManhÃ£", "Tarde", "Noite", "Integral"].map((t) => (
                     <Button
                       key={t}
                       type="button"
@@ -382,7 +388,7 @@ function CaixaProfissionalPage() {
                     <EyeOff className="h-4 w-4 text-primary" /> Fechamento Cego
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    Oculta o saldo esperado da gaveta até o operador informar a contagem física.
+                    Oculta o saldo esperado da gaveta atÃ© o operador informar a contagem fÃ­sica.
                   </div>
                 </div>
                 <input
@@ -412,7 +418,7 @@ function CaixaProfissionalPage() {
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">
-                    Aberto em {dateTime(session.opened_at)} · Fundo inicial:{" "}
+                    Aberto em {dateTime(session.opened_at)} Â· Fundo inicial:{" "}
                     {brl(session.opening_amount)}
                   </p>
                 </div>
@@ -435,7 +441,7 @@ function CaixaProfissionalPage() {
                   <Line l="Vendas no turno" r={String(sum?.count ?? 0)} />
                   <Line l="Fundo inicial" r={brl(session.opening_amount)} />
                   {sum?.cashSales !== null && sum?.cashSales !== undefined && (
-                    <Line l="Vendas em dinheiro (líquido)" r={brl(sum.cashSales)} />
+                    <Line l="Vendas em dinheiro (lÃ­quido)" r={brl(sum.cashSales)} />
                   )}
                   <Line l="Suprimentos" r={brl(sum?.sup)} />
                   <Line l="Sangrias" r={`-${brl(sum?.san)}`} />
@@ -445,7 +451,7 @@ function CaixaProfissionalPage() {
                   {session.blind_closing && !canViewProfits ? (
                     <div className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground flex items-center gap-2">
                       <EyeOff className="h-4 w-4 text-primary shrink-0" />
-                      Modo Fechamento Cego ativo: o saldo esperado será revelado apenas após o
+                      Modo Fechamento Cego ativo: o saldo esperado serÃ¡ revelado apenas apÃ³s o
                       fechamento.
                     </div>
                   ) : (
@@ -464,7 +470,7 @@ function CaixaProfissionalPage() {
                     onChange={(e) => setMvAmount(e.target.value)}
                   />
                   <Input
-                    placeholder="Motivo / Observação (ex: Troco, Pagamento fornecedor)"
+                    placeholder="Motivo / ObservaÃ§Ã£o (ex: Troco, Pagamento fornecedor)"
                     value={mvReason}
                     onChange={(e) => setMvReason(e.target.value)}
                   />
@@ -491,8 +497,9 @@ function CaixaProfissionalPage() {
                         className="flex items-center justify-between rounded bg-muted/40 px-2.5 py-1.5"
                       >
                         <span>
-                          {dateTime(m.created_at)} · <strong className="uppercase">{m.kind}</strong>{" "}
-                          {m.reason ? `— ${m.reason}` : ""}
+                          {dateTime(m.created_at)} Â·{" "}
+                          <strong className="uppercase">{m.kind}</strong>{" "}
+                          {m.reason ? `â€” ${m.reason}` : ""}
                         </span>
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-semibold">{brl(m.amount)}</span>
@@ -522,7 +529,7 @@ function CaixaProfissionalPage() {
                   </div>
                 </div>
               </div>
-              {closeCashMode !== "none" && (
+              {(isOwner || closeCashMode !== "none") && (
                 <div className="max-w-xl space-y-3 rounded-xl border border-primary/40 bg-card p-5">
                   <h2 className="text-xl font-bold uppercase">
                     Fechamento de Caixa ({session.shift_label})
@@ -530,7 +537,7 @@ function CaixaProfissionalPage() {
                   {!canCloseThisCash ? (
                     <p className="text-xs text-amber-400">
                       Este caixa pertence a outro operador. Seu cargo permite fechar apenas o seu
-                      próprio caixa.
+                      prÃ³prio caixa.
                     </p>
                   ) : (
                     <>
@@ -549,7 +556,7 @@ function CaixaProfissionalPage() {
 
                       {counted.trim() !== "" && (!session.blind_closing || canViewProfits) && (
                         <Line
-                          l="Diferença apurada (Contado - Esperado)"
+                          l="DiferenÃ§a apurada (Contado - Esperado)"
                           r={brl(diffAmount)}
                           strong
                         />
@@ -559,7 +566,7 @@ function CaixaProfissionalPage() {
                         <div className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
                           <label className="text-xs font-semibold text-amber-400 flex items-center gap-1">
                             <AlertTriangle className="h-4 w-4" />
-                            Justificativa obrigatória de diferença
+                            Justificativa obrigatÃ³ria de diferenÃ§a
                           </label>
                           <Input
                             placeholder="Explique o motivo da sobra ou falta de caixa..."
@@ -593,13 +600,13 @@ function CaixaProfissionalPage() {
             className="flex flex-wrap gap-2 rounded-xl border bg-card p-4"
           >
             <Input
-              placeholder="Código (ex: PDV-03)"
+              placeholder="CÃ³digo (ex: PDV-03)"
               value={newTermCode}
               onChange={(e) => setNewTermCode(e.target.value)}
               className="w-40 uppercase"
             />
             <Input
-              placeholder="Nome do Terminal (ex: Caixa 03 — Delivery)"
+              placeholder="Nome do Terminal (ex: Caixa 03 â€” Delivery)"
               value={newTermName}
               onChange={(e) => setNewTermName(e.target.value)}
               className="flex-1 min-w-[220px]"
@@ -623,7 +630,7 @@ function CaixaProfissionalPage() {
                   <div className="font-semibold">{r.name}</div>
                   {activeSession && (
                     <div className="text-xs text-muted-foreground">
-                      Aberto em {dateTime(activeSession.opened_at)} · Fundo{" "}
+                      Aberto em {dateTime(activeSession.opened_at)} Â· Fundo{" "}
                       {brl(activeSession.opening_amount)}
                     </div>
                   )}
@@ -637,7 +644,7 @@ function CaixaProfissionalPage() {
         <div className="space-y-4">
           <div className="rounded-xl border bg-card p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="font-bold uppercase text-sm">Resumo de Fechamento Diário</div>
+              <div className="font-bold uppercase text-sm">Resumo de Fechamento DiÃ¡rio</div>
               <Input
                 type="date"
                 value={dailyDate}
@@ -647,7 +654,7 @@ function CaixaProfissionalPage() {
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <div className="rounded-lg bg-muted/40 p-3">
-                <div className="text-[11px] uppercase text-muted-foreground">Sessões no Dia</div>
+                <div className="text-[11px] uppercase text-muted-foreground">SessÃµes no Dia</div>
                 <div className="font-display text-xl font-bold">
                   {dailySummary.totalSessions} ({dailySummary.openSessions} abertas)
                 </div>
@@ -674,7 +681,7 @@ function CaixaProfissionalPage() {
               </div>
               <div className="rounded-lg bg-muted/40 p-3">
                 <div className="text-[11px] uppercase text-muted-foreground">
-                  Divergência Líquida
+                  DivergÃªncia LÃ­quida
                 </div>
                 <div
                   className={`font-display text-xl font-bold ${
@@ -689,7 +696,7 @@ function CaixaProfissionalPage() {
 
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold uppercase text-muted-foreground">
-              Sessões & Relatório de Divergências ({filteredHistory.length})
+              SessÃµes & RelatÃ³rio de DivergÃªncias ({filteredHistory.length})
             </h3>
             <Button
               size="sm"
@@ -697,7 +704,7 @@ function CaixaProfissionalPage() {
               onClick={() => setOnlyDivergent((v) => !v)}
             >
               <AlertTriangle className="h-3.5 w-3.5 mr-1.5 text-amber-400" />
-              {onlyDivergent ? "Mostrando Apenas Divergências" : "Filtrar Divergências"}
+              {onlyDivergent ? "Mostrando Apenas DivergÃªncias" : "Filtrar DivergÃªncias"}
             </Button>
           </div>
 
@@ -709,9 +716,9 @@ function CaixaProfissionalPage() {
                   <th>Abertura</th>
                   <th className="text-right">Esperado</th>
                   <th className="text-right">Contado</th>
-                  <th className="text-right">Diferença</th>
+                  <th className="text-right">DiferenÃ§a</th>
                   <th>Justificativa</th>
-                  <th className="text-right">Conferência Gerente</th>
+                  <th className="text-right">ConferÃªncia Gerente</th>
                 </tr>
               </thead>
               <tbody>
@@ -722,25 +729,25 @@ function CaixaProfissionalPage() {
                       <td className="p-3">
                         <div className="font-semibold">{s.terminal_name || "PDV-01"}</div>
                         <div className="text-xs text-muted-foreground">
-                          Turno: {s.shift_label} · {s.status === "open" ? "Em aberto" : "Fechado"}
+                          Turno: {s.shift_label} Â· {s.status === "open" ? "Em aberto" : "Fechado"}
                         </div>
                       </td>
                       <td className="text-xs">{dateTime(s.opened_at)}</td>
                       <td className="text-right font-mono">
-                        {s.status === "closed" ? brl(s.expected_amount) : "—"}
+                        {s.status === "closed" ? brl(s.expected_amount) : "â€”"}
                       </td>
                       <td className="text-right font-mono">
-                        {s.status === "closed" ? brl(s.counted_amount) : "—"}
+                        {s.status === "closed" ? brl(s.counted_amount) : "â€”"}
                       </td>
                       <td
                         className={`text-right font-mono font-bold ${
                           Math.abs(diff) > 0.009 ? "text-amber-400" : "text-emerald-400"
                         }`}
                       >
-                        {s.status === "closed" ? brl(diff) : "—"}
+                        {s.status === "closed" ? brl(diff) : "â€”"}
                       </td>
                       <td className="max-w-xs text-xs text-muted-foreground">
-                        {s.difference_justification || "—"}
+                        {s.difference_justification || "â€”"}
                       </td>
                       <td className="p-2 text-right">
                         {s.status === "open" ? (
@@ -777,7 +784,7 @@ function CaixaProfissionalPage() {
               <tr>
                 <th className="p-3">Data / Hora</th>
                 <th>Tipo</th>
-                <th>Motivo / Observação</th>
+                <th>Motivo / ObservaÃ§Ã£o</th>
                 <th className="text-right">Valor</th>
                 <th className="text-right">Comprovante</th>
               </tr>
@@ -801,7 +808,7 @@ function CaixaProfissionalPage() {
                       {m.kind.replaceAll("_", " ")}
                     </Badge>
                   </td>
-                  <td className="text-xs text-muted-foreground">{m.reason || "—"}</td>
+                  <td className="text-xs text-muted-foreground">{m.reason || "â€”"}</td>
                   <td className="text-right font-mono font-bold">{brl(m.amount)}</td>
                   <td className="p-2 text-right">
                     <Button
@@ -816,7 +823,7 @@ function CaixaProfissionalPage() {
                             operatorName:
                               permissions?.full_name || permissions?.email || "Operador",
                             terminalName: "PDV",
-                            shiftLabel: "Histórico",
+                            shiftLabel: "HistÃ³rico",
                           }),
                         )
                       }
