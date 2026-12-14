@@ -6,3 +6,15 @@ project_id = "egfnckltqroptiefzacz"
 # service role key; não há JWT de usuário nesta chamada.
 [functions.nexapdv-outbox-processor]
 verify_jwt = false
+
+# As demais edge functions também fazem autenticação própria (sem JWT
+# de usuário do Supabase na chamada): a API valida a x-api-key, e fiscal
+# e offline-auth validam o cabeçalho Authorization internamente.
+[functions.nexapdv-api]
+verify_jwt = false
+
+[functions.nexapdv-fiscal]
+verify_jwt = false
+
+[functions.nexapdv-offline-auth]
+verify_jwt = false
