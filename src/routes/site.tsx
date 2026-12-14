@@ -179,7 +179,7 @@ function NexaCommercialSitePage() {
             <span>NexaPDV</span>
           </div>
 
-          <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-muted-foreground">
+          <nav className="hidden lg:flex items-center gap-6 text-xs font-medium text-muted-foreground">
             <a href="#funcionalidades" className="hover:text-foreground">
               Funcionalidades
             </a>
@@ -204,7 +204,7 @@ function NexaCommercialSitePage() {
                 Entrar no Sistema
               </Button>
             </a>
-            <a href="/auth?mode=up">
+            <a href="/auth?mode=up" className="hidden sm:block">
               <Button size="sm">Cadastrar Empresa</Button>
             </a>
           </div>
