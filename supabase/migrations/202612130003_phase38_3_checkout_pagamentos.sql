@@ -73,6 +73,7 @@ COMMENT ON COLUMN public.sale_items.unit_price IS
 COMMENT ON COLUMN public.sale_items.price IS
   'Espelho de compatibilidade de sale_items.unit_price (fonte oficial).';
 
+SET LOCAL session_replication_role = replica;
 -- Espelhos históricos vazios (nunca sobrescreve valor existente divergente:
 -- divergência antiga continua visível para a reconciliação 38.17).
 UPDATE public.sales SET total_amount = total
@@ -133,6 +134,7 @@ WHERE method IS NULL AND payment_method IS NOT NULL;
 UPDATE public.sale_payments
 SET amount_received = amount
 WHERE amount_received IS NULL;
+SET LOCAL session_replication_role = DEFAULT;
 
 DO $$
 BEGIN

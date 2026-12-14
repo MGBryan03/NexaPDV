@@ -101,6 +101,7 @@ COMMENT ON COLUMN public.financial_entries.competence_date IS
 COMMENT ON COLUMN public.financial_entries.source IS
   'sale_remaining = saldo parcial/fiado da venda; sale_refund = reembolso (dedução de receita, não despesa); omnichannel_order = recebimento online; omnichannel_refund = estorno online pendente de evidência; NULL = manual/legado.';
 
+SET LOCAL session_replication_role = replica;
 -- Backfill honesto do histórico: título pago estava integralmente baixado.
 UPDATE public.financial_entries
 SET settled_amount = amount
@@ -132,6 +133,7 @@ SET competence_date = (sp.created_at AT TIME ZONE COALESCE(c.timezone, 'America/
 FROM public.companies c
 WHERE c.id = sp.company_id AND sp.competence_date IS NULL;
 
+SET LOCAL session_replication_role = DEFAULT;
 -- 3. Ledger de contas e transferências ---------------------------------------
 CREATE TABLE IF NOT EXISTS public.account_transfers (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -185,10 +185,12 @@ ALTER TABLE public.cash_movements
   ADD COLUMN IF NOT EXISTS sale_id uuid REFERENCES public.sales(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS refund_id uuid REFERENCES public.sale_refunds(id) ON DELETE SET NULL;
 
+SET LOCAL session_replication_role = replica;
 UPDATE public.cash_movements cm
 SET company_id = cs.company_id
 FROM public.cash_sessions cs
 WHERE cs.id = cm.session_id AND cm.company_id IS NULL;
+SET LOCAL session_replication_role = DEFAULT;
 
 COMMENT ON COLUMN public.cash_movements.kind IS
   'suprimento | sangria | estorno_venda (saída da gaveta por reembolso em dinheiro, 38.15; a 38.14 subtrai do esperado). amount é sempre positivo; o sinal vem do kind.';

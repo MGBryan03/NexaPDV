@@ -74,6 +74,7 @@ COMMENT ON COLUMN public.api_keys.integration_id IS
 COMMENT ON COLUMN public.api_keys.integration_connection_id IS
   'Conexão de integração vinculada (38.9): se desativada, a API rejeita as requisições desta chave. Sem vínculo, vale a conexão ecommerce_generic da empresa.';
 
+SET LOCAL session_replication_role = replica;
 WITH RECURSIVE chain AS (
   SELECT id, id AS root_id, rotated_from_id
   FROM public.api_keys
@@ -132,6 +133,7 @@ WHERE m.company_id = k.company_id
       AND m2.external_product_id = m.external_product_id
   );
 
+SET LOCAL session_replication_role = DEFAULT;
 -- Rotação preserva identidade e vínculo de conexão.
 CREATE OR REPLACE FUNCTION public.rotate_api_key_tx(
   p_company_id uuid,
