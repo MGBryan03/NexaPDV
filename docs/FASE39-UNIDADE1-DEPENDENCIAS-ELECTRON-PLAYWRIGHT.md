@@ -65,7 +65,11 @@ Vitest 4.1.11, Nitro 3.0.260603-beta.
 - `@tanstack/react-start` e `electron` exigem **Node ≥ 22.12.0**, mas o CI
   rodava Node 20 (passava porque `engines` não é imposto). Corrigido:
   `engines.node >=22.12.0` no `package.json`, `.nvmrc` com `22` e CI em
-  Node 22.
+  Node 22 — **pendente de aplicação manual**: a integração do GitHub não
+  tem permissão `workflows` e recusou (403) o push do arquivo de CI; a
+  mudança é só `node-version: "20"` → `"22"` em
+  `.github/workflows/ci-quality-gate.yml` (patch salvo fora do repo).
+  Até lá o CI segue em Node 20, que funciona porque `engines` não é imposto.
 - Nenhuma atualização de versão foi feita nesta unidade além das adições
   acima — atualizações ficam para unidade própria, com teste após cada uma.
 
