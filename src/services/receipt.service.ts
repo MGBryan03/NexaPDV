@@ -11,6 +11,11 @@ export interface ReceiptLineItem {
 export interface PrintableReceiptPayload {
   saleId?: string;
   receiptNumber: number;
+  /**
+   * Venda offline (38.18): comprovante provisório identificado pela
+   * operação, sem número de venda fictício.
+   */
+  offlineOperationId?: string;
   createdAt?: string;
   items: ReceiptLineItem[];
   subtotal: number;
@@ -97,15 +102,19 @@ export function buildThermalReceiptHtml(
       ? `<div class="copy-badge">*** SEGUNDA VIA ***</div>`
       : "";
 
-  const barcodeBlock = settings.show_barcode
-    ? `<div class="barcode-wrap">${buildBarcodeSvg(formattedNum)}</div>`
-    : "";
+  const barcodeBlock =
+    settings.show_barcode && !payload.offlineOperationId
+      ? `<div class="barcode-wrap">${buildBarcodeSvg(formattedNum)}</div>`
+      : "";
+  const saleLabel = payload.offlineOperationId
+    ? `Comprovante provisório offline<br />Operação ${escapeHtml(payload.offlineOperationId)}`
+    : `Venda #${formattedNum}`;
 
   return `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8" />
-<title>Cupom #${formattedNum}</title>
+<title>${payload.offlineOperationId ? "Comprovante provisório offline" : `Cupom #${formattedNum}`}</title>
 <style>
   @page { size: ${pageMm} auto; margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -164,7 +173,7 @@ export function buildThermalReceiptHtml(
     ${settings.cnpj ? `<div class="meta">CNPJ: ${escapeHtml(settings.cnpj)}</div>` : ""}
     <div class="meta" style="margin-top:3px;">Cupom não fiscal</div>
     ${payload.createdAt ? `<div class="meta">${escapeHtml(dateTime(payload.createdAt))}</div>` : ""}
-    <div class="bold">Venda #${formattedNum}</div>
+    <div class="bold">${saleLabel}</div>
   </div>
 
   ${secondCopyBanner}
@@ -203,6 +212,7 @@ export function buildThermalReceiptHtml(
 
   <div class="footer">${escapeHtml(settings.footer_message || "Obrigado e volte sempre!")}</div>
   ${barcodeBlock}
+  ${payload.offlineOperationId ? '<div class="legal">Pagamento registrado manualmente, pendente de conferência. Documento fiscal pendente de emissão online.</div>' : ""}
   <div class="legal">Documento sem valor fiscal</div>
 </body>
 </html>`;

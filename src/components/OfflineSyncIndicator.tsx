@@ -18,6 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { brl } from "@/utils/format";
+import { offlineStatusLabel, summarizeOfflineQueue } from "@/lib/offline-rules";
 
 export function OfflineSyncIndicator() {
   const [online, setOnline] = useState<boolean>(
@@ -37,7 +38,7 @@ export function OfflineSyncIndicator() {
     setQueue(items);
   }
 
-  async function runSync(silent = false) {
+  async function runSync(silent = false, forceManual = false) {
     if (!navigator.onLine) {
       if (!silent)
         toast.warning("Sem conexão com a internet. As vendas continuam salvas localmente.");
@@ -45,12 +46,17 @@ export function OfflineSyncIndicator() {
     }
     try {
       setSyncing(true);
-      const res = await syncPendingOfflineOperations();
+      const res = await syncPendingOfflineOperations(forceManual);
       await refreshState();
-      if (res.synced > 0 || res.conflicts > 0) {
+      if (res.synced > 0 || res.conflicts > 0 || res.recovered > 0 || res.manualReview > 0) {
         toast.success(
           `Sincronização concluída: ${res.synced} venda(s) enviada(s)` +
-            (res.conflicts > 0 ? ` · ${res.conflicts} conflito(s) de estoque para revisar.` : "."),
+            (res.recovered > 0 ? ` · ${res.recovered} operação(ões) recuperada(s)` : "") +
+            (res.conflicts > 0
+              ? ` · ${res.conflicts} conflito(s) de estoque para tratamento autorizado`
+              : "") +
+            (res.manualReview > 0 ? ` · ${res.manualReview} em revisão manual` : "") +
+            ".",
         );
       } else if (!silent) {
         toast.info("Tudo sincronizado com a nuvem.");
@@ -93,8 +99,11 @@ export function OfflineSyncIndicator() {
     };
   }, []);
 
-  const pendingCount = queue.filter((q) => q.status === "pending" || q.status === "error").length;
-  const conflictCount = queue.filter((q) => q.status === "conflict_stock").length;
+  // 38.18: conflito gravado pela sincronização é `conflict` (legado:
+  // `conflict_stock`); revisão manual também exige atenção visível.
+  const summary = summarizeOfflineQueue(queue);
+  const pendingCount = summary.pending + summary.syncing;
+  const attentionCount = summary.attention;
 
   return (
     <>
@@ -107,7 +116,7 @@ export function OfflineSyncIndicator() {
         className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium border transition-colors ${
           !online
             ? "bg-amber-500/15 text-amber-400 border-amber-500/40"
-            : conflictCount > 0
+            : attentionCount > 0
               ? "bg-red-500/15 text-red-400 border-red-500/40"
               : pendingCount > 0
                 ? "bg-blue-500/15 text-blue-400 border-blue-500/40"
@@ -119,7 +128,7 @@ export function OfflineSyncIndicator() {
           <CloudOff className="h-3.5 w-3.5" />
         ) : syncing ? (
           <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-        ) : conflictCount > 0 ? (
+        ) : attentionCount > 0 ? (
           <AlertTriangle className="h-3.5 w-3.5" />
         ) : (
           <Wifi className="h-3.5 w-3.5" />
@@ -130,8 +139,8 @@ export function OfflineSyncIndicator() {
             ? "Offline (Local)"
             : syncing
               ? "Sincronizando..."
-              : conflictCount > 0
-                ? `${conflictCount} Conflito(s)`
+              : attentionCount > 0
+                ? `${attentionCount} Revisão/Conflito`
                 : pendingCount > 0
                   ? `${pendingCount} Pendente(s)`
                   : "Online"}
@@ -149,7 +158,10 @@ export function OfflineSyncIndicator() {
             </DialogTitle>
             <DialogDescription>
               Operações registradas sem internet são salvas localmente com proteção contra
-              duplicidade e enviadas automaticamente quando a conexão retorna.
+              duplicidade e enviadas automaticamente quando a conexão retorna. Conflitos de estoque
+              ficam preservados como divergência para tratamento autorizado — a operação nunca é
+              apagada silenciosamente. "Sincronizar Agora" também retenta itens em revisão manual e
+              recupera itens presos em sincronização.
             </DialogDescription>
           </DialogHeader>
 
@@ -166,7 +178,7 @@ export function OfflineSyncIndicator() {
               </span>
             </div>
 
-            <Button size="sm" onClick={() => runSync(false)} disabled={!online || syncing}>
+            <Button size="sm" onClick={() => runSync(false, true)} disabled={!online || syncing}>
               <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
               Sincronizar Agora
             </Button>
@@ -200,20 +212,14 @@ export function OfflineSyncIndicator() {
                           variant={
                             item.status === "synced" || item.status === "duplicate_ignored"
                               ? "secondary"
-                              : item.status === "conflict_stock" || item.status === "error"
+                              : ["conflict", "conflict_stock", "manual_review", "error"].includes(
+                                    item.status,
+                                  )
                                 ? "destructive"
                                 : "default"
                           }
                         >
-                          {item.status === "synced"
-                            ? "Sincronizado"
-                            : item.status === "duplicate_ignored"
-                              ? "Duplicidade Evitada"
-                              : item.status === "conflict_stock"
-                                ? "Conflito de Estoque"
-                                : item.status === "error"
-                                  ? "Erro (Tentará novamente)"
-                                  : "Aguardando Internet"}
+                          {offlineStatusLabel(item.status)}
                         </Badge>
                       </div>
                       <div className="flex justify-between font-medium">
@@ -225,6 +231,33 @@ export function OfflineSyncIndicator() {
                       {item.last_error && (
                         <p className="text-[11px] text-red-400">{item.last_error}</p>
                       )}
+                      {(item.status === "conflict" || item.status === "conflict_stock") && (
+                        <p className="text-[11px] text-amber-400">
+                          Venda registrada no servidor com divergência de estoque pendente de
+                          tratamento autorizado. A operação foi preservada; não apague nem reenvie
+                          manualmente.
+                        </p>
+                      )}
+                      {item.status === "manual_review" && (
+                        <p className="text-[11px] text-amber-400">
+                          Tentativas automáticas esgotadas ({item.attempts}). Use "Sincronizar
+                          Agora" para retentar com proteção contra duplicidade.
+                        </p>
+                      )}
+                      {item.status === "syncing" && item.sync_lease && (
+                        <p className="text-[11px] text-muted-foreground">
+                          Sincronização em andamento (lease até{" "}
+                          {new Date(item.sync_lease.expires_at).toLocaleTimeString("pt-BR")}); se o
+                          terminal travar, o item é recuperado após a expiração.
+                        </p>
+                      )}
+                      {item.payload?.payment_confirmation === "manual_pending_review" &&
+                        item.status !== "synced" && (
+                          <p className="text-[11px] text-muted-foreground">
+                            Pagamento registrado manualmente pelo operador, pendente de conferência
+                            — sem confirmação de provedor e sem documento fiscal emitido offline.
+                          </p>
+                        )}
                     </div>
                   ))}
               </div>

@@ -49,7 +49,7 @@ export function ReceiptPreviewModal({
     setPrinting(true);
     try {
       let copyCount = data.copyNumber || 1;
-      if (data.saleId) {
+      if (data.saleId && !data.offlineOperationId) {
         try {
           copyCount = await registerReceiptPrint(data.saleId);
         } catch {
@@ -72,9 +72,11 @@ export function ReceiptPreviewModal({
       }
 
       toast.success(
-        payloadToPrint.isSecondCopy
-          ? `2ª via do cupom #${formattedNum} enviada para impressão!`
-          : `Cupom #${formattedNum} enviado para impressão!`,
+        data.offlineOperationId
+          ? `Comprovante provisório offline (operação ${data.offlineOperationId.slice(0, 8)}) enviado para impressão!`
+          : payloadToPrint.isSecondCopy
+            ? `2ª via do cupom #${formattedNum} enviada para impressão!`
+            : `Cupom #${formattedNum} enviado para impressão!`,
       );
       onPrinted?.(copyCount);
     } finally {
@@ -104,7 +106,11 @@ export function ReceiptPreviewModal({
         ) : (
           <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>Venda confirmada e salva no banco. Reimprimir não duplica a venda.</span>
+            <span>
+              {data.offlineOperationId
+                ? "Venda salva localmente, aguardando sincronização. Pagamento registrado manualmente, pendente de conferência; documento fiscal pendente online."
+                : "Venda confirmada e salva no banco. Reimprimir não duplica a venda."}
+            </span>
           </div>
         )}
 
@@ -138,7 +144,17 @@ export function ReceiptPreviewModal({
               {settings.cnpj && <div className="text-[10px]">CNPJ: {settings.cnpj}</div>}
               <div className="text-[10px] pt-1">Cupom não fiscal</div>
               {data.createdAt && <div className="text-[10px]">{dateTime(data.createdAt)}</div>}
-              <div className="font-bold">Venda #{formattedNum}</div>
+              <div className="font-bold">
+                {data.offlineOperationId ? (
+                  <>
+                    Comprovante provisório offline
+                    <br />
+                    <span className="text-[9px] break-all">Operação {data.offlineOperationId}</span>
+                  </>
+                ) : (
+                  `Venda #${formattedNum}`
+                )}
+              </div>
             </div>
 
             {(data.isSecondCopy || (data.copyNumber && data.copyNumber > 1)) && (

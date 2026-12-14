@@ -27,7 +27,24 @@ import {
   restoreCheckoutOperation,
   saleFingerprint,
 } from "@/lib/checkout-operation";
-import { enqueueOfflineSale, getOfflineEngineInfo } from "@/services/offline-sync.service";
+import {
+  cacheOwnCashSession,
+  enqueueOfflineSale,
+  getCachedOfflineCatalog,
+  getCachedOwnCashSession,
+  getOfflineEngineInfo,
+  listOfflineQueue,
+  updateOfflineCatalogCache,
+  validateOfflineAllowance,
+  type CachedCashSession,
+  type OfflineCachedCatalog,
+  type OfflineQueueItem,
+} from "@/services/offline-sync.service";
+import {
+  committedOfflineQuantities,
+  offlineLocalStockLimit,
+  sanitizeReservedStockBuffer,
+} from "@/lib/offline-rules";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -94,24 +111,170 @@ function PDVPage() {
   const qc = useQueryClient();
   const {
     permissions,
-    canSell,
-    discountMode,
-    maxDiscountPercent,
+    canSell: onlineCanSell,
+    discountMode: onlineDiscountMode,
+    maxDiscountPercent: onlineMaxDiscountPercent,
     hasPlanPro,
     hasPlanBusiness,
     fiscalIncluded,
     isLoading: loadingPerms,
   } = usePermissions();
-  const { data: products = [] } = useQuery(productsQuery);
-  const { data: session, isLoading } = useQuery(ownOpenSessionQuery);
-  const { data: extraBarcodes = [] } = useQuery({
+  const { data: onlineProducts = [], isError: productsError } = useQuery(productsQuery);
+  const { data: onlineSession, isLoading, isError: sessionError } = useQuery(ownOpenSessionQuery);
+  const { data: onlineBarcodes = [] } = useQuery({
     queryKey: ["product-barcodes"],
     queryFn: fetchAllProductBarcodes,
   });
-  const { data: allVariants = [] } = useQuery({
+  const { data: onlineVariants = [] } = useQuery({
     queryKey: ["product-variants"],
     queryFn: fetchAllProductVariants,
   });
+
+  // 38.18 — referência offline: catálogo/sessão em cache, fila local e
+  // autorização assinada. Sem cache válido nada é inventado: o PDV
+  // bloqueia com mensagem clara em vez de emprestar sessão de outro
+  // operador ou vender contra saldo desconhecido.
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== "undefined" ? navigator.onLine : true,
+  );
+  const [cachedCatalog, setCachedCatalog] = useState<OfflineCachedCatalog | null>(null);
+  const [cachedSession, setCachedSession] = useState<CachedCashSession | null>(null);
+  const [offlineCacheLoaded, setOfflineCacheLoaded] = useState(false);
+  const [offlineQueue, setOfflineQueue] = useState<OfflineQueueItem[]>([]);
+  const [offlineBuffer, setOfflineBuffer] = useState(() => sanitizeReservedStockBuffer(undefined));
+  const [offlineCanSell, setOfflineCanSell] = useState(false);
+  const [offlineDiscount, setOfflineDiscount] = useState<{ allowed: boolean; max: number }>({
+    allowed: false,
+    max: 0,
+  });
+  const catalogCacheSignatureRef = useRef("");
+
+  async function refreshOfflineState() {
+    const [catalog, session, queue, allowance] = await Promise.all([
+      getCachedOfflineCatalog().catch(() => null),
+      getCachedOwnCashSession().catch(() => null),
+      listOfflineQueue().catch(() => [] as OfflineQueueItem[]),
+      validateOfflineAllowance().catch(() => null),
+    ]);
+    setCachedCatalog(catalog);
+    setCachedSession(session);
+    setOfflineQueue(queue);
+    if (allowance?.policy) {
+      setOfflineBuffer(
+        sanitizeReservedStockBuffer(
+          allowance.policy.signed_token.payload.limits.reserved_stock_buffer,
+        ),
+      );
+      setOfflineDiscount({
+        allowed: allowance.policy.signed_token.payload.permissions.can_apply_discount,
+        max: allowance.policy.signed_token.payload.permissions.max_discount_percent,
+      });
+    }
+    setOfflineCanSell(Boolean(allowance?.allowed || allowance?.policy));
+    setOfflineCacheLoaded(true);
+  }
+
+  useEffect(() => {
+    refreshOfflineState();
+    const handleOnline = () => {
+      setIsOnline(true);
+      refreshOfflineState();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      refreshOfflineState();
+    };
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  // Sessão confirmada online alimenta o cache offline; caixa fechado
+  // confirmado online apaga o cache (nunca ressuscita sessão fechada).
+  useEffect(() => {
+    if (!isOnline || sessionError || onlineSession === undefined) return;
+    cacheOwnCashSession(onlineSession ?? null).catch(() => {});
+  }, [isOnline, sessionError, onlineSession]);
+
+  // Catálogo online já carregado mantém a referência offline fresca.
+  useEffect(() => {
+    if (!isOnline || !onlineProducts.length) return;
+    const signature = [
+      onlineProducts
+        .map((prod) => `${prod.id}:${prod.stock}:${prod.price}:${prod.updated_at}`)
+        .join("|"),
+      onlineVariants.map((variant) => `${variant.id}:${variant.stock}`).join("|"),
+      onlineBarcodes.map((barcode) => barcode.id).join("|"),
+    ].join("#");
+    if (signature === catalogCacheSignatureRef.current) return;
+    catalogCacheSignatureRef.current = signature;
+    updateOfflineCatalogCache({
+      products: onlineProducts as Parameters<typeof updateOfflineCatalogCache>[0]["products"],
+      variants: onlineVariants.length
+        ? (onlineVariants as unknown as Parameters<typeof updateOfflineCatalogCache>[0]["variants"])
+        : undefined,
+      barcodes: onlineBarcodes.length
+        ? (onlineBarcodes as unknown as Parameters<typeof updateOfflineCatalogCache>[0]["barcodes"])
+        : undefined,
+    }).catch(() => {});
+  }, [isOnline, onlineProducts, onlineVariants, onlineBarcodes]);
+
+  const usingCachedCatalog =
+    onlineProducts.length === 0 &&
+    Boolean(cachedCatalog?.products.length) &&
+    (!isOnline || productsError);
+  const products = useMemo(
+    () => (usingCachedCatalog ? (cachedCatalog?.products ?? []) : onlineProducts),
+    [usingCachedCatalog, cachedCatalog, onlineProducts],
+  );
+  const session =
+    onlineSession ?? (!isOnline || sessionError ? (cachedSession ?? undefined) : undefined);
+  const usingCachedSession = !onlineSession && Boolean(session);
+  const canSell = onlineCanSell || (!isOnline && offlineCanSell);
+  const discountMode = onlineCanSell
+    ? onlineDiscountMode
+    : !isOnline && offlineDiscount.allowed
+      ? "limited"
+      : "none";
+  const maxDiscountPercent = onlineCanSell ? onlineMaxDiscountPercent : offlineDiscount.max;
+
+  // Estoque exibido/vendável offline já desconta a fila não sincronizada
+  // e o buffer: duas vendas sequenciais não consomem o mesmo saldo. O
+  // enfileiramento revalida a mesma política antes de gravar.
+  const committed = useMemo(() => committedOfflineQuantities(offlineQueue), [offlineQueue]);
+  const extraBarcodes = useMemo(
+    () => (onlineBarcodes.length > 0 ? onlineBarcodes : (cachedCatalog?.barcodes ?? [])),
+    [onlineBarcodes, cachedCatalog],
+  );
+  const allVariants = useMemo(
+    () =>
+      (onlineVariants.length > 0 ? onlineVariants : (cachedCatalog?.variants ?? [])).map(
+        (variant) => {
+          if (isOnline && !usingCachedCatalog) return variant;
+          const parent = products.find((prod) => prod.id === variant.product_id);
+          if (!parent) return variant;
+          const { limit } = offlineLocalStockLimit({
+            product: parent,
+            variant,
+            committed: committed.byVariant.get(variant.id) || 0,
+            reservedStockBuffer: offlineBuffer,
+          });
+          return { ...variant, stock: limit };
+        },
+      ),
+    [
+      onlineVariants,
+      cachedCatalog,
+      isOnline,
+      usingCachedCatalog,
+      products,
+      committed,
+      offlineBuffer,
+    ],
+  );
   const { data: receiptSettingsData } = useQuery({
     queryKey: ["receipt-settings"],
     queryFn: fetchReceiptSettings,
@@ -183,7 +346,21 @@ function PDVPage() {
   const scanRef = useRef<HTMLInputElement>(null);
   const discountRef = useRef<HTMLInputElement>(null);
   const submittingRef = useRef(false);
-  const typedProducts = products as unknown as ExtendedProduct[];
+  const typedProducts = (isOnline && !usingCachedCatalog
+    ? products
+    : products.map((prod) => {
+        const { limit } = offlineLocalStockLimit({
+          product: prod,
+          committed: committed.byProduct.get(prod.id) || 0,
+          reservedStockBuffer: offlineBuffer,
+        });
+        // `availableStock` = físico − reservado − avariado; ajustar o
+        // físico faz o disponível exibido ser o limite local offline.
+        return {
+          ...prod,
+          stock: limit + Number(prod.reserved_stock || 0) + Number(prod.damaged_stock || 0),
+        };
+      })) as unknown as ExtendedProduct[];
   const active = useMemo(() => typedProducts.filter((p) => p.active), [typedProducts]);
 
   const categories = useMemo(() => {
@@ -584,6 +761,7 @@ function PDVPage() {
         });
         saleId = `offline-${offlineRes.clientOperationId}`;
         isOfflineSale = true;
+        await refreshOfflineState().catch(() => {});
       };
 
       // ETAPA A: Confirmação da Venda (Online ou Offline Local)
@@ -636,6 +814,7 @@ function PDVPage() {
       const receiptPayload: PrintableReceiptPayload = {
         saleId,
         receiptNumber: permanentReceiptNum,
+        offlineOperationId: isOfflineSale ? operationKey : undefined,
         createdAt: new Date().toISOString(),
         items: cart.map((c) => ({ name: c.name, qty: c.qty, price: c.price })),
         subtotal,
@@ -739,7 +918,7 @@ function PDVPage() {
     }
   }
 
-  if (isLoading || loadingPerms) return null;
+  if ((isLoading || loadingPerms) && (isOnline || !offlineCacheLoaded)) return null;
 
   if (!canSell) {
     return (
@@ -761,8 +940,10 @@ function PDVPage() {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
         <h1 className="text-3xl font-bold uppercase">Caixa Fechado</h1>
-        <p className="text-muted-foreground">
-          Você precisa abrir o caixa antes de registrar vendas.
+        <p className="text-muted-foreground max-w-md">
+          {!isOnline || sessionError
+            ? "Sem conexão e sem sessão de caixa sua em cache neste terminal. A venda offline foi bloqueada: nenhuma sessão é inventada nem emprestada de outro operador. Conecte-se, abra o caixa e sincronize para provisionar o terminal."
+            : "Você precisa abrir o caixa antes de registrar vendas."}
         </p>
         <Button asChild size="lg">
           <Link to="/caixa">Ir para Controle de Caixa</Link>
@@ -773,6 +954,21 @@ function PDVPage() {
   return (
     <div className="grid h-[calc(100vh-4rem)] gap-4 lg:grid-cols-[1fr_430px]">
       <div className="flex flex-col gap-3 overflow-hidden">
+        {(!isOnline || usingCachedCatalog || usingCachedSession) && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            <strong>Referência offline:</strong>{" "}
+            {usingCachedCatalog
+              ? "catálogo em cache deste terminal"
+              : "dados locais deste terminal"}
+            {cachedCatalog?.lastSyncAt
+              ? ` · último sync do catálogo em ${new Date(cachedCatalog.lastSyncAt).toLocaleString("pt-BR")}`
+              : " · sem registro de sync do catálogo"}
+            {usingCachedSession && cachedSession
+              ? ` · sessão de caixa em cache desde ${new Date(cachedSession.cached_at).toLocaleString("pt-BR")}`
+              : ""}
+            {` · estoque local já desconta a fila pendente e a margem de segurança (${offlineBuffer}). Pagamento é registro manual pendente de conferência; documento fiscal fica pendente para quando houver conexão.`}
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2">
           <div className="flex items-center gap-1.5 flex-wrap">
             {hasPlanPro && (
@@ -808,7 +1004,9 @@ function PDVPage() {
                 className="h-8 text-xs"
               >
                 <Printer className="h-3.5 w-3.5 mr-1 text-primary" />
-                Último Cupom (#{String(activeReceipt.receiptNumber).padStart(6, "0")})
+                {activeReceipt.offlineOperationId
+                  ? `Último Cupom (offline ${activeReceipt.offlineOperationId.slice(0, 8)})`
+                  : `Último Cupom (#${String(activeReceipt.receiptNumber).padStart(6, "0")})`}
               </Button>
             )}
           </div>

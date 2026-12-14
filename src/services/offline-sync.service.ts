@@ -2,6 +2,18 @@ import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import type { AdvancedPaymentMethod, PaymentSplitItem } from "@/repositories/payments.repository";
 import { checkoutSaleV2 } from "@/services/payments.service";
+import {
+  canRecoverSyncingItem,
+  createSyncLease,
+  evaluateOfflineStock,
+  isEligibleForOfflineSync,
+  normalizeOfflinePayment,
+  offlineLimitsUsage,
+  validateCachedCashSession,
+  type OfflineSyncLease,
+} from "@/lib/offline-rules";
+
+export type { OfflineSyncLease };
 
 const CACHED_COMPANY_KEY = "nexapdv_cached_company_id";
 const CACHED_USER_KEY = "nexapdv_cached_user_id";
@@ -141,12 +153,22 @@ export interface OfflineSalePayload {
   notes?: string;
   auto_confirm_pix?: boolean;
   emit_fiscal?: boolean;
+  /**
+   * Estado honesto do pagamento offline (38.18): registro manual do
+   * operador, pendente de conferência — nunca confirmação de provedor.
+   */
+  payment_confirmation?: "manual_pending_review";
+  /** Documento fiscal não é emitido offline; fica pendente para online. */
+  fiscal_emission?: "pending_online";
   items?: OfflineSaleItemPayload[];
 }
 
 export interface OfflineCachedCatalog {
   products: Tables<"products">[];
   customers: Tables<"customers">[];
+  /** Variações/códigos extras quando o cache os conhece (web e meta Electron). */
+  variants?: Tables<"product_variants">[];
+  barcodes?: Tables<"product_barcodes">[];
   lastSyncAt: string | null;
 }
 
@@ -171,6 +193,12 @@ export interface OfflineQueueItem {
   last_error: string | null;
   created_at: string;
   synced_at: string | null;
+  /**
+   * Lease de sincronização (38.18), persistido na fila web/IndexedDB.
+   * A ponte Electron atual (`updateQueueStatus`) não aceita metadados,
+   * então no desktop o lease NÃO é persistido — ver `claimQueueItem`.
+   */
+  sync_lease?: OfflineSyncLease | null;
 }
 
 export type OfflineRestrictedOperation =
@@ -329,6 +357,48 @@ async function idbSet(key: string, val: unknown): Promise<void> {
   });
 }
 
+/**
+ * Identidade deste processo/aba para o lease de sincronização. Outra aba
+ * ou janela tem outro dono: lease vigente dela nunca é roubado.
+ */
+const SYNC_OWNER_ID =
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `owner-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+/** Metadados locais (licença, variações, sessão em cache) nos dois motores. */
+async function setOfflineMeta(key: string, value: unknown): Promise<void> {
+  if (window.nexaOffline?.isElectron) {
+    await window.nexaOffline.setMeta(key, value);
+  } else {
+    await idbSet(key, value);
+  }
+}
+
+async function getOfflineMeta<T>(key: string, fallback: T): Promise<T> {
+  if (window.nexaOffline?.isElectron) {
+    const value = await window.nexaOffline.getMeta<T | null>(key);
+    return value ?? fallback;
+  }
+  return idbGet<T>(key, fallback);
+}
+
+/**
+ * Serializa mutações da fila web entre abas do mesmo navegador (Web Locks),
+ * para claim/enfileiramento não se sobrescreverem no read-modify-write do
+ * array em IndexedDB. Sem Web Locks, executa direto — o lease com dono e a
+ * idempotência no servidor continuam protegendo a duplicidade. No Electron
+ * a ponte não expõe trava nem metadados de lease (limitação documentada em
+ * `claimQueueItem`); presume-se um único processo desktop por terminal.
+ */
+async function withWebQueueLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (!window.nexaOffline?.isElectron && locks?.request) {
+    return locks.request("nexapdv-offline-queue", fn);
+  }
+  return fn();
+}
+
 export async function getOfflineEngineInfo(): Promise<{
   engine: string;
   terminalId: string;
@@ -351,12 +421,20 @@ export async function refreshOfflineLicenseAndCatalog(): Promise<void> {
   if (!companyId || !userId || !navigator.onLine) return;
 
   const info = await getOfflineEngineInfo();
-  const [{ data: authResp, error: authErr }, { data: prods }, { data: custs }] = await Promise.all([
+  const [
+    { data: authResp, error: authErr },
+    { data: prods, error: prodsError },
+    { data: custs, error: custsError },
+    { data: variants, error: variantsError },
+    { data: barcodes, error: barcodesError },
+  ] = await Promise.all([
     supabase.functions.invoke("nexapdv-offline-auth", {
       body: { terminal_id: info.terminalId },
     }),
     supabase.from("products").select("*").eq("company_id", companyId).eq("active", true),
     supabase.from("customers").select("*").eq("company_id", companyId),
+    supabase.from("product_variants").select("*").eq("company_id", companyId).eq("active", true),
+    supabase.from("product_barcodes").select("*").eq("company_id", companyId),
   ]);
 
   const nowIso = new Date().toISOString();
@@ -379,37 +457,139 @@ export async function refreshOfflineLicenseAndCatalog(): Promise<void> {
         signed_token: authResp.token,
         public_key: authResp.public_key,
       };
-      if (window.nexaOffline?.isElectron) {
-        await window.nexaOffline.setMeta(`license_${companyId}`, policy);
-      } else {
-        await idbSet(`license_${companyId}`, policy);
-      }
+      await setOfflineMeta(`license_${companyId}`, policy);
     }
   }
 
-  if (window.nexaOffline?.isElectron) {
-    await window.nexaOffline.cacheCatalog(companyId, prods || [], custs || []);
-  } else {
-    await idbSet(`catalog_${companyId}`, {
-      products: prods || [],
-      customers: custs || [],
-      lastSyncAt: nowIso,
-    });
+  // Catálogo em cache só é sobrescrito com leitura online confirmada:
+  // erro de rede nunca apaga a referência offline anterior com lista vazia.
+  if (!prodsError && !custsError) {
+    if (window.nexaOffline?.isElectron) {
+      await window.nexaOffline.cacheCatalog(companyId, prods || [], custs || []);
+    } else {
+      await idbSet(`catalog_${companyId}`, {
+        products: prods || [],
+        customers: custs || [],
+        variants: variantsError ? undefined : variants || [],
+        barcodes: barcodesError ? undefined : barcodes || [],
+        lastSyncAt: nowIso,
+      } satisfies OfflineCachedCatalog);
+    }
+    // A ponte Electron só recebe produtos/clientes em `cacheCatalog`;
+    // variações/códigos vão pela meta genérica nos dois motores.
+    if (!variantsError) {
+      await setOfflineMeta(`catalog_variants_${companyId}`, variants || []);
+    }
+    if (!barcodesError) {
+      await setOfflineMeta(`catalog_barcodes_${companyId}`, barcodes || []);
+    }
+    await setOfflineMeta(`catalog_last_sync_${companyId}`, nowIso);
   }
 }
 
-export async function getCachedOfflineCatalog() {
+/**
+ * Atualiza o catálogo em cache a partir de dados online já carregados
+ * (ex.: produtos do PDV), mantendo a referência offline fresca sem nova
+ * consulta. Nunca grava lista vazia por cima de um cache existente.
+ */
+export async function updateOfflineCatalogCache(catalog: {
+  products: Tables<"products">[];
+  variants?: Tables<"product_variants">[];
+  barcodes?: Tables<"product_barcodes">[];
+}): Promise<void> {
+  const companyId = await resolveOfflineCompanyId();
+  if (!companyId || !catalog.products.length) return;
+  const nowIso = new Date().toISOString();
+  if (window.nexaOffline?.isElectron) {
+    const current = await window.nexaOffline.getCachedCatalog(companyId);
+    await window.nexaOffline.cacheCatalog(companyId, catalog.products, current?.customers || []);
+  } else {
+    const current = await idbGet<OfflineCachedCatalog>(`catalog_${companyId}`, {
+      products: [],
+      customers: [],
+      lastSyncAt: null,
+    });
+    await idbSet(`catalog_${companyId}`, {
+      ...current,
+      products: catalog.products,
+      variants: catalog.variants ?? current.variants,
+      barcodes: catalog.barcodes ?? current.barcodes,
+      lastSyncAt: nowIso,
+    } satisfies OfflineCachedCatalog);
+  }
+  if (catalog.variants) {
+    await setOfflineMeta(`catalog_variants_${companyId}`, catalog.variants);
+  }
+  if (catalog.barcodes) {
+    await setOfflineMeta(`catalog_barcodes_${companyId}`, catalog.barcodes);
+  }
+  await setOfflineMeta(`catalog_last_sync_${companyId}`, nowIso);
+}
+
+export async function getCachedOfflineCatalog(): Promise<OfflineCachedCatalog> {
   const companyId = await resolveOfflineCompanyId();
   if (!companyId) return { products: [], customers: [], lastSyncAt: null };
 
-  if (window.nexaOffline?.isElectron) {
-    return window.nexaOffline.getCachedCatalog(companyId);
+  const base: OfflineCachedCatalog = window.nexaOffline?.isElectron
+    ? await window.nexaOffline.getCachedCatalog(companyId)
+    : await idbGet<OfflineCachedCatalog>(`catalog_${companyId}`, {
+        products: [],
+        customers: [],
+        lastSyncAt: null,
+      });
+  const [variants, barcodes, lastSyncAt] = await Promise.all([
+    base.variants
+      ? Promise.resolve(base.variants)
+      : getOfflineMeta<Tables<"product_variants">[]>(`catalog_variants_${companyId}`, []),
+    base.barcodes
+      ? Promise.resolve(base.barcodes)
+      : getOfflineMeta<Tables<"product_barcodes">[]>(`catalog_barcodes_${companyId}`, []),
+    base.lastSyncAt
+      ? Promise.resolve(base.lastSyncAt)
+      : getOfflineMeta<string | null>(`catalog_last_sync_${companyId}`, null),
+  ]);
+  return {
+    products: base.products || [],
+    customers: base.customers || [],
+    variants,
+    barcodes,
+    lastSyncAt,
+  };
+}
+
+export type CachedCashSession = Tables<"cash_sessions"> & { cached_at: string };
+
+/**
+ * Guarda a sessão de caixa aberta do próprio operador, confirmada online,
+ * para o PDV continuar offline. `null` (caixa fechado confirmado online)
+ * apaga o cache — sessão fechada nunca é ressuscitada.
+ */
+export async function cacheOwnCashSession(session: Tables<"cash_sessions"> | null): Promise<void> {
+  const companyId = await resolveOfflineCompanyId();
+  const userId = await resolveOfflineUserId();
+  if (!companyId || !userId) return;
+  const key = `cash_session_${companyId}_${userId}`;
+  if (!session || session.company_id !== companyId || session.user_id !== userId) {
+    await setOfflineMeta(key, null);
+    return;
   }
-  return idbGet<OfflineCachedCatalog>(`catalog_${companyId}`, {
-    products: [],
-    customers: [],
-    lastSyncAt: null,
-  });
+  await setOfflineMeta(key, { ...session, cached_at: new Date().toISOString() });
+}
+
+/**
+ * Sessão em cache válida para uso offline (mesma empresa/operador, aberta
+ * no último registro, recente). Sem cache válido retorna `null`: o PDV
+ * bloqueia com mensagem clara em vez de inventar ou emprestar sessão.
+ */
+export async function getCachedOwnCashSession(): Promise<CachedCashSession | null> {
+  const companyId = await resolveOfflineCompanyId();
+  const userId = await resolveOfflineUserId();
+  if (!companyId || !userId) return null;
+  const cached = await getOfflineMeta<CachedCashSession | null>(
+    `cash_session_${companyId}_${userId}`,
+    null,
+  );
+  return validateCachedCashSession(cached, { companyId, userId, nowMs: Date.now() });
 }
 
 export async function listOfflineQueue(): Promise<OfflineQueueItem[]> {
@@ -515,11 +695,15 @@ export async function validateOfflineAllowance(operationContext?: {
   }
 
   const queue = await listOfflineQueue();
-  const pendingItems = queue.filter((q) => ["pending", "temp_failure", "error"].includes(q.status));
-  if (pendingItems.length >= payload.limits.max_offline_sales) {
+  // 38.18: syncing/manual_review/conflict e demais não sincronizados
+  // contam para os limites — exposição offline não some por mudar de
+  // estado. Isso limita vendas novas, nunca a recuperação da fila.
+  const usage = offlineLimitsUsage(queue);
+  if (usage.count >= payload.limits.max_offline_sales) {
     return {
       allowed: false,
       reason: `Limite de ${payload.limits.max_offline_sales} operações offline pendentes atingido.`,
+      policy,
     };
   }
 
@@ -528,12 +712,14 @@ export async function validateOfflineAllowance(operationContext?: {
       return {
         allowed: false,
         reason: "Seu perfil não possui permissão offline para aplicar descontos.",
+        policy,
       };
     }
     if (operationContext.discountPercent > payload.permissions.max_discount_percent) {
       return {
         allowed: false,
         reason: `Desconto de ${operationContext.discountPercent}% excede o limite offline autorizado (${payload.permissions.max_discount_percent}%).`,
+        policy,
       };
     }
   }
@@ -543,12 +729,10 @@ export async function validateOfflineAllowance(operationContext?: {
       return {
         allowed: false,
         reason: `Valor da venda excede o limite unitário offline autorizado (R$ ${payload.limits.max_single_sale_amount.toFixed(2)}).`,
+        policy,
       };
     }
-    const currentCumulative = pendingItems.reduce(
-      (acc, item) => acc + Number(item.payload?.total || 0),
-      0,
-    );
+    const currentCumulative = usage.cumulativeAmount;
     if (
       currentCumulative + operationContext.saleAmount >
       payload.limits.max_cumulative_offline_amount
@@ -556,6 +740,7 @@ export async function validateOfflineAllowance(operationContext?: {
       return {
         allowed: false,
         reason: `Volume acumulado offline excede o limite autorizado (R$ ${payload.limits.max_cumulative_offline_amount.toFixed(2)}). Conecte-se para sincronizar.`,
+        policy,
       };
     }
   }
@@ -569,6 +754,17 @@ export async function enqueueOfflineSale(salePayload: OfflineSalePayload): Promi
 }> {
   const companyId = await resolveOfflineCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
+
+  // Retry do enfileiramento da mesma operação: já está na fila, retorna
+  // sem contar a própria operação de novo nos limites/estoque.
+  if (salePayload.client_operation_id) {
+    const existing = (await listOfflineQueue()).find(
+      (q) => q.client_operation_id === salePayload.client_operation_id,
+    );
+    if (existing) {
+      return { clientOperationId: existing.client_operation_id, terminalId: existing.terminal_id };
+    }
+  }
 
   const saleTotal = Number(salePayload.total || 0);
   const subtotal = Number(salePayload.subtotal || saleTotal + Number(salePayload.discount || 0));
@@ -585,19 +781,33 @@ export async function enqueueOfflineSale(salePayload: OfflineSalePayload): Promi
     throw new Error(allowance.reason || "Operação offline bloqueada pela política da empresa.");
   }
 
-  const rawMethod = String(salePayload.payment_method || "").toLowerCase();
-  if (rawMethod === "pix_auto" || salePayload.auto_confirm_pix === true) {
-    assertOperationAllowedOffline("pix_auto_confirm");
-  }
-  if (salePayload.emit_fiscal === true) {
-    assertOperationAllowedOffline("fiscal_emission_no_contingency");
+  // 38.18: offline nunca confirma pagamento/fiscal externo. Pix
+  // automático, gateway online e emissão fiscal são bloqueados; o que
+  // entra na fila é registro manual pendente de conferência.
+  const normalizedPayment = normalizeOfflinePayment({
+    paymentMethod: salePayload.payment_method,
+    payments: salePayload.payments,
+    autoConfirmPix: salePayload.auto_confirm_pix,
+    emitFiscal: salePayload.emit_fiscal,
+    mode: "enqueue",
+  });
+  if (!normalizedPayment.allowed) {
+    throw new Error(normalizedPayment.blockedReasons[0]);
   }
 
   const clientOperationId = salePayload.client_operation_id || crypto.randomUUID();
   const info = await getOfflineEngineInfo();
   const authJti = allowance.policy.signed_token.payload.jti;
-  const enrichedPayload = {
+  const reservedStockBuffer = allowance.policy.signed_token.payload.limits.reserved_stock_buffer;
+  const operatorId = allowance.policy.user_id;
+  const enrichedPayload: OfflineSalePayload = {
     ...salePayload,
+    payment_method: normalizedPayment.paymentMethod,
+    payments: normalizedPayment.payments as PaymentSplitItem[],
+    auto_confirm_pix: false,
+    emit_fiscal: false,
+    payment_confirmation: normalizedPayment.paymentConfirmation,
+    fiscal_emission: normalizedPayment.fiscalEmission,
     company_id: companyId,
     terminal_id: info.terminalId,
     operator_id: allowance.policy.user_id,
@@ -606,7 +816,31 @@ export async function enqueueOfflineSale(salePayload: OfflineSalePayload): Promi
     offline_created_at: salePayload.offline_created_at || new Date().toISOString(),
   };
 
+  // Política de estoque offline (38.18): saldo local = disponível do
+  // catálogo em cache − comprometido na fila não sincronizada − buffer.
+  // Reavaliada com a fila relida no momento da gravação para duas vendas
+  // sequenciais não consumirem o mesmo saldo.
+  const assertLocalStock = async (queue: OfflineQueueItem[]) => {
+    if (queue.some((q) => q.client_operation_id === clientOperationId)) return;
+    const catalog = await getCachedOfflineCatalog();
+    const evaluation = evaluateOfflineStock({
+      items: enrichedPayload.items || [],
+      catalogProducts: catalog.products,
+      catalogVariants: catalog.variants,
+      queue,
+      reservedStockBuffer,
+      excludeOperationId: clientOperationId,
+    });
+    if (!evaluation.allowed) {
+      throw new Error(evaluation.message || "Estoque offline insuficiente.");
+    }
+  };
+
   if (window.nexaOffline?.isElectron) {
+    // A ponte Electron não expõe trava: a rechecagem usa a fila relida
+    // imediatamente antes de enfileirar (processo desktop único por
+    // terminal é a premissa; duplicidade é protegida no servidor).
+    await assertLocalStock(await listOfflineQueue());
     const res = await window.nexaOffline.enqueueOperation({
       client_operation_id: clientOperationId,
       company_id: companyId,
@@ -616,25 +850,29 @@ export async function enqueueOfflineSale(salePayload: OfflineSalePayload): Promi
     return { clientOperationId, terminalId: res.terminalId };
   }
 
-  const queue = await listOfflineQueue();
-  if (!queue.some((q) => q.client_operation_id === clientOperationId)) {
-    queue.push({
-      client_operation_id: clientOperationId,
-      company_id: companyId,
-      terminal_id: info.terminalId,
-      operator_id: allowance.policy.user_id,
-      offline_auth_jti: authJti,
-      operation_type: "sale",
-      payload: enrichedPayload,
-      status: "pending",
-      attempts: 0,
-      next_retry_at: null,
-      last_error: null,
-      created_at: new Date().toISOString(),
-      synced_at: null,
-    });
-    await idbSet(`queue_${companyId}`, queue);
-  }
+  await withWebQueueLock(async () => {
+    const queue = await listOfflineQueue();
+    await assertLocalStock(queue);
+    if (!queue.some((q) => q.client_operation_id === clientOperationId)) {
+      queue.push({
+        client_operation_id: clientOperationId,
+        company_id: companyId,
+        terminal_id: info.terminalId,
+        operator_id: operatorId,
+        offline_auth_jti: authJti,
+        operation_type: "sale",
+        payload: enrichedPayload,
+        status: "pending",
+        attempts: 0,
+        next_retry_at: null,
+        last_error: null,
+        created_at: new Date().toISOString(),
+        synced_at: null,
+        sync_lease: null,
+      });
+      await idbSet(`queue_${companyId}`, queue);
+    }
+  });
   return { clientOperationId, terminalId: info.terminalId };
 }
 async function markQueueItem(
@@ -648,25 +886,83 @@ async function markQueueItem(
     await window.nexaOffline.updateQueueStatus(clientOperationId, status, lastError);
     return;
   }
-  const queue = await listOfflineQueue();
-  const updated = queue.map((item) => {
-    if (item.client_operation_id !== clientOperationId) return item;
-    const nextAttempts = incrementAttempt ? item.attempts + 1 : item.attempts;
-    const backoffMs = Math.min(30 * 60 * 1000, Math.pow(2, nextAttempts) * 5000);
-    return {
-      ...item,
-      status,
-      attempts: nextAttempts,
-      next_retry_at:
-        status === "temp_failure" ? new Date(Date.now() + backoffMs).toISOString() : null,
-      last_error: lastError,
-      synced_at:
-        status === "synced" || status === "duplicate_ignored"
-          ? new Date().toISOString()
-          : item.synced_at,
-    };
+  await withWebQueueLock(async () => {
+    const queue = await listOfflineQueue();
+    const updated = queue.map((item) => {
+      if (item.client_operation_id !== clientOperationId) return item;
+      const nextAttempts = incrementAttempt ? item.attempts + 1 : item.attempts;
+      const backoffMs = Math.min(30 * 60 * 1000, Math.pow(2, nextAttempts) * 5000);
+      return {
+        ...item,
+        status,
+        attempts: nextAttempts,
+        next_retry_at:
+          status === "temp_failure" ? new Date(Date.now() + backoffMs).toISOString() : null,
+        last_error: lastError,
+        // Sair de `syncing` libera o lease; o próximo claim grava um novo.
+        sync_lease: status === "syncing" ? item.sync_lease : null,
+        synced_at:
+          status === "synced" || status === "duplicate_ignored"
+            ? new Date().toISOString()
+            : item.synced_at,
+      };
+    });
+    await idbSet(`queue_${companyId}`, updated);
   });
-  await idbSet(`queue_${companyId}`, updated);
+}
+
+/**
+ * Claim de um item antes da chamada ao servidor (38.18).
+ *
+ * Web/IndexedDB: relê a fila sob trava entre abas, confere o lease e grava
+ * `syncing` + lease (dono deste processo, expiração) atomicamente em
+ * relação às outras abas. Lease vigente de outro processo => claim negado
+ * (retorna `false`, item não é roubado). Item legado `syncing` sem lease
+ * ou com lease expirado é recuperado aqui.
+ *
+ * Electron: a ponte `window.nexaOffline` só expõe
+ * `updateQueueStatus(id, status, lastError)` — não há como persistir
+ * dono/expiração do lease no desktop com a ponte atual, e este código não
+ * finge que há. Por isso, item desktop já em `syncing` só é recuperado em
+ * sincronização manual explícita (`forceManual`, decisão do operador);
+ * na automática ele é preservado, pois pode pertencer a outro processo.
+ * A idempotência por `client_operation_id` protege a duplicidade quando a
+ * recuperação reenvia uma venda que o servidor já registrou.
+ */
+async function claimQueueItem(
+  companyId: string,
+  op: OfflineQueueItem,
+  forceManual: boolean,
+): Promise<boolean> {
+  if (window.nexaOffline?.isElectron) {
+    if (op.status === "syncing" && !forceManual) return false;
+    await window.nexaOffline.updateQueueStatus(op.client_operation_id, "syncing", null);
+    return true;
+  }
+  return withWebQueueLock(async () => {
+    const queue = await listOfflineQueue();
+    const current = queue.find((q) => q.client_operation_id === op.client_operation_id);
+    if (!current) return false;
+    const nowMs = Date.now();
+    const claimable =
+      ["pending", "temp_failure", "error"].includes(current.status) ||
+      (current.status === "manual_review" && forceManual) ||
+      canRecoverSyncingItem(current, nowMs, SYNC_OWNER_ID);
+    if (!claimable) return false;
+    const updated = queue.map((item) =>
+      item.client_operation_id === op.client_operation_id
+        ? {
+            ...item,
+            status: "syncing" as OfflineQueueStatus,
+            last_error: null,
+            next_retry_at: null,
+            sync_lease: createSyncLease(SYNC_OWNER_ID, nowMs),
+          }
+        : item,
+    );
+    await idbSet(`queue_${companyId}`, updated);
+    return true;
+  });
 }
 
 let syncInProgress = false;
@@ -676,35 +972,122 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
   duplicates: number;
   conflicts: number;
   failed: number;
+  /** Itens presos em `syncing` recuperados nesta rodada (38.18). */
+  recovered: number;
+  manualReview: number;
 }> {
-  if (!navigator.onLine || syncInProgress) {
-    return { synced: 0, duplicates: 0, conflicts: 0, failed: 0 };
-  }
+  const empty = {
+    synced: 0,
+    duplicates: 0,
+    conflicts: 0,
+    failed: 0,
+    recovered: 0,
+    manualReview: 0,
+  };
+  if (!navigator.onLine || syncInProgress) return empty;
 
   const companyId = await resolveOfflineCompanyId();
-  if (!companyId) return { synced: 0, duplicates: 0, conflicts: 0, failed: 0 };
+  if (!companyId) return empty;
 
   syncInProgress = true;
   let synced = 0;
   let duplicates = 0;
   let conflicts = 0;
   let failed = 0;
+  let recovered = 0;
+  let manualReview = 0;
 
   try {
     const queue = await listOfflineQueue();
     const nowMs = Date.now();
+    // Elegíveis incluem `syncing` recuperável (legado sem lease ou lease
+    // expirado) e, só na ação manual, `manual_review`. No Electron, item
+    // `syncing` sem lease persistível só entra na rodada manual — o claim
+    // abaixo aplica essa regra; aqui ele é pré-selecionado para isso.
     const eligible = queue.filter((q) => {
-      if (!["pending", "temp_failure", "error"].includes(q.status)) return false;
-      if (!forceManual && q.next_retry_at && new Date(q.next_retry_at).getTime() > nowMs) {
-        return false;
-      }
-      return true;
+      if (window.nexaOffline?.isElectron && q.status === "syncing") return forceManual;
+      return isEligibleForOfflineSync(q, nowMs, {
+        forceManual,
+        currentOwnerId: SYNC_OWNER_ID,
+      });
     });
 
     for (const op of eligible) {
-      await markQueueItem(companyId, op.client_operation_id, "syncing", null, false);
+      // Claim antes de qualquer chamada ao servidor: grava dono/expiração
+      // (web) ou marca `syncing` (Electron). Lease vigente de outro
+      // processo => item preservado, sem roubo e sem contar como falha.
+      let claimed = false;
+      try {
+        claimed = await claimQueueItem(companyId, op, forceManual);
+      } catch {
+        failed++;
+        continue;
+      }
+      if (!claimed) continue;
+      if (op.status === "syncing") recovered++;
 
       try {
+        // Fecha a reconciliação conferindo divergência e log antes de
+        // marcar o item: erro em qualquer leitura/gravação mantém o item
+        // para retry idempotente, nunca esconde conflito como `synced`.
+        const finalizeReconciliation = async (replay: boolean) => {
+          const { data: divergences, error: divergenceError } = await supabase
+            .from("offline_stock_divergences")
+            .select("product_name, central_stock_at_sync, sold_offline_qty")
+            .eq("company_id", companyId)
+            .eq("client_operation_id", op.client_operation_id)
+            .eq("resolution_status", "pending_review");
+          if (divergenceError) throw divergenceError;
+
+          const conflictItems = divergences || [];
+          const hasConflict = conflictItems.length > 0;
+          const conflictSummary = hasConflict
+            ? conflictItems
+                .map(
+                  (c) =>
+                    `${c.product_name}: central (${c.central_stock_at_sync}) < vendido offline (${c.sold_offline_qty})`,
+                )
+                .join(" | ")
+            : null;
+
+          // Log idempotente: retry após falha de marcação local não
+          // duplica o registro de sincronização.
+          const { data: existingLog, error: existingLogError } = await supabase
+            .from("offline_sync_logs")
+            .select("id")
+            .eq("company_id", companyId)
+            .eq("client_operation_id", op.client_operation_id)
+            .limit(1)
+            .maybeSingle();
+          if (existingLogError) throw existingLogError;
+          if (!existingLog) {
+            const { error: logError } = await supabase.from("offline_sync_logs").insert({
+              company_id: companyId,
+              terminal_id: op.terminal_id,
+              client_operation_id: op.client_operation_id,
+              operation_type: "sale",
+              status: hasConflict ? "conflict_stock" : "synced",
+              payload: op.payload as unknown as NonNullable<Json>,
+              conflict_details: conflictSummary,
+              resolution_status: hasConflict ? "pending_review" : "resolved",
+            });
+            if (logError) throw logError;
+          }
+
+          // Conflito prevalece sobre replay: venda já registrada com
+          // divergência pendente continua visível para tratamento
+          // autorizado, nunca vira `duplicate_ignored` silencioso.
+          const finalStatus: OfflineQueueStatus = hasConflict
+            ? "conflict"
+            : replay
+              ? "duplicate_ignored"
+              : "synced";
+          await markQueueItem(companyId, op.client_operation_id, finalStatus, conflictSummary);
+          if (hasConflict) conflicts++;
+          else if (replay) duplicates++;
+          else synced++;
+        };
+
         // 1. Prevenção de duplicidade pelo mesmo identificador permanente
         const { data: existingSale, error: existingError } = await supabase
           .from("sales")
@@ -715,8 +1098,7 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
         if (existingError) throw existingError;
 
         if (existingSale) {
-          await markQueueItem(companyId, op.client_operation_id, "duplicate_ignored");
-          duplicates++;
+          await finalizeReconciliation(true);
           continue;
         }
 
@@ -725,8 +1107,9 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
         // venda já aconteceu fisicamente, acima do disponível ela não é
         // rejeitada nem truncada — a divergência quantificada é gravada no
         // ledger e em offline_stock_divergences pelo próprio checkout.
+        // Sessão/terminal/operador originais do payload são preservados.
         const items: OfflineSaleItemPayload[] = op.payload?.items || [];
-        const paymentsList =
+        const rawPayments =
           Array.isArray(op.payload.payments) && op.payload.payments.length > 0
             ? op.payload.payments
             : [
@@ -735,6 +1118,16 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
                   amount: Number(op.payload.total || 0),
                 },
               ];
+        // Fila legada com método automático/confirmação de provedor é
+        // rebaixada para registro manual pendente de conferência: a
+        // sincronização nunca grava confirmação externa que não houve.
+        const normalizedPayment = normalizeOfflinePayment({
+          paymentMethod: op.payload.payment_method,
+          payments: rawPayments,
+          autoConfirmPix: op.payload.auto_confirm_pix,
+          emitFiscal: op.payload.emit_fiscal,
+          mode: "sync",
+        });
 
         const checkoutResult = await checkoutSaleV2({
           items: items.map((it) => ({
@@ -743,7 +1136,7 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
             qty: Number(it.quantity || 1),
             price: Number(it.unit_price || 0),
           })),
-          payments: paymentsList,
+          payments: normalizedPayment.payments as PaymentSplitItem[],
           discount: Number(op.payload.discount || 0),
           surcharge: Number(op.payload.surcharge || 0),
           delivery_fee: Number(op.payload.delivery_fee || 0),
@@ -762,66 +1155,35 @@ export async function syncPendingOfflineOperations(forceManual = false): Promise
           offline_created_at: op.payload.offline_created_at || op.created_at,
           offline_auth_jti: op.offline_auth_jti || op.payload.offline_auth_jti || null,
         });
-        if (checkoutResult.idempotent_replay) {
-          await markQueueItem(companyId, op.client_operation_id, "duplicate_ignored");
-          duplicates++;
-          continue;
-        }
 
-        // 3. Divergências registradas na transação definem o conflito.
-        const { data: divergences, error: divergenceError } = await supabase
-          .from("offline_stock_divergences")
-          .select("product_name, central_stock_at_sync, sold_offline_qty")
-          .eq("company_id", companyId)
-          .eq("client_operation_id", op.client_operation_id)
-          .eq("resolution_status", "pending_review");
-        if (divergenceError) throw divergenceError;
-
-        const conflictItems = divergences || [];
-        const hasConflict = conflictItems.length > 0;
-        const finalStatus: OfflineQueueStatus = hasConflict ? "conflict" : "synced";
-        const conflictSummary = hasConflict
-          ? conflictItems
-              .map(
-                (c) =>
-                  `${c.product_name}: central (${c.central_stock_at_sync}) < vendido offline (${c.sold_offline_qty})`,
-              )
-              .join(" | ")
-          : null;
-
-        const { error: logError } = await supabase.from("offline_sync_logs").insert({
-          company_id: companyId,
-          terminal_id: op.terminal_id,
-          client_operation_id: op.client_operation_id,
-          operation_type: "sale",
-          status: hasConflict ? "conflict_stock" : "synced",
-          payload: op.payload as unknown as NonNullable<Json>,
-          conflict_details: conflictSummary,
-          resolution_status: hasConflict ? "pending_review" : "resolved",
-        });
-        if (logError) throw logError;
-
-        // Somente marca como sincronizado após confirmação persistente no servidor
-        await markQueueItem(companyId, op.client_operation_id, finalStatus, conflictSummary);
-        if (hasConflict) conflicts++;
-        else synced++;
+        // 3. Divergências registradas na transação definem o conflito,
+        // inclusive no replay idempotente.
+        await finalizeReconciliation(Boolean(checkoutResult.idempotent_replay));
       } catch (err) {
         const nextAttempts = op.attempts + 1;
         const status: OfflineQueueStatus = nextAttempts >= 8 ? "manual_review" : "temp_failure";
-        await markQueueItem(
-          companyId,
-          op.client_operation_id,
-          status,
-          (err as { message?: string } | null)?.message || "Falha temporária de rede",
-        );
+        try {
+          await markQueueItem(
+            companyId,
+            op.client_operation_id,
+            status,
+            (err as { message?: string } | null)?.message || "Falha temporária de rede",
+          );
+        } catch {
+          // Marcação local falhou: o item fica em `syncing` com lease e é
+          // recuperado após a expiração; a idempotência protege o retry.
+        }
+        if (status === "manual_review") manualReview++;
         failed++;
       }
     }
 
-    await refreshOfflineLicenseAndCatalog();
+    // Atualizar licença/catálogo é best-effort: falha aqui não invalida a
+    // sincronização já confirmada item a item.
+    await refreshOfflineLicenseAndCatalog().catch(() => {});
   } finally {
     syncInProgress = false;
   }
 
-  return { synced, duplicates, conflicts, failed };
+  return { synced, duplicates, conflicts, failed, recovered, manualReview };
 }
