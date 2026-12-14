@@ -250,9 +250,9 @@ describe("38.15 — condição por item e efeitos por método", () => {
 
 describe("38.15 — schema da reversão", () => {
   const base = {
-    saleId: "11111111-1111-1111-1111-111111111111",
+    saleId: "11111111-1111-4111-8111-111111111111",
     reason: "Cliente desistiu",
-    idempotencyKey: "22222222-2222-2222-2222-222222222222",
+    idempotencyKey: "22222222-2222-4222-8222-222222222222",
   };
 
   it("devolução exige itens com condição", () => {
@@ -263,7 +263,7 @@ describe("38.15 — schema da reversão", () => {
       managerPin: "1234",
       items: [
         {
-          sale_item_id: "33333333-3333-3333-3333-333333333333",
+          sale_item_id: "33333333-3333-4333-8333-333333333333",
           quantity: 1,
           condition: "danificado",
         },

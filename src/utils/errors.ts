@@ -12,7 +12,7 @@ const ERROR_TRANSLATIONS: Array<[RegExp, string]> = [
 
 export function formatAppError(error: unknown): string {
   if (error instanceof ZodError) {
-    return error.errors[0]?.message || "Dados inválidos no formulário.";
+    return error.issues[0]?.message || "Dados inválidos no formulário.";
   }
 
   let rawMessage = "Erro inesperado ao processar a operação.";

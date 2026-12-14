@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const paymentMethodSchema = z.enum(["dinheiro", "pix", "debito", "credito"], {
-  errorMap: () => ({ message: "Forma de pagamento inválida." }),
+  error: "Forma de pagamento inválida.",
 });
 
 export const finalizeSaleSchema = z
