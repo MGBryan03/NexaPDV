@@ -298,9 +298,14 @@ export function evaluateFeatureAccess(
     case "parcial":
       // Autorização individual registrada é obrigatória em qualquer canal;
       // pertencer ao pilot NÃO concede módulo parcial (pré-piloto §4.2).
-      // nexa_connect respeita também o plano.
+      // Revisão 2 §5.3: crm/operacoes podem ser auto-habilitados pelo
+      // proprietário (compatibilidade do onboarding), mas SÓ dentro do
+      // plano contratado — como nexa_connect, respeitam o plano. Plano
+      // não consultado (planModules undefined) não bloqueia aqui; o
+      // banco (company_feature_enabled_mode) é a autoridade final.
       checks.moduleEnabled = enabled.has(id);
-      if (id === "nexa_connect" && !checks.planAllows) checks.moduleEnabled = false;
+      if (["nexa_connect", "crm", "operacoes"].includes(id) && !checks.planAllows)
+        checks.moduleEnabled = false;
       break;
     case "piloto":
       checks.channelAllows = ctx.channel === "pilot";

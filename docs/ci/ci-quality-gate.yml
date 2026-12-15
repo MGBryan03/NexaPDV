@@ -16,8 +16,16 @@
 #        é ignorado e o gate reprova a aprovação comercial;
 #      - Variables: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (chave
 #        pública anon/publishable do projeto de HOMOLOGAÇÃO) e
-#        VITE_SUPABASE_PROJECT_REF (ref desse projeto; staging não pode
-#        ser o projeto de produção — check-env bloqueia).
+#        VITE_SUPABASE_PROJECT_REF (ref desse projeto). Revisão 2 §5.1:
+#        homologação é um TERCEIRO projeto isolado — staging não pode
+#        ser o oficial de produção (ynmigmkgvcdlzwhcoejn) nem o de
+#        desenvolvimento (egfnckltqroptiefzacz); check-env bloqueia.
+#        As mesmas variáveis alimentam o build staging E o job
+#        Playwright (§5.4), que sobe o próprio Vite.
+#      - Variables de PRODUÇÃO (só desktop-windows/release):
+#        PROD_VITE_SUPABASE_URL=https://ynmigmkgvcdlzwhcoejn.supabase.co,
+#        PROD_VITE_SUPABASE_ANON_KEY (anon/publishable do oficial) e
+#        PROD_VITE_SUPABASE_PROJECT_REF=ynmigmkgvcdlzwhcoejn.
 #   4. GitHub > Settings > Environments > New environment:
 #      nome exato "commercial-approval"; marque "Required reviewers" e
 #      adicione você (Miguel); em "Deployment branches" limite a main e
@@ -116,8 +124,13 @@ jobs:
       # Concorrência verdadeira: PostgreSQL real descartável com clientes
       # paralelos. Dependências fixadas no lockfile (auditoria §5) —
       # nada de install dinâmico no CI.
+      # Revisão 2 §5.4: pipefail — o tee não pode mascarar a falha do
+      # teste de concorrência (exit code é o do node, não o do tee).
       - name: Concorrência em PostgreSQL real (70 cenários)
-        run: node scripts/phase39-real-pg-concurrency.mjs | tee concurrency-report.txt
+        shell: bash
+        run: |
+          set -o pipefail
+          node scripts/phase39-real-pg-concurrency.mjs | tee concurrency-report.txt
       - name: Relatório banco/concorrência
         if: always()
         uses: actions/upload-artifact@v4
@@ -131,6 +144,14 @@ jobs:
     name: Playwright (rotas públicas, viewports, fluxo autenticado se houver credencial)
     runs-on: ubuntu-latest
     env:
+      # Revisão 2 §5.4: o Playwright sobe o próprio servidor Vite, então
+      # recebe as MESMAS variáveis Supabase de homologação do build
+      # staging — sem elas o app sobe sem credencial e o fluxo
+      # autenticado não roda de verdade.
+      VITE_APP_ENV: staging
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+      VITE_SUPABASE_PROJECT_REF: ${{ vars.VITE_SUPABASE_PROJECT_REF }}
       E2E_USER_EMAIL: ${{ secrets.E2E_USER_EMAIL }}
       E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
     steps:

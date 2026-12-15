@@ -24,17 +24,26 @@ describe("Auditoria v1.20.0 §4.7 — env fail-fast", () => {
   });
 
   it("produção válida passa; desenvolvimento mantém conveniência rotulada", () => {
-    // Pré-piloto 4.5: produção só o projeto autorizado + chave pública.
+    // Pré-piloto 4.5 + Revisão 2 §5.1: produção só o projeto OFICIAL
+    // (ynmigmkgvcdlzwhcoejn); egfn é desenvolvimento e é rejeitado
+    // como produção.
     expect(
+      validateEnvConfig({
+        appEnv: "production",
+        supabaseUrl: "https://ynmigmkgvcdlzwhcoejn.supabase.co",
+        supabaseAnonKey: "sb_publishable_abc123def456",
+      }),
+    ).toEqual({
+      supabaseUrl: "https://ynmigmkgvcdlzwhcoejn.supabase.co",
+      supabaseAnonKey: "sb_publishable_abc123def456",
+    });
+    expect(() =>
       validateEnvConfig({
         appEnv: "production",
         supabaseUrl: "https://egfnckltqroptiefzacz.supabase.co",
         supabaseAnonKey: "sb_publishable_abc123def456",
       }),
-    ).toEqual({
-      supabaseUrl: "https://egfnckltqroptiefzacz.supabase.co",
-      supabaseAnonKey: "sb_publishable_abc123def456",
-    });
+    ).toThrow(/não é o projeto de produção autorizado/);
     expect(validateEnvConfig({ appEnv: "development" }).supabaseUrl).toBe("https://supabase.co");
   });
 });

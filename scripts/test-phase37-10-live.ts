@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
 
+// Projeto de DESENVOLVIMENTO (egfn) — nunca o oficial de produção (Revisão 2 §5.1).
 const SUPABASE_URL = "https://" + "egfnckltqroptiefzacz" + ".supabase.co";
 const SERVICE_KEY = process.env.DEV_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const API_BASE = `${SUPABASE_URL}/functions/v1/nexapdv-api`;

@@ -178,3 +178,48 @@ sozinhas a existência do backup).
   `desktop:dist` e `desktop:publish` (este último bloqueado:
   distribuição manual, item 10); publicação sem `VITE_APP_ENV`
   explícito não assume development.
+
+## Auditoria Revisão 2 — Unidade C (§5.1–§5.4, 15/12/2026)
+
+- **§5.1 Ambientes (bloqueio de publicação corrigido):** o validador
+  identificava o Supabase de desenvolvimento como produção. Agora:
+  `production` = `ynmigmkgvcdlzwhcoejn` (oficial, Bar do Naldo);
+  `development` = `egfnckltqroptiefzacz` (aceito só como development);
+  `staging` = terceiro projeto isolado com `VITE_SUPABASE_PROJECT_REF`
+  explícito, diferente dos dois. Espelhado em `src/lib/env.ts` e
+  `scripts/check-env.mjs`, com os cinco cenários testados (dev como
+  produção rejeitado; oficial como produção aceito; dev como
+  development aceito; dev como staging rejeitado; oficial como
+  development/staging rejeitado). `check-env --probe` faz verificação
+  de conectividade somente leitura (GET `/rest/v1/` com a chave
+  pública, exige HTTP 200) atrás de flag explícita; sem a flag,
+  nenhuma rede é acessada e o build offline não quebra.
+  `.env.example`, `supabase/config.toml` (egfn = desenvolvimento,
+  documentado) e variáveis dos workflows atualizados.
+- **§5.2 Offline:** migration `202612150006` — venda
+  `synced_from_offline` só entra com autorização offline registrada
+  válida (mesma empresa, mesmo terminal, mesmo usuário, jti existente
+  e não revogado, venda criada dentro da janela de validade, terminal
+  provisionado ativo, `client_operation_id` presente). Sem autorização,
+  terminal de outra empresa, jti adulterado ou venda nova disfarçada
+  (inclusive via service_role): bloqueado. Replay não duplica.
+  Empresa suspensa com vendas legítimas pendentes: preserva e
+  reconcilia. Superadmin total preservado.
+- **§5.3 Somente consulta:** com licença suspensa/vencida, consulta/
+  exportação/reconciliação seguem; UPDATE de preço/campos comerciais
+  de produtos e variantes, UPDATE em clientes, avanço de pedidos
+  (segmento/compra; cancelar é reconciliação) e ajuste de estoque
+  (`adjust_stock` com assert explícito) são bloqueados no banco, em
+  defesa em profundidade sobre RLS/gates de INSERT existentes.
+  **Decisão CRM/operacoes:** a auto-habilitação pelo proprietário
+  permanece (compatibilidade do onboarding), mas `crm`/`operacoes`
+  só operam dentro do plano contratado (`allowed_modules`), no banco
+  e no front — plano sem o módulo bloqueia mesmo auto-habilitado.
+  Quem vende mesas/comandas precisa incluir `operacoes` no plano.
+- **§5.4 CI:** job Playwright recebe as variáveis Supabase de
+  homologação (mesmas do build staging) em `docs/ci/` e
+  `.github/workflows/`; comando de concorrência com `set -o pipefail`
+  para o `tee` não mascarar falha. Passo exato do Miguel (secrets,
+  variables de homologação/produção, environment
+  `commercial-approval` com required reviewers, required checks)
+  documentado no cabeçalho do workflow.

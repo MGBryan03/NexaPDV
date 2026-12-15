@@ -1,3 +1,8 @@
+# Auditoria Revisão 2 §5.1: egfnckltqroptiefzacz é o projeto de
+# DESENVOLVIMENTO (migrations/testes). O projeto OFICIAL de produção
+# (Bar do Naldo/Hostinger) é ynmigmkgvcdlzwhcoejn — nunca aplicar
+# migrations nele sem inventário/backup/homologação prévios, e nunca
+# rotular o egfn como production/staging (check-env bloqueia).
 project_id = "egfnckltqroptiefzacz"
 
 # Fase 38.12: o processador da Outbox é chamado server-to-server

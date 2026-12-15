@@ -36,7 +36,12 @@ const labels: Record<AppEnvironment, string> = {
  *   (e o build que prerenderiza). Desenvolvimento mantém conveniência
  *   explícita e rotulada apenas quando nada é informado.
  */
-export const AUTHORIZED_PRODUCTION_SUPABASE_REF = "egfnckltqroptiefzacz";
+// Auditoria Revisão 2 §5.1 (15/12/2026): o projeto oficial (Bar do
+// Naldo/Hostinger) é o de PRODUÇÃO; o egfn é DESENVOLVIMENTO e nunca
+// pode ser rotulado production nem staging. Staging exige um terceiro
+// projeto isolado, declarado explicitamente.
+export const AUTHORIZED_PRODUCTION_SUPABASE_REF = "ynmigmkgvcdlzwhcoejn";
+export const DEVELOPMENT_SUPABASE_REF = "egfnckltqroptiefzacz";
 
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
   const parts = token.split(".");
@@ -78,6 +83,22 @@ export function validateEnvConfig(input: {
   }
 
   if (input.appEnv === "development") {
+    // §5.1: desenvolvimento aceita o projeto egfn (ou local/outro de
+    // dev), mas NUNCA o oficial de produção.
+    const devMatch = url.match(/^https:\/\/([a-z0-9]{20})\.supabase\.co/);
+    const devRef = devMatch ? devMatch[1] : "";
+    if (
+      devRef === AUTHORIZED_PRODUCTION_SUPABASE_REF ||
+      declaredRef === AUTHORIZED_PRODUCTION_SUPABASE_REF
+    ) {
+      problems.push(
+        "development não pode apontar para o projeto Supabase oficial de produção " +
+          `(${AUTHORIZED_PRODUCTION_SUPABASE_REF}); use o projeto de desenvolvimento (${DEVELOPMENT_SUPABASE_REF})`,
+      );
+    }
+    if (devRef && declaredRef && declaredRef !== devRef) {
+      problems.push("VITE_SUPABASE_PROJECT_REF não confere com o projeto da VITE_SUPABASE_URL");
+    }
     if (problems.length > 0) {
       throw new Error(
         `[env] Configuração insegura: ${problems.join("; ")}. Publicação bloqueada (pré-piloto §4.5).`,
@@ -123,7 +144,13 @@ export function validateEnvConfig(input: {
         );
       }
       if (urlRef === AUTHORIZED_PRODUCTION_SUPABASE_REF) {
-        problems.push("staging não pode apontar para o projeto Supabase de produção");
+        problems.push("staging não pode apontar para o projeto Supabase oficial de produção");
+      }
+      if (urlRef === DEVELOPMENT_SUPABASE_REF) {
+        problems.push(
+          "staging não pode apontar para o projeto Supabase de desenvolvimento " +
+            `(${DEVELOPMENT_SUPABASE_REF}); homologação exige projeto isolado próprio`,
+        );
       }
     }
   }

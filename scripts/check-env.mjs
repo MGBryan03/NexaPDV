@@ -9,16 +9,27 @@
  *   node scripts/check-env.mjs --publication        # exige VITE_APP_ENV
  *                                                   # staging|production
  *   node scripts/check-env.mjs --publication --env staging
+ *   node scripts/check-env.mjs --probe   # + conectividade somente leitura
+ *
+ * Sem --probe NENHUMA rede é acessada (build offline não quebra). Com
+ * --probe, faz um GET somente leitura em <url>/rest/v1/ com a chave
+ * pública (apikey) e exige HTTP 200: comprova que a credencial pertence
+ * ao projeto declarado, sem gravar dado nenhum.
  *
  * Publicação NUNCA assume development: ambiente ausente ou development
  * em comando de distribuição bloqueia. Identidade do projeto Supabase,
  * categoria da chave pública (anon/publishable) e ausência de segredo
  * em variável VITE_* são validados; URL fictícia + chave inválida falha.
  */
-const AUTHORIZED_PRODUCTION_SUPABASE_REF = "egfnckltqroptiefzacz";
+// Auditoria Revisão 2 §5.1: oficial (Bar do Naldo) = produção;
+// egfn = desenvolvimento, nunca production/staging; staging = terceiro
+// projeto isolado declarado explicitamente.
+const AUTHORIZED_PRODUCTION_SUPABASE_REF = "ynmigmkgvcdlzwhcoejn";
+const DEVELOPMENT_SUPABASE_REF = "egfnckltqroptiefzacz";
 
 const args = process.argv.slice(2);
 const publication = args.includes("--publication");
+const probe = args.includes("--probe");
 const envArgIndex = args.indexOf("--env");
 const envArg = envArgIndex >= 0 ? String(args[envArgIndex + 1] || "") : "";
 const rawEnv = (envArg || process.env.VITE_APP_ENV || "").trim().toLowerCase();
@@ -70,6 +81,23 @@ if (jwt && jwt.role === "service_role") {
   problems.push("VITE_SUPABASE_ANON_KEY é service_role; use a chave pública (anon/publishable)");
 }
 
+if (appEnv === "development") {
+  const devMatch = url.match(/^https:\/\/([a-z0-9]{20})\.supabase\.co/);
+  const devRef = devMatch ? devMatch[1] : "";
+  if (
+    devRef === AUTHORIZED_PRODUCTION_SUPABASE_REF ||
+    declaredRef === AUTHORIZED_PRODUCTION_SUPABASE_REF
+  ) {
+    problems.push(
+      "development não pode apontar para o projeto Supabase oficial de produção " +
+        `(${AUTHORIZED_PRODUCTION_SUPABASE_REF}); use o projeto de desenvolvimento (${DEVELOPMENT_SUPABASE_REF})`,
+    );
+  }
+  if (devRef && declaredRef && declaredRef !== devRef) {
+    problems.push("VITE_SUPABASE_PROJECT_REF não confere com o projeto da VITE_SUPABASE_URL");
+  }
+}
+
 if (appEnv === "staging" || appEnv === "production") {
   let parsed = null;
   try {
@@ -105,7 +133,13 @@ if (appEnv === "staging" || appEnv === "production") {
         );
       }
       if (urlRef === AUTHORIZED_PRODUCTION_SUPABASE_REF) {
-        problems.push("staging não pode apontar para o projeto Supabase de produção");
+        problems.push("staging não pode apontar para o projeto Supabase oficial de produção");
+      }
+      if (urlRef === DEVELOPMENT_SUPABASE_REF) {
+        problems.push(
+          "staging não pode apontar para o projeto Supabase de desenvolvimento " +
+            `(${DEVELOPMENT_SUPABASE_REF}); homologação exige projeto isolado próprio`,
+        );
       }
     }
   }
@@ -139,6 +173,32 @@ if (problems.length > 0) {
       `${problems.join("; ")} (pré-piloto §4.5).`,
   );
   process.exit(1);
+}
+if (probe) {
+  if (!url || !key) {
+    console.error("[env] --probe exige VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY.");
+    process.exit(1);
+  }
+  try {
+    const res = await fetch(`${url.replace(/\/$/, "")}/rest/v1/`, {
+      method: "GET",
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status !== 200) {
+      console.error(
+        `[env] --probe falhou: GET /rest/v1/ respondeu HTTP ${res.status}; ` +
+          "a chave pública não foi aceita pelo projeto declarado.",
+      );
+      process.exit(1);
+    }
+    console.log("[env] --probe ok: projeto respondeu e aceitou a chave pública (somente leitura).");
+  } catch (err) {
+    console.error(
+      `[env] --probe falhou: sem resposta do projeto (${err?.name || "erro de rede"}).`,
+    );
+    process.exit(1);
+  }
 }
 console.log(
   `[env] ok (${appEnv || "development — apenas local, não publicável"}${publication ? ", publicação" : ""})`,

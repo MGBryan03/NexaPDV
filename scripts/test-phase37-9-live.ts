@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
+// Projeto de DESENVOLVIMENTO (egfn) — nunca o oficial de produção (Revisão 2 §5.1).
 const SUPABASE_URL = "https://" + "egfnckltqroptiefzacz" + ".supabase.co";
 const SERVICE_ROLE_KEY = process.env.DEV_SERVICE_ROLE_KEY || "";
 

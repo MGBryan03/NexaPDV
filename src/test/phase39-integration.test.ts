@@ -773,9 +773,28 @@ describe("Pré-piloto §4.2 (U2) — feature gates nas operações (SQL)", () =>
       );
       expect(num(rows[0].c)).toBeGreaterThan(0);
       // Venda já realizada offline e sincronizada depois: reconciliação.
+      // Revisão 2 §5.2: exige autorização offline registrada válida
+      // (terminal provisionado + jti da mesma empresa/terminal/usuário).
+      await asService();
+      await query(
+        `INSERT INTO public.offline_terminals (company_id, terminal_id, status)
+         VALUES ('${COMPANY_A}', 'TERM-39', 'active')
+         ON CONFLICT (company_id, terminal_id) DO UPDATE SET status = 'active'`,
+      );
+      const auth39 = await one(
+        `INSERT INTO public.offline_authorizations
+           (company_id, user_id, terminal_id, expires_at, signature)
+         VALUES ('${COMPANY_A}', '${USER_A}', 'TERM-39', now() + interval '12 hours', 'sig-39')
+         RETURNING jti`,
+      );
+      await asUser(USER_A);
       const synced = await one(
-        `INSERT INTO public.sales (company_id, user_id, number, total, payment_method, synced_from_offline)
-         VALUES ('${COMPANY_A}', '${USER_A}', 999001, 10, 'dinheiro', true) RETURNING id`,
+        `INSERT INTO public.sales (company_id, user_id, number, total, payment_method,
+           synced_from_offline, client_operation_id, offline_terminal_id,
+           offline_auth_jti, offline_created_at)
+         VALUES ('${COMPANY_A}', '${USER_A}', 999001, 10, 'dinheiro', true,
+           '99999999-9999-4999-8999-999999999901', 'TERM-39', '${auth39.jti}', now())
+         RETURNING id`,
       );
       expect(synced.id).toBeTruthy();
       // Sem delete: apagar registro anterior com licença suspensa é
