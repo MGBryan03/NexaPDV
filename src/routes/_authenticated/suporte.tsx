@@ -98,28 +98,31 @@ function SuportePage() {
         };
       }
 
-      const { data: comp } = await supabase
-        .from("companies")
-        .select("plan_code, enabled_modules, fiscal_enabled")
-        .eq("id", profile.company_id)
-        .maybeSingle();
+      // companies não tem plan_code/fiscal_enabled: plano vem da
+      // assinatura e fiscal só é acessível ao superadmin (política
+      // única). Selecionar coluna inexistente quebrava esta leitura.
+      const [{ data: comp }, { data: sub }] = await Promise.all([
+        supabase
+          .from("companies")
+          .select("enabled_modules")
+          .eq("id", profile.company_id)
+          .maybeSingle(),
+        supabase
+          .from("saas_subscriptions")
+          .select("plan_code")
+          .eq("company_id", profile.company_id)
+          .maybeSingle(),
+      ]);
 
-      // plan_code/fiscal_enabled ainda não constam nos tipos gerados de companies.
-      const companyAccess = comp as unknown as {
-        plan_code?: string | null;
-        fiscal_enabled?: boolean | null;
-        enabled_modules?: unknown;
-      } | null;
-
-      const mods: string[] = Array.isArray(companyAccess?.enabled_modules)
-        ? (companyAccess.enabled_modules as string[])
+      const mods: string[] = Array.isArray(comp?.enabled_modules)
+        ? (comp.enabled_modules as string[])
         : [];
 
       return {
         isSuperadmin,
-        planCode: String(companyAccess?.plan_code || "essencial").toLowerCase(),
-        hasSegmentOps: mods.includes("segment_ops"),
-        fiscalIncluded: Boolean(companyAccess?.fiscal_enabled || mods.includes("fiscal")),
+        planCode: String(sub?.plan_code || "essencial").toLowerCase(),
+        hasSegmentOps: mods.includes("segment_ops") || mods.includes("operacoes"),
+        fiscalIncluded: isSuperadmin,
       };
     },
   });

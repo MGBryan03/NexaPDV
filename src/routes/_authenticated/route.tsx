@@ -57,6 +57,7 @@ import {
 } from "@/components/ui/dialog";
 import { Utensils } from "lucide-react";
 import { normalizeModuleId } from "@/lib/commercial-catalog";
+import { canAccessMenu, type MenuKey } from "@/lib/access-matrix";
 import {
   BusinessSegmentId,
   SystemModuleId,
@@ -78,21 +79,12 @@ function AuthenticatedLayout() {
   const {
     isLoading: permissionsLoading,
     permissions,
-    canSell,
-    canViewCosts,
-    canManageProducts,
-    canMoveStock,
-    cancelSaleMode,
-    closeCashMode,
-    manageUsersMode,
     canConfigureCompany,
     isSuperadmin: isSuperadminHook,
     planCode,
     featureAccess,
     featureReadAccess,
-    hasPlanPro,
-    hasPlanBusiness,
-    hasPlanEnterprise,
+    ...rolePermissions
   } = usePermissions();
 
   const [configOpen, setConfigOpen] = useState(false);
@@ -315,166 +307,160 @@ function AuthenticatedLayout() {
     effectiveSuperadmin ||
     enabledModules.some((m) => normalizeModuleId(m) === normalizeModuleId(mod));
 
+  // Visibilidade = política única de módulos (plano + enabled_modules +
+  // licença) + matriz do cargo (src/lib/access-matrix.ts). Sem gate por
+  // tier: núcleo/financeiro/CRM/compras estão em todos os planos.
+  const menuCtx = {
+    isSuperadmin: effectiveSuperadmin,
+    permissions: {
+      isOwner: rolePermissions.isOwner,
+      canSell: rolePermissions.canSell,
+      canManageProducts: rolePermissions.canManageProducts,
+      canMoveStock: rolePermissions.canMoveStock,
+      canViewCosts: rolePermissions.canViewCosts,
+      canViewProfits: rolePermissions.canViewProfits,
+      canConfigureCompany,
+      cancelSaleMode: rolePermissions.cancelSaleMode,
+      refundSaleMode: rolePermissions.refundSaleMode,
+      discountMode: rolePermissions.discountMode,
+      maxDiscountPercent: rolePermissions.maxDiscountPercent,
+      closeCashMode: rolePermissions.closeCashMode,
+      manageUsersMode: rolePermissions.manageUsersMode,
+    },
+    featureReadAccess,
+    featureAccess,
+    hasModule: (mod: string) => hasModule(mod as SystemModuleId),
+    hasSegmentOperation: Boolean(segmentDef.operationNavTitle),
+    demoActive,
+  };
+  const menu = (key: MenuKey) => canAccessMenu(key, menuCtx);
+
   const menuItems = [
     {
       title: "Dashboard",
       url: "/dashboard",
       shortcut: "Alt+1",
       icon: BarChart3,
-      visible:
-        featureReadAccess("relatorios") &&
-        (effectiveSuperadmin ||
-          (hasPlanPro && (canViewCosts || canConfigureCompany || closeCashMode !== "none"))),
+      visible: menu("dashboard"),
     },
     {
       title: "Ponto de Venda",
       url: "/pdv",
       shortcut: "Alt+2",
       icon: ShoppingCart,
-      visible: featureReadAccess("pdv") && hasModule("pdv") && (effectiveSuperadmin || canSell),
+      visible: menu("pdv"),
     },
     {
       title: segmentDef.operationNavTitle || "Operação Segmento",
       url: "/operacao",
       shortcut: "Alt+O",
       icon: Utensils,
-      visible:
-        featureReadAccess("operacoes") &&
-        hasModule("segment_ops") &&
-        (effectiveSuperadmin || Boolean(segmentDef.operationNavTitle)) &&
-        (effectiveSuperadmin || (canSell && hasPlanBusiness)),
+      visible: menu("operacao"),
     },
     {
       title: "Pedidos Online",
       url: "/pedidos-online",
       shortcut: "Alt+E",
       icon: Globe,
-      visible:
-        (demoActive || featureReadAccess("nexacommerce")) &&
-        (effectiveSuperadmin || canSell || canMoveStock),
+      visible: menu("pedidos-online"),
     },
     {
       title: "Produtos & Estoque",
       url: "/produtos",
       shortcut: "Alt+3",
       icon: Package,
-      visible:
-        featureReadAccess("estoque") &&
-        hasModule("products") &&
-        (effectiveSuperadmin || canManageProducts || canMoveStock),
+      visible: menu("produtos"),
     },
     {
       title: "Compras & Fornecedores",
       url: "/compras",
       shortcut: "Alt+4",
       icon: Truck,
-      visible:
-        featureReadAccess("compras") &&
-        hasModule("purchases") &&
-        (effectiveSuperadmin ||
-          (hasPlanBusiness &&
-            (canManageProducts || canMoveStock || canViewCosts || canConfigureCompany))),
+      visible: menu("compras"),
     },
     {
       title: "Histórico de Vendas",
       url: "/vendas",
       shortcut: "Alt+5",
       icon: Receipt,
-      visible:
-        featureReadAccess("pdv") &&
-        hasModule("sales") &&
-        (effectiveSuperadmin || canSell || cancelSaleMode !== "none"),
+      visible: menu("vendas"),
     },
     {
       title: "Clientes & CRM",
       url: "/clientes",
       shortcut: "Alt+6",
       icon: HeartHandshake,
-      visible:
-        featureReadAccess("crm") &&
-        (effectiveSuperadmin ||
-          (hasPlanPro &&
-            (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none"))),
+      visible: menu("clientes"),
     },
     {
       title: "Controle de Caixa",
       url: "/caixa",
       shortcut: "Alt+7",
       icon: LayoutDashboard,
-      visible:
-        featureReadAccess("caixa") &&
-        hasModule("cash") &&
-        (effectiveSuperadmin || canSell || closeCashMode !== "none"),
+      visible: menu("caixa"),
     },
     {
       title: "Financeiro",
       url: "/financeiro",
       shortcut: "Alt+8",
       icon: Wallet,
-      visible:
-        featureReadAccess("financeiro") &&
-        hasModule("finance") &&
-        (effectiveSuperadmin || (hasPlanBusiness && (canSell || closeCashMode !== "none"))),
+      visible: menu("financeiro"),
     },
     {
       title: "Relatórios",
       url: "/relatorios",
       shortcut: "Alt+9",
       icon: FileBarChart2,
-      visible:
-        featureReadAccess("relatorios") &&
-        (effectiveSuperadmin ||
-          (hasPlanPro &&
-            (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none"))),
+      visible: menu("relatorios"),
     },
     {
       title: "Equipe & Permissões",
       url: "/usuarios",
       shortcut: "Alt+0",
       icon: Users,
-      visible: effectiveSuperadmin || (hasPlanPro && manageUsersMode !== "none"),
+      visible: menu("equipe"),
     },
     {
       title: "Integrações & API",
       url: "/integracoes",
       shortcut: "Alt+I",
       icon: Plug,
-      visible: featureReadAccess("nexa_connect") && canConfigureCompany,
+      visible: menu("integracoes"),
     },
     {
       title: "Módulo Fiscal",
       url: "/fiscal",
       shortcut: "Alt+F",
       icon: FileCheck2,
-      visible: featureAccess("nexa_fiscal") && canConfigureCompany,
+      visible: menu("fiscal"),
     },
     {
       title: "Minha Assinatura",
       url: "/minha-assinatura",
       shortcut: "Alt+M",
       icon: CreditCard,
-      visible: effectiveSuperadmin || canConfigureCompany,
+      visible: menu("assinatura"),
     },
     {
       title: "Implantação",
       url: "/onboarding",
       shortcut: "Alt+G",
       icon: Rocket,
-      visible: effectiveSuperadmin || canConfigureCompany,
+      visible: menu("implantacao"),
     },
     {
       title: "Ajuda & Suporte",
       url: "/suporte",
       shortcut: "Alt+H",
       icon: LifeBuoy,
-      visible: true,
+      visible: menu("suporte"),
     },
     {
       title: "Superadmin",
       url: "/superadmin",
       shortcut: "Alt+S",
       icon: Crown,
-      visible: effectiveSuperadmin,
+      visible: menu("superadmin"),
     },
   ].filter((item) => item.visible);
 

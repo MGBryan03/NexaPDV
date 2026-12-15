@@ -81,7 +81,7 @@ interface SaleRow {
 
 function VendasPage() {
   const qc = useQueryClient();
-  const { cancelSaleMode, refundSaleMode, hasPlanBusiness, fiscalIncluded } = usePermissions();
+  const { cancelSaleMode, refundSaleMode, fiscalIncluded } = usePermissions();
   const canReverseSales = cancelSaleMode !== "none" || refundSaleMode !== "none";
 
   const { data: sales = [], isLoading } = useQuery({
@@ -127,7 +127,7 @@ function VendasPage() {
   }, [fiscalDocs]);
 
   async function handleSaleFiscalAction(s: SaleRow) {
-    if (!hasPlanBusiness || !fiscalIncluded) {
+    if (!fiscalIncluded) {
       return toast.error(
         "Emissão de NFC-e disponível a partir do Plano Business com Módulo Fiscal.",
       );
@@ -330,7 +330,7 @@ function VendasPage() {
                         <Printer className="h-3.5 w-3.5 mr-1" />
                         2ª Via / PDF
                       </Button>
-                      {s.status === "completed" && hasPlanBusiness && fiscalIncluded && (
+                      {s.status === "completed" && fiscalIncluded && (
                         <Button
                           size="sm"
                           variant={fiscalBySaleId.has(s.id) ? "secondary" : "outline"}

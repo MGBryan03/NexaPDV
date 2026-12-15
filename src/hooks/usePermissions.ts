@@ -58,6 +58,7 @@ export function usePermissions() {
           offlineAuthorized: false,
           userAuthorized: false,
           companyActive: false,
+          planContextError: null as string | null,
         };
       }
 
@@ -88,13 +89,23 @@ export function usePermissions() {
           offlineAuthorized: false,
           userAuthorized,
           companyActive: false,
+          planContextError: null as string | null,
         };
       }
 
-      const [{ data: comp }, { data: sub }, { data: licState }] = await Promise.all([
+      // companies NÃO tem plan_code nem fiscal_enabled (plano vive em
+      // saas_subscriptions/saas_plans; fiscal é bloqueado pela política
+      // única). Selecionar coluna inexistente fazia o PostgREST errar,
+      // comp vir null e a política negar tudo para não-superadmin com
+      // "Empresa inativa" (bug 15/12/2026, Bar do Naldo enterprise).
+      const [
+        { data: comp, error: compError },
+        { data: sub, error: subError },
+        { data: licState, error: licError },
+      ] = await Promise.all([
         supabase
           .from("companies")
-          .select("plan_code, fiscal_enabled, enabled_modules, release_channel, offline_authorized")
+          .select("enabled_modules, release_channel, offline_authorized")
           .eq("id", profile.company_id)
           .maybeSingle(),
         supabase
@@ -105,16 +116,24 @@ export function usePermissions() {
         supabase.rpc("get_company_license_state", { _company_id: profile.company_id }),
       ]);
 
-      // plan_code/fiscal_enabled ainda não constam nos tipos gerados de companies.
       const companyPlan = comp as unknown as {
-        plan_code?: string | null;
-        fiscal_enabled?: boolean | null;
         enabled_modules?: unknown;
         release_channel?: string | null;
         offline_authorized?: boolean | null;
       } | null;
 
-      const rawPlan = sub?.plan_code || companyPlan?.plan_code || "essencial";
+      // Erro de query NÃO vira "empresa inativa" silencioso: a empresa
+      // está identificada pelo perfil e o estado da licença é consultado
+      // por RPC independente. O erro é exposto em planContextError para
+      // a tela avisar, e os módulos caem para o allowed_modules da
+      // licença enquanto a leitura de companies falha.
+      const planContextError = compError?.message || subError?.message || licError?.message || null;
+      if (planContextError) {
+        console.error("Falha ao carregar contexto de plano da empresa:", planContextError);
+      }
+
+      const licPlanCode = (licState as { plan_code?: unknown } | null)?.plan_code;
+      const rawPlan = sub?.plan_code || licPlanCode || "essencial";
       const planCode = normalizePlanTier(rawPlan);
 
       const rawEnabledModules = Array.isArray(companyPlan?.enabled_modules)
@@ -154,8 +173,11 @@ export function usePermissions() {
         licenseCanWrite: Boolean(lic?.can_write_operations),
         offlineAuthorized: Boolean(companyPlan?.offline_authorized),
         // Cadeia pré-piloto §4.2: usuário ativo + empresa identificada.
+        // comp null SEM erro = empresa inexistente; comp null COM erro de
+        // leitura não inativa a empresa do perfil (ver planContextError).
         userAuthorized,
-        companyActive: Boolean(comp),
+        companyActive: Boolean(comp) || Boolean(compError),
+        planContextError,
       };
     },
     staleTime: 1000 * 10,
@@ -202,6 +224,7 @@ export function usePermissions() {
     offlineAuthorized: Boolean(planContext?.offlineAuthorized),
     userAuthorized: Boolean(planContext?.userAuthorized),
     companyActive: Boolean(planContext?.companyActive),
+    planContextError: planContext?.planContextError ?? null,
     featureAccess: (feature: string) => resolveFeatureAccess(feature, featureContext()),
     featureReadAccess: (feature: string) => resolveFeatureReadAccess(feature, featureContext()),
     featureAccessDetail: (feature: string) => evaluateFeatureAccess(feature, featureContext()),

@@ -93,15 +93,20 @@ export function PaymentModal({
   // recebimento no banco e confirma manualmente, registrado como tal.
   const [pixManuallyConfirmed, setPixManuallyConfirmed] = useState(false);
 
-  const { hasPlanPro, hasPlanBusiness } = usePermissions();
+  const { featureAccess } = usePermissions();
+  // Sem gate por tier: vale-presente/crédito do cliente são CRM e
+  // dividir/parcial são PDV — módulos de todos os planos; quem decide
+  // é a política única (plano + enabled_modules + licença).
+  const crmAccess = featureAccess("crm");
+  const pdvAccess = featureAccess("pdv");
 
   const availableMethods = useMemo(() => {
     return METHOD_CARDS.filter((card) => {
-      if (card.id === "vale_presente") return hasPlanPro;
-      if (card.id === "credito_cliente") return hasPlanBusiness;
+      if (card.id === "vale_presente") return crmAccess;
+      if (card.id === "credito_cliente") return crmAccess;
       return true;
     });
-  }, [hasPlanPro, hasPlanBusiness]);
+  }, [crmAccess]);
 
   const surcharge = useMemo(
     () => Math.max(0, Number(surchargeStr.replace(",", ".")) || 0),
@@ -379,8 +384,8 @@ export function PaymentModal({
             </div>
           </div>
 
-          {/* Dividir conta (Plano Pro+) */}
-          {hasPlanPro && (
+          {/* Dividir conta (PDV) */}
+          {pdvAccess && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Users className="h-4 w-4 text-primary" />
@@ -464,7 +469,7 @@ export function PaymentModal({
                 placeholder="0,00"
                 className="h-11 text-lg font-mono font-bold"
               />
-              {hasPlanPro && (
+              {pdvAccess && (
                 <Button
                   type="button"
                   variant="secondary"
@@ -578,8 +583,8 @@ export function PaymentModal({
             />
           </div>
 
-          {/* Opção de pagamento parcial (Plano Business+) */}
-          {hasPlanBusiness && (
+          {/* Opção de pagamento parcial (PDV) */}
+          {pdvAccess && (
             <label className="flex items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3 cursor-pointer">
               <div>
                 <div className="text-xs font-semibold">

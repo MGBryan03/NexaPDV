@@ -75,8 +75,7 @@ const num = (v: string) => parseMoneyInput(v);
 
 function ProdutosPage20() {
   const qc = useQueryClient();
-  const { canManageProducts, canMoveStock, canViewCosts, hasPlanPro, hasPlanBusiness } =
-    usePermissions();
+  const { canManageProducts, canMoveStock, canViewCosts, featureReadAccess } = usePermissions();
 
   const { data: rawProducts = [] } = useQuery(productsQuery);
   const products = rawProducts as unknown as Product20[];
@@ -542,25 +541,25 @@ function ProdutosPage20() {
             id: "lotes",
             label: `Lotes & Validade (${batches.length})`,
             icon: CalendarClock,
-            visible: hasPlanBusiness,
+            visible: featureReadAccess("estoque"),
           },
           {
             id: "inventario",
             label: "Inventário Físico",
             icon: ClipboardCheck,
-            visible: hasPlanPro && canMoveStock,
+            visible: featureReadAccess("estoque") && canMoveStock,
           },
           {
             id: "reposicao",
             label: `Sugestão Reposição (${replenishmentList.length})`,
             icon: ShoppingBag,
-            visible: hasPlanPro,
+            visible: featureReadAccess("estoque"),
           },
           {
             id: "precos",
             label: "Histórico de Preços",
             icon: History,
-            visible: hasPlanPro,
+            visible: featureReadAccess("estoque"),
           },
         ]
           .filter((item) => item.visible)
