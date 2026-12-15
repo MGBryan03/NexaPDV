@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { planCatalogEntry } from "@/lib/commercial-catalog";
 
 export type SubscriptionStatus = "pending_activation" | "active" | "past_due" | "suspended";
 
@@ -180,7 +181,21 @@ export async function saveSaasPlan(plan: {
   fiscal_included: boolean;
   active: boolean;
 }): Promise<void> {
-  const { error } = await supabase.from("saas_plans").upsert(plan, { onConflict: "code" });
+  // Plano canônico: módulos liberados vêm do catálogo plano × módulos
+  // (cards), nunca do texto livre do card; fiscal segue fora de todos
+  // os planos até provedor/certificado homologados.
+  const canonical = planCatalogEntry(plan.code);
+  const payload = canonical
+    ? {
+        ...plan,
+        fiscal_included: false,
+        allowed_modules: canonical.allowedModules,
+        integrations_included: canonical.integrationsIncluded,
+        max_registers: canonical.maxRegisters,
+        max_branches: canonical.maxBranches,
+      }
+    : { ...plan, fiscal_included: false };
+  const { error } = await supabase.from("saas_plans").upsert(payload, { onConflict: "code" });
   if (error) throw new Error(error.message);
 }
 

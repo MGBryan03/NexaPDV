@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { fetchActiveSaasPlans } from "@/services/superadmin.service";
+import { PLAN_CATALOG } from "@/lib/commercial-catalog";
 import {
   Check,
   MonitorDown,
@@ -33,93 +34,28 @@ interface CommercialPlan {
   features: string[];
 }
 
-const COMMERCIAL_PLANS: CommercialPlan[] = [
-  {
-    code: "essencial",
-    name: "NexaPDV Essencial",
-    priceLabel: "R$ 100,00",
-    priceSuffix: "/mês",
-    setupFeeLabel: "Implantação: R$ 400,00",
-    idealFor: "Ideal para pequenos bares, adegas e comércios de bairro.",
-    features: [
-      "1 terminal de caixa",
-      "Frente de caixa completa",
-      "Cadastro de produtos",
-      "Controle de estoque básico",
-      "Histórico de vendas",
-      "Abertura e fechamento de caixa",
-      "Comprovantes não fiscais",
-      "Hospedagem e manutenção",
-      "Atualizações de segurança",
-      "Suporte básico",
-    ],
-  },
-  {
-    code: "pro",
-    name: "NexaPDV Pro",
-    priceLabel: "R$ 159,90",
-    priceSuffix: "/mês",
-    setupFeeLabel: "Implantação: R$ 700,00",
-    badge: "Principal oferta",
-    idealFor: "Ideal para estabelecimentos que precisam de maior controle operacional.",
-    features: [
-      "Tudo do plano Essencial",
-      "Até 3 terminais de caixa",
-      "Múltiplos operadores",
-      "Cargos e permissões",
-      "PDV 2.0",
-      "Pagamentos divididos",
-      "Estoque avançado",
-      "Inventário de produtos",
-      "Dashboard administrativo",
-      "Relatórios avançados",
-      "Personalização de comprovantes",
-    ],
-  },
-  {
-    code: "business",
-    name: "NexaPDV Business",
-    priceLabel: "R$ 229,90",
-    priceSuffix: "/mês",
-    setupFeeLabel: "Implantação: R$ 1.000,00",
-    idealFor: "Ideal para empresas que desejam centralizar toda a gestão do estabelecimento.",
-    features: [
-      "Tudo do plano Pro",
-      "Até 5 terminais de caixa",
-      "Gestão financeira completa",
-      "Contas a pagar e receber",
-      "Controle de fiado",
-      "Cadastro de fornecedores",
-      "Gestão de compras",
-      "CRM de clientes",
-      "Programa de fidelidade",
-      "Controle de lucratividade",
-      "Módulo específico do segmento",
-      "Suporte prioritário",
-    ],
-  },
-  {
-    code: "enterprise",
-    name: "NexaPDV Enterprise",
-    priceLabel: "R$ 349,90",
-    priceSuffix: "/mês, a partir de",
-    setupFeeLabel: "Implantação: a partir de R$ 1.800,00",
-    idealFor: "Ideal para empresas maiores, com integrações personalizadas sob orçamento.",
-    features: [
-      "Tudo do plano Business",
-      "Múltiplas filiais",
-      "Terminais adicionais conforme contrato",
-      "Modo offline em piloto acompanhado (homologação)",
-      "Aplicativo desktop avançado",
-      "Acesso à API",
-      "Integração com e-commerce",
-      "Sincronização de estoque",
-      "Integrações comerciais",
-      "Treinamento especializado",
-      "Suporte prioritário com prazo contratual",
-    ],
-  },
-];
+// Cards = catálogo canônico plano × módulos (commercial-catalog.ts):
+// o que está marcado aqui é exatamente o que o plano libera.
+const COMMERCIAL_PLANS: CommercialPlan[] = PLAN_CATALOG.map((plan) => ({
+  code: plan.code,
+  name: plan.name,
+  priceLabel: `R$ ${plan.monthlyPrice.toFixed(2).replace(".", ",")}`,
+  priceSuffix: plan.code === "enterprise" ? "/mês, a partir de" : "/mês",
+  setupFeeLabel:
+    plan.code === "enterprise"
+      ? "Implantação: a partir de R$ 1.800,00"
+      : `Implantação: R$ ${plan.setupFee.toFixed(2).replace(".", ",")}`,
+  badge: plan.code === "pro" ? "Principal oferta" : undefined,
+  idealFor:
+    plan.code === "essencial"
+      ? "Ideal para pequenos bares, adegas e comércios de bairro."
+      : plan.code === "pro"
+        ? "Ideal para estabelecimentos que precisam de maior controle operacional."
+        : plan.code === "business"
+          ? "Ideal para empresas que desejam centralizar toda a gestão do estabelecimento."
+          : "Ideal para empresas maiores, com integrações personalizadas sob orçamento.",
+  features: plan.highlights,
+}));
 
 const DEMO_CATALOG = [
   { id: "1", name: "Combo X-Burger + Refri", price: 32.9 },

@@ -89,6 +89,9 @@ describe("Fase 38.20 — homologação comercial completa (Postgres embarcado)",
         VALUES ('${COMPANY}', 'Empresa Homologação 38.20', 'America/Sao_Paulo');
         INSERT INTO public.user_profiles (id, company_id, role, status, full_name)
         VALUES ('${USER}', '${COMPANY}', 'admin', 'ativo', 'Operador Homologação');
+        -- Homologação exercita compras/CRM/financeiro/e-commerce: Enterprise.
+        INSERT INTO public.saas_subscriptions (company_id, plan_code, status)
+        VALUES ('${COMPANY}', 'enterprise', 'active');
         INSERT INTO public.products (id, company_id, name, price, cost, stock, active, sync_online)
         VALUES ('${PRODUCT}', '${COMPANY}', 'Produto Homologação', 10, 0, 0, true, true);
         SELECT set_config('test.uid', '${USER}', false);

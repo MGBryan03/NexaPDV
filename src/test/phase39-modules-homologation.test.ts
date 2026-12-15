@@ -44,6 +44,8 @@ beforeAll(async () => {
     INSERT INTO auth.users (id, email) VALUES ('${USER_A}', 'a@nexa.local');
     INSERT INTO public.companies (id, name, timezone) VALUES ('${COMPANY_A}', 'Empresa Homolog 39.8', 'America/Sao_Paulo');
     INSERT INTO public.user_profiles (id, company_id, role, status, full_name) VALUES ('${USER_A}', '${COMPANY_A}', 'admin', 'ativo', 'Proprietario');
+    -- Homologação dos 14 módulos: empresa Enterprise (cards 15/12/2026).
+    INSERT INTO public.saas_subscriptions (company_id, plan_code, status) VALUES ('${COMPANY_A}', 'enterprise', 'active');
     INSERT INTO public.products (id, company_id, name, barcode, price, cost, stock, active, sync_online)
     VALUES ('${PRODUCT_A}', '${COMPANY_A}', 'Produto Base 39.8', '789398001', 10, 5, 50, true, true);
     SELECT set_config('test.uid', '${USER_A}', false);

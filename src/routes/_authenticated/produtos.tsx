@@ -541,25 +541,25 @@ function ProdutosPage20() {
             id: "lotes",
             label: `Lotes & Validade (${batches.length})`,
             icon: CalendarClock,
-            visible: featureReadAccess("estoque"),
+            visible: featureReadAccess("estoque_avancado"),
           },
           {
             id: "inventario",
             label: "Inventário Físico",
             icon: ClipboardCheck,
-            visible: featureReadAccess("estoque") && canMoveStock,
+            visible: featureReadAccess("estoque_avancado") && canMoveStock,
           },
           {
             id: "reposicao",
             label: `Sugestão Reposição (${replenishmentList.length})`,
             icon: ShoppingBag,
-            visible: featureReadAccess("estoque"),
+            visible: featureReadAccess("estoque_avancado"),
           },
           {
             id: "precos",
             label: "Histórico de Preços",
             icon: History,
-            visible: featureReadAccess("estoque"),
+            visible: featureReadAccess("estoque_avancado"),
           },
         ]
           .filter((item) => item.visible)

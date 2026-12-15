@@ -186,14 +186,14 @@ export const NEXAPDV_MANUAL_ARTICLES: ManualArticle[] = [
   {
     id: "fiscal-bus-1",
     category: "Módulo Fiscal (NFC-e / NF-e)",
-    title: "Como configurar Certificado A1, CSC e emitir NFC-e (Cupom Fiscal)",
-    summary: "Emissão opcional de NFC-e (Modelo 65) e NF-e (Modelo 55) com DANFE e QR Code.",
+    title: "Emissão fiscal NFC-e/NF-e: em homologação (ainda não disponível)",
+    summary:
+      "O módulo fiscal não faz parte de nenhum plano enquanto não houver provedor fiscal e certificado homologados. Os comprovantes emitidos são não fiscais.",
     steps: [
-      "Acesse Módulo Fiscal, informe CNPJ, Inscrição Estadual, Regime Tributário, Série e Código CSC fornecido pela SEFAZ.",
-      "No PDV, ative a chave NFC-e: ON na barra superior quando desejar emitir o cupom fiscal automaticamente ao finalizar a venda.",
-      "Você também pode emitir ou reimprimir o DANFE depois através do Histórico de Vendas.",
+      "Não é necessário configurar certificado A1/CSC neste momento: a emissão fiscal real está bloqueada para todas as empresas.",
+      "Quando o provedor for homologado, o módulo será anunciado no plano correspondente e este manual será atualizado.",
     ],
-    minPlan: "business",
+    minPlan: "enterprise",
     requiresFiscal: true,
   },
   {

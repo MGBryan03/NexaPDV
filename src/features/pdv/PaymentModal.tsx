@@ -94,11 +94,12 @@ export function PaymentModal({
   const [pixManuallyConfirmed, setPixManuallyConfirmed] = useState(false);
 
   const { featureAccess } = usePermissions();
-  // Sem gate por tier: vale-presente/crédito do cliente são CRM e
-  // dividir/parcial são PDV — módulos de todos os planos; quem decide
-  // é a política única (plano + enabled_modules + licença).
+  // Política única: vale-presente/crédito do cliente (fiado) são CRM
+  // (Business+); pagamentos divididos/divisão da conta são Pro+.
+  // Essencial finaliza com uma única forma de pagamento.
   const crmAccess = featureAccess("crm");
   const pdvAccess = featureAccess("pdv");
+  const splitAccess = featureAccess("pagamentos_divididos");
 
   const availableMethods = useMemo(() => {
     return METHOD_CARDS.filter((card) => {
@@ -180,6 +181,7 @@ export function PaymentModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, availableMethods]);
   function handleAddPayment() {
+    if (!splitAccess && payments.length >= 1) return;
     const val = Math.max(0, Number(amountInput.replace(",", ".")) || 0);
     if (val <= 0) return;
     const paymentInstallments = selectedMethod === "credito" ? installments : 1;
@@ -250,7 +252,7 @@ export function PaymentModal({
       surcharge,
       deliveryFee,
       serviceFee,
-      splitPeople,
+      splitPeople: splitAccess ? splitPeople : 1,
       allowPartial,
       grandTotal,
       totalPaid: paidSum,
@@ -385,7 +387,7 @@ export function PaymentModal({
           </div>
 
           {/* Dividir conta (PDV) */}
-          {pdvAccess && (
+          {splitAccess && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Users className="h-4 w-4 text-primary" />
@@ -469,7 +471,7 @@ export function PaymentModal({
                 placeholder="0,00"
                 className="h-11 text-lg font-mono font-bold"
               />
-              {pdvAccess && (
+              {pdvAccess && (splitAccess || payments.length === 0) && (
                 <Button
                   type="button"
                   variant="secondary"

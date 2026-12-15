@@ -26,11 +26,20 @@ describe("Pré-piloto §4.2 (U2) — cadeia completa de feature flags", () => {
     expect(evaluateFeatureAccess("nexacommerce", { ...base, channel: "pilot" }).allowed).toBe(
       false,
     );
+    // E-commerce é Enterprise: concessão sem o plano não ativa.
     expect(
       evaluateFeatureAccess("nexacommerce", {
         ...base,
         channel: "pilot",
         enabledModules: ["nexacommerce"],
+      }).allowed,
+    ).toBe(false);
+    expect(
+      evaluateFeatureAccess("nexacommerce", {
+        ...base,
+        channel: "stable",
+        enabledModules: ["nexacommerce"],
+        planModules: [...(base.planModules ?? []), "nexacommerce"],
       }).allowed,
     ).toBe(true);
     // Piloto: canal errado barra mesmo com autorização individual.
@@ -87,6 +96,7 @@ describe("Pré-piloto §4.2 (U2) — cadeia completa de feature flags", () => {
       "/relatorios": "relatorios.tsx",
       "/integracoes": "integracoes.tsx",
       "/fiscal": "fiscal.tsx",
+      "/usuarios": "usuarios.tsx",
     };
     for (const [route, module] of Object.entries(ROUTE_FEATURE_MODULES)) {
       const src = readFileSync(`src/routes/_authenticated/${files[route]}`, "utf8");

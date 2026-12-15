@@ -6,12 +6,13 @@ import type { ResolvedPermissions } from "@/lib/permissions";
  * Visibilidade de menu/rota = política única de módulos
  * (featureReadAccess/featureAccess, que já combina plano contratado,
  * enabled_modules/concessões e licença) + cargo (matriz Equipe e
- * Permissões). NÃO há gate por tier de plano aqui: os módulos núcleo,
- * financeiro, CRM e compras estão em TODOS os planos
- * (saas_plans.allowed_modules), então exigir hasPlanPro/Business
- * escondia do proprietário Essencial módulos que ele contratou.
- * Módulo fora do plano (ex.: integrações no Essencial) é negado pela
- * política única, não por comparação de tier.
+ * Permissões). O plano decide pela política única a partir de
+ * saas_plans.allowed_modules (catálogo canônico em
+ * commercial-catalog.ts, espelhado dos cards): Essencial = PDV/
+ * produtos/estoque básico/caixa/vendas/equipe básica; dashboard e
+ * relatórios só Pro+; financeiro/compras/CRM/segmento só Business+;
+ * integrações/API/e-commerce só Enterprise. Cargo nunca amplia o
+ * plano; superadmin é a única exceção (política única).
  */
 export type MenuKey =
   | "dashboard"
@@ -95,7 +96,10 @@ export function canAccessMenu(key: MenuKey, ctx: MenuAccessContext): boolean {
         (p.canViewCosts || p.canViewProfits || p.canConfigureCompany)
       );
     case "equipe":
-      return p.manageUsersMode !== "none";
+      // Equipe básica (convites/cargos padrão) em todos os planos,
+      // dentro do limite de usuários; cargos personalizados e matriz
+      // editável exigem permissoes_avancadas (Pro+) na própria tela.
+      return read("team") && p.manageUsersMode !== "none";
     case "integracoes":
       return read("nexa_connect") && p.canConfigureCompany;
     case "fiscal":

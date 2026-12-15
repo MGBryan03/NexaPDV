@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
 import { fetchActiveSaasPlans } from "@/services/superadmin.service";
+import { PLAN_CATALOG } from "@/lib/commercial-catalog";
 import {
   CreditCard,
   Check,
@@ -68,96 +69,29 @@ function MinhaAssinaturaPage() {
   });
 
   const synchronizedPlans = useMemo(() => {
-    const fallbackPlans = [
-      {
-        code: "essencial",
-        name: "NexaPDV Essencial",
-        monthlyPrice: 100.0,
-        priceSuffix: "/mês",
-        setupFeeLabel: "Implantação: R$ 400,00",
-        idealFor: "Ideal para pequenos bares, adegas e comércios de bairro.",
-        highlights: [
-          "1 terminal de caixa",
-          "Frente de caixa completa",
-          "Cadastro de produtos",
-          "Controle de estoque básico",
-          "Histórico de vendas",
-          "Abertura e fechamento de caixa",
-          "Comprovantes não fiscais",
-          "Hospedagem e manutenção",
-          "Atualizações de segurança",
-          "Suporte básico",
-        ],
-      },
-      {
-        code: "pro",
-        name: "NexaPDV Pro",
-        monthlyPrice: 159.9,
-        priceSuffix: "/mês",
-        setupFeeLabel: "Implantação: R$ 700,00",
-        badge: "Principal oferta",
-        idealFor: "Ideal para estabelecimentos que precisam de maior controle operacional.",
-        highlights: [
-          "Tudo do plano Essencial",
-          "Até 3 terminais de caixa",
-          "Múltiplos operadores",
-          "Cargos e permissões",
-          "PDV 2.0",
-          "Pagamentos divididos",
-          "Estoque avançado",
-          "Inventário de produtos",
-          "Dashboard administrativo",
-          "Relatórios avançados",
-          "Personalização de comprovantes",
-        ],
-      },
-      {
-        code: "business",
-        name: "NexaPDV Business",
-        monthlyPrice: 229.9,
-        priceSuffix: "/mês",
-        setupFeeLabel: "Implantação: R$ 1.000,00",
-        idealFor: "Ideal para empresas que desejam centralizar toda a gestão fiscal e financeira.",
-        highlights: [
-          "Tudo do plano Pro",
-          "Até 5 terminais de caixa",
-          "Emissão fiscal NFC-e / NF-e",
-          "Gestão financeira completa",
-          "Contas a pagar e receber",
-          "Controle de fiado",
-          "Cadastro de fornecedores",
-          "Gestão de compras",
-          "CRM de clientes",
-          "Programa de fidelidade",
-          "Controle de lucratividade",
-          "Módulo específico do segmento",
-          "Suporte prioritário",
-        ],
-      },
-      {
-        code: "enterprise",
-        name: "NexaPDV Enterprise",
-        monthlyPrice: 349.9,
-        priceSuffix: "/mês, a partir de",
-        setupFeeLabel: "Implantação: a partir de R$ 1.800,00",
-        idealFor:
-          "Ideal para empresas maiores com múltiplas filiais, API e operação fiscal avançada.",
-        highlights: [
-          "Tudo do plano Business",
-          "Múltiplas filiais",
-          "Módulo fiscal completo (NFC-e / NF-e e XML)",
-          "Terminais adicionais conforme contrato",
-          "Funcionamento offline",
-          "Aplicativo desktop avançado",
-          "Acesso à API",
-          "Integração com e-commerce",
-          "Sincronização de estoque",
-          "Integrações comerciais",
-          "Treinamento especializado",
-          "Suporte prioritário com prazo contratual",
-        ],
-      },
-    ];
+    // Fallback idêntico ao catálogo canônico (cards = saas_plans.features
+    // = módulos liberados). Fiscal não é anunciado em nenhum plano até
+    // provedor/certificado homologados.
+    const fallbackPlans = PLAN_CATALOG.map((plan) => ({
+      code: plan.code,
+      name: plan.name,
+      monthlyPrice: plan.monthlyPrice,
+      priceSuffix: plan.code === "enterprise" ? "/mês, a partir de" : "/mês",
+      setupFeeLabel:
+        plan.code === "enterprise"
+          ? "Implantação: a partir de R$ 1.800,00"
+          : `Implantação: R$ ${plan.setupFee.toFixed(2).replace(".", ",")}`,
+      badge: plan.code === "pro" ? "Principal oferta" : undefined,
+      idealFor:
+        plan.code === "essencial"
+          ? "Ideal para pequenos bares, adegas e comércios de bairro."
+          : plan.code === "pro"
+            ? "Ideal para estabelecimentos que precisam de maior controle operacional."
+            : plan.code === "business"
+              ? "Ideal para empresas que desejam centralizar toda a gestão do estabelecimento."
+              : "Ideal para empresas maiores, com integrações personalizadas sob orçamento.",
+      highlights: plan.highlights,
+    }));
 
     if (!dbPlans || dbPlans.length === 0) return fallbackPlans;
 

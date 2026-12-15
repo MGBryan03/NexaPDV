@@ -107,10 +107,15 @@ async function omnichannelOrder(
   return row.r as Row;
 }
 
-// Pré-piloto 4.2 (U2): módulos parciais exigem concessão individual da
-// Nexa; cenários que operam e-commerce/integrações concedem e revogam.
+// Auditoria planos x funções: e-commerce/integrações/compras são de
+// planos superiores; cenários que os operam sobem para Enterprise e
+// revogam voltando ao Essencial (sem assinatura), sem resíduo.
 async function grantModules(modules: string[]): Promise<void> {
   await asService();
+  await query(
+    `INSERT INTO public.saas_subscriptions (company_id, plan_code, status)
+     VALUES ('${COMPANY_A}', 'enterprise', 'active')`,
+  );
   await query(
     `UPDATE public.companies
         SET enabled_modules = enabled_modules || '${JSON.stringify(modules)}'::jsonb
@@ -119,7 +124,9 @@ async function grantModules(modules: string[]): Promise<void> {
 }
 async function revokeModules(modules: string[]): Promise<void> {
   await asService();
-  for (const m of modules) {
+  await query(`DELETE FROM public.saas_subscriptions WHERE company_id = '${COMPANY_A}'`);
+  await query(`SELECT public.sync_company_plan_modules('${COMPANY_A}', 'essencial', NULL)`);
+  for (const m of [...modules, "nexacommerce", "segment_ops"]) {
     await query(
       `UPDATE public.companies SET enabled_modules = enabled_modules - '${m}'
         WHERE id = '${COMPANY_A}'`,
@@ -287,6 +294,7 @@ describe("39.6 — integração real (migrations + RPCs oficiais)", { timeout: 1
   });
 
   it("RPCs críticas: compra → recebimento → contas a pagar → indicadores", async () => {
+    await grantModules(["purchases"]);
     await asUser(USER_A);
     const product = await newProduct(0);
     const po = (
@@ -316,6 +324,7 @@ describe("39.6 — integração real (migrations + RPCs oficiais)", { timeout: 1
       await one(`SELECT public.get_commercial_indicators(CURRENT_DATE - 1, CURRENT_DATE + 1) AS r`)
     ).r as Row;
     expect(num(indicators.net_revenue)).toBeGreaterThanOrEqual(20);
+    await revokeModules(["purchases"]);
   });
 
   it("recuperação após erro transacional: rollback e checkout inválido sem resíduo", async () => {
@@ -460,23 +469,10 @@ describe(
       // Criar endpoint exige nexa_connect autorizado + plano com
       // integrações (pré-piloto 4.2); concessão temporária da Nexa.
       await grantModules(["nexa_connect"]);
-      await query(
-        `INSERT INTO public.saas_plans (code, name, allowed_modules, integrations_included)
-         VALUES ('pro39', 'Pro 39',
-                 '["pdv","products","purchases","sales","customers","cash","finance","reports","integrations"]'::jsonb,
-                 true)
-         ON CONFLICT (code) DO NOTHING`,
-      );
-      await query(
-        `INSERT INTO public.saas_subscriptions (company_id, plan_code, status)
-         VALUES ('${COMPANY_A}', 'pro39', 'active')`,
-      );
       await asUser(USER_A);
       await query(
         `SELECT public.create_webhook_endpoint('hook-39', 'https://example.com/hook39', ARRAY['sale.created'])`,
       );
-      await asService();
-      await query(`DELETE FROM public.saas_subscriptions WHERE company_id = '${COMPANY_A}'`);
       await revokeModules(["nexa_connect"]);
       for (let i = 0; i < REPS; i += 1) {
         const product = await newProduct(10);
@@ -507,6 +503,7 @@ describe(
     });
 
     it(`dois recebimentos da mesma compra: replay/erro, estoque uma vez (${REPS}x)`, async () => {
+      await grantModules(["purchases"]);
       await asUser(USER_A);
       for (let i = 0; i < REPS; i += 1) {
         const product = await newProduct(0);
@@ -532,6 +529,7 @@ describe(
         await expect(receive(`recv-outra-${i}`)).rejects.toThrow(/já foi recebido integralmente/);
         expect(await stockOf(product)).toBe(10);
       }
+      await revokeModules(["purchases"]);
     });
 
     it(`sync offline repetido: mesma operação 4x = uma venda (${REPS}x)`, async () => {
@@ -869,7 +867,7 @@ describe("Auditoria v1.20.0 §4.1/4.2/4.3 — flags unificadas e purge protegido
     await db.query(
       `UPDATE public.companies SET name='Empresa A 39', address='Rua Teste, 1',
          logo_url='https://example.com/logo.png', business_segment='general_retail',
-         enabled_modules='["pdv","products","purchases","sales","customers","cash","finance","reports"]'::jsonb
+         enabled_modules='["pdv","products","sales","cash","settings","team"]'::jsonb
        WHERE id='${COMPANY_A}'`,
     );
     // Licenciamento comercial: trial/desconto também são da Nexa.
@@ -954,7 +952,8 @@ describe("Auditoria v1.20.0 §4.1/4.2/4.3 — flags unificadas e purge protegido
     await db.exec(
       `UPDATE public.companies SET enabled_modules = enabled_modules || '["nexacommerce","nexa_fiscal"]'::jsonb WHERE id='${COMPANY_A}'`,
     );
-    expect(await feature(COMPANY_A, "nexacommerce")).toBe(true);
+    // Concessão preservada fora do Enterprise não ativa (auditoria planos).
+    expect(await feature(COMPANY_A, "nexacommerce")).toBe(false);
     expect(await feature(COMPANY_A, "fiscal")).toBe(false); // fiscal: ninguém
     await db.exec(
       `UPDATE public.companies SET enabled_modules = enabled_modules - 'nexacommerce' - 'nexa_fiscal' WHERE id='${COMPANY_A}'`,
@@ -962,7 +961,20 @@ describe("Auditoria v1.20.0 §4.1/4.2/4.3 — flags unificadas e purge protegido
     // Offline piloto + flag, mas sem autorização explícita: negado.
     expect(await feature(COMPANY_A, "offline")).toBe(false);
     await db.exec(`UPDATE public.companies SET offline_authorized=true WHERE id='${COMPANY_A}'`);
+    // Autorizado, mas Essencial: offline é item do Enterprise.
+    expect(await feature(COMPANY_A, "offline")).toBe(false);
+    await db.exec(
+      `INSERT INTO public.saas_subscriptions (company_id, plan_code, status)
+       VALUES ('${COMPANY_A}', 'enterprise', 'active')`,
+    );
     expect(await feature(COMPANY_A, "offline")).toBe(true);
+    expect(await feature(COMPANY_A, "nexacommerce")).toBe(true);
+    await db.exec(`DELETE FROM public.saas_subscriptions WHERE company_id='${COMPANY_A}'`);
+    await db.exec(`SELECT public.sync_company_plan_modules('${COMPANY_A}', 'essencial', NULL)`);
+    await db.exec(
+      `UPDATE public.companies SET enabled_modules = enabled_modules - 'nexacommerce' - 'segment_ops'
+        WHERE id='${COMPANY_A}'`,
+    );
     // Stable nunca, mesmo autorizado.
     await db.exec(`UPDATE public.companies SET release_channel='stable' WHERE id='${COMPANY_A}'`);
     expect(await feature(COMPANY_A, "offline")).toBe(false);

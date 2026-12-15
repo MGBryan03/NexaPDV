@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { planCatalogEntry } from "@/lib/commercial-catalog";
 
 export interface SaasBillingSettings {
   receiver_name: string;
@@ -144,17 +145,13 @@ export interface SaasAnnouncementBanner {
   created_at: string;
 }
 
-const DEFAULT_HIGHLIGHTS: Record<string, string[]> = {
-  essencial: ["1 caixa", "PDV completo", "Estoque", "Relatórios básicos"],
-  profissional: ["Múltiplos caixas", "Financeiro", "CRM", "Relatórios avançados", "Fornecedores"],
-  empresarial: [
-    "Múltiplas filiais",
-    "API",
-    "Integrações",
-    "Gestão avançada",
-    "Suporte prioritário",
-  ],
-};
+// Fallback = highlights do catálogo canônico (cards dos planos).
+const DEFAULT_HIGHLIGHTS: Record<string, string[]> = Object.fromEntries(
+  ["essencial", "pro", "business", "enterprise"].map((code) => [
+    code,
+    planCatalogEntry(code)?.highlights ?? [],
+  ]),
+);
 
 export async function getSubscriptionDashboard(companyId: string): Promise<{
   subscription: CompanySubscriptionDetails;
@@ -219,7 +216,7 @@ export async function getSubscriptionDashboard(companyId: string): Promise<{
         : DEFAULT_HIGHLIGHTS[p.code] || [
             `Até ${p.max_registers} caixa(s)`,
             `Até ${p.max_users} usuário(s)`,
-            p.fiscal_included ? "Módulo Fiscal NFC-e/NF-e" : "Comprovante não-fiscal",
+            "Comprovante não-fiscal",
           ],
   }));
 
@@ -444,7 +441,7 @@ export const COMMERCIAL_PLAN_TEMPLATES: CommercialPlanTemplate[] = [
     supportLevel: "Suporte básico (Chamados)",
     fiscalIncluded: false,
     ecommerceIncluded: false,
-    modules: ["pdv", "cash_register", "products_basic", "sales_history", "non_fiscal_receipt"],
+    modules: planCatalogEntry("essencial")!.allowedModules,
   },
   {
     code: "pro",
@@ -458,14 +455,7 @@ export const COMMERCIAL_PLAN_TEMPLATES: CommercialPlanTemplate[] = [
     supportLevel: "Suporte prioritário",
     fiscalIncluded: false,
     ecommerceIncluded: false,
-    modules: [
-      "pdv",
-      "cash_register",
-      "inventory_advanced",
-      "permissions",
-      "dashboard",
-      "reports_advanced",
-    ],
+    modules: planCatalogEntry("pro")!.allowedModules,
   },
   {
     code: "business",
@@ -474,26 +464,26 @@ export const COMMERCIAL_PLAN_TEMPLATES: CommercialPlanTemplate[] = [
     setupFee: 1000.0,
     maxUsers: 15,
     maxRegisters: 5,
-    maxBranches: 3,
+    maxBranches: 1,
     trialDays: 14,
     supportLevel: "Suporte prioritário + Onboarding",
     fiscalIncluded: false,
     ecommerceIncluded: false,
-    modules: ["pdv", "financial_erp", "purchasing", "suppliers", "crm_credit", "loyalty"],
+    modules: planCatalogEntry("business")!.allowedModules,
   },
   {
     code: "enterprise",
     name: "NexaERP Enterprise",
     monthlyPrice: 349.9,
     setupFee: 1800.0,
-    maxUsers: 999,
-    maxRegisters: 99,
-    maxBranches: 99,
+    maxUsers: 100,
+    maxRegisters: 50,
+    maxBranches: 5,
     trialDays: 14,
     supportLevel: "Gerente de conta + SLA contratual",
     fiscalIncluded: false,
     ecommerceIncluded: true,
-    modules: ["all_modules", "multi_branch", "api_webhooks"],
+    modules: planCatalogEntry("enterprise")!.allowedModules,
   },
   {
     code: "commerce",

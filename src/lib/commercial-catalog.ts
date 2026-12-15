@@ -125,6 +125,47 @@ export const COMMERCIAL_MODULES: CommercialModule[] = [
     note: "Checklist físico 39.15/39.16 pendente no Windows.",
   },
   {
+    id: "team",
+    name: "Equipe (operadores e cargos padrão)",
+    benefit: "Convites e cargos padrão dentro do limite do plano",
+    status: "disponivel",
+    note: "Cargos personalizados/permissões avançadas são do Pro em diante (permissoes_avancadas).",
+  },
+  {
+    id: "settings",
+    name: "Configurações da empresa",
+    benefit: "Dados da empresa, assinatura e comprovante não fiscal básico",
+    status: "disponivel",
+  },
+  {
+    id: "estoque_avancado",
+    name: "Estoque avançado e inventário",
+    benefit: "Lotes/validade, inventário físico, reposição e histórico de preços",
+    status: "disponivel",
+    note: "Anunciado a partir do Pro; Essencial tem cadastro e controle básico de estoque.",
+  },
+  {
+    id: "pagamentos_divididos",
+    name: "Pagamentos divididos",
+    benefit: "Múltiplas formas de pagamento e divisão da conta",
+    status: "disponivel",
+    note: "Anunciado a partir do Pro; Essencial finaliza com uma forma de pagamento.",
+  },
+  {
+    id: "permissoes_avancadas",
+    name: "Cargos e permissões avançadas",
+    benefit: "Cargos personalizados e matriz de permissões editável",
+    status: "disponivel",
+    note: "Anunciado a partir do Pro.",
+  },
+  {
+    id: "personalizacao_comprovantes",
+    name: "Personalização de comprovantes",
+    benefit: "Identidade visual do comprovante não fiscal",
+    status: "disponivel",
+    note: "Anunciado a partir do Pro.",
+  },
+  {
     id: "nexa_admin",
     name: "Nexa Admin (Super Admin)",
     benefit: "Licenças, planos e módulos sem SQL manual",
@@ -185,6 +226,13 @@ export const MODULE_ALIASES: Record<string, string> = {
   payments: "nexa_payments",
   desktop: "nexa_desktop",
   admin: "nexa_admin",
+  equipe: "team",
+  configuracoes: "settings",
+  inventory: "estoque_avancado",
+  advanced_stock: "estoque_avancado",
+  split_payments: "pagamentos_divididos",
+  advanced_permissions: "permissoes_avancadas",
+  receipt_customization: "personalizacao_comprovantes",
 };
 
 export function normalizeModuleId(raw: string): string {
@@ -298,29 +346,35 @@ export function evaluateFeatureAccess(
     case "parcial":
       // Autorização individual registrada é obrigatória em qualquer canal;
       // pertencer ao pilot NÃO concede módulo parcial (pré-piloto §4.2).
-      // crm/nexa_connect respeitam o plano contratado (customers está em
-      // todos os planos; integrações só pro+). operacoes é concessão do
-      // SEGMENTO (segment_ops em enabled_modules, definido no
-      // onboarding) e não consta de saas_plans.allowed_modules em nenhum
-      // plano — exigir o plano bloqueava a operação de todo segmento
-      // para não-superadmin (correção 15/12/2026, espelhada no banco).
-      // Plano não consultado (planModules undefined) não bloqueia aqui;
-      // o banco (company_feature_enabled_mode) é a autoridade final.
+      // Cards dos planos (15/12/2026): crm/fiado só Business+,
+      // operacoes (módulo do segmento) só Business+ E com segment_ops
+      // do segmento em enabled_modules, nexa_connect e nexacommerce
+      // só Enterprise. Concessão individual preservada em
+      // enabled_modules (segment_ops/nexacommerce) NÃO ativa fora do
+      // plano: fica registrada e volta a valer no upgrade.
+      // nexa_payments/nexa_admin seguem concessão individual (Pix
+      // estático do PDV não depende dele). Plano não consultado
+      // (planModules undefined) não bloqueia aqui; o banco
+      // (company_feature_enabled_mode) é a autoridade final.
       checks.moduleEnabled = enabled.has(id);
-      if (id === "operacoes") checks.planAllows = true;
-      if (["nexa_connect", "crm"].includes(id) && !checks.planAllows) checks.moduleEnabled = false;
+      if (["nexa_connect", "crm", "operacoes", "nexacommerce"].includes(id) && !checks.planAllows)
+        checks.moduleEnabled = false;
       break;
     case "piloto":
       checks.channelAllows = ctx.channel === "pilot";
+      // Offline é item do Enterprise (em piloto acompanhado): plano +
+      // canal pilot + flag + autorização explícita. Integração
+      // experimental segue concessão individual de piloto.
       checks.moduleEnabled =
-        enabled.has(id) && (id !== "offline" || ctx.offlineAuthorized === true);
+        enabled.has(id) &&
+        (id !== "offline" || (ctx.offlineAuthorized === true && checks.planAllows));
       break;
     case "desabilitado":
     case "aguardando_homologacao":
       return deny("Módulo não homologado para operação comercial.");
   }
 
-  if (!checks.planAllows && module.status === "disponivel")
+  if (!checks.planAllows && module.status !== "piloto")
     return deny("Plano contratado não inclui este módulo.");
   if (!checks.channelAllows) return deny("Canal comercial da empresa não permite este módulo.");
   if (!checks.moduleEnabled)
@@ -343,6 +397,168 @@ export function resolveFeatureReadAccess(feature: string, ctx: FeatureAccessCont
   return evaluateFeatureAccess(feature, ctx).readAllowed;
 }
 
+/**
+ * Catálogo canônico plano × módulos (auditoria 15/12/2026).
+ *
+ * Fonte da verdade = itens marcados nos cards (site/Minha Assinatura,
+ * saas_plans.features). allowedModules usa os ids gravados em
+ * saas_plans.allowed_modules/enabled_modules (legado em inglês +
+ * subfunções em português) e é espelhado pela migration
+ * 202612150010. Fiscal NÃO consta de nenhum plano (sem provedor/
+ * certificado homologados: não anunciar, não vender, não liberar);
+ * offline/desktop constam do Enterprise mas só operam em piloto
+ * autorizado/homologação, nunca como concessão automática.
+ */
+export interface PlanCatalogEntry {
+  code: "essencial" | "pro" | "business" | "enterprise";
+  name: string;
+  monthlyPrice: number;
+  setupFee: number;
+  maxRegisters: number;
+  maxBranches: number;
+  integrationsIncluded: boolean;
+  fiscalIncluded: false;
+  allowedModules: string[];
+  highlights: string[];
+}
+
+const ESSENCIAL_MODULES = ["pdv", "sales", "products", "cash", "settings", "team"];
+const PRO_MODULES = [
+  ...ESSENCIAL_MODULES,
+  "reports",
+  "estoque_avancado",
+  "pagamentos_divididos",
+  "permissoes_avancadas",
+  "personalizacao_comprovantes",
+];
+const BUSINESS_MODULES = [...PRO_MODULES, "finance", "purchases", "customers", "segment_ops"];
+const ENTERPRISE_MODULES = [
+  ...BUSINESS_MODULES,
+  "integrations",
+  "api",
+  "omnichannel",
+  "nexacommerce",
+  "offline",
+  "nexa_desktop",
+];
+
+export const PLAN_CATALOG: PlanCatalogEntry[] = [
+  {
+    code: "essencial",
+    name: "NexaPDV Essencial",
+    monthlyPrice: 100,
+    setupFee: 400,
+    maxRegisters: 1,
+    maxBranches: 1,
+    integrationsIncluded: false,
+    fiscalIncluded: false,
+    allowedModules: ESSENCIAL_MODULES,
+    highlights: [
+      "1 terminal de caixa",
+      "Frente de caixa completa",
+      "Cadastro de produtos",
+      "Controle de estoque básico",
+      "Histórico de vendas",
+      "Abertura e fechamento de caixa",
+      "Comprovantes não fiscais",
+      "Hospedagem e manutenção",
+      "Atualizações de segurança",
+      "Suporte básico",
+    ],
+  },
+  {
+    code: "pro",
+    name: "NexaPDV Pro",
+    monthlyPrice: 159.9,
+    setupFee: 700,
+    maxRegisters: 3,
+    maxBranches: 1,
+    integrationsIncluded: false,
+    fiscalIncluded: false,
+    allowedModules: PRO_MODULES,
+    highlights: [
+      "Tudo do plano Essencial",
+      "Até 3 terminais de caixa",
+      "Múltiplos operadores",
+      "Cargos e permissões",
+      "PDV 2.0",
+      "Pagamentos divididos",
+      "Estoque avançado",
+      "Inventário de produtos",
+      "Dashboard administrativo",
+      "Relatórios avançados",
+      "Personalização de comprovantes",
+    ],
+  },
+  {
+    code: "business",
+    name: "NexaPDV Business",
+    monthlyPrice: 229.9,
+    setupFee: 1000,
+    maxRegisters: 5,
+    maxBranches: 1,
+    integrationsIncluded: false,
+    fiscalIncluded: false,
+    allowedModules: BUSINESS_MODULES,
+    highlights: [
+      "Tudo do plano Pro",
+      "Até 5 terminais de caixa",
+      "Gestão financeira completa",
+      "Contas a pagar e receber",
+      "Controle de fiado",
+      "Cadastro de fornecedores",
+      "Gestão de compras",
+      "CRM de clientes",
+      "Programa de fidelidade",
+      "Controle de lucratividade",
+      "Módulo específico do segmento",
+      "Suporte prioritário",
+    ],
+  },
+  {
+    code: "enterprise",
+    name: "NexaPDV Enterprise",
+    monthlyPrice: 349.9,
+    setupFee: 1800,
+    maxRegisters: 50,
+    maxBranches: 5,
+    integrationsIncluded: true,
+    fiscalIncluded: false,
+    allowedModules: ENTERPRISE_MODULES,
+    highlights: [
+      "Tudo do plano Business",
+      "Múltiplas filiais",
+      "Terminais adicionais conforme contrato",
+      "Modo offline em piloto acompanhado (homologação)",
+      "Aplicativo desktop avançado",
+      "Acesso à API",
+      "Integração com e-commerce",
+      "Sincronização de estoque",
+      "Integrações comerciais",
+      "Treinamento especializado",
+      "Suporte prioritário com prazo contratual",
+    ],
+  },
+];
+
+export function planCatalogEntry(code: string): PlanCatalogEntry | undefined {
+  return PLAN_CATALOG.find(
+    (p) =>
+      p.code ===
+      String(code || "")
+        .trim()
+        .toLowerCase(),
+  );
+}
+
+/** enabled_modules provisionado = plano sem fiscal/offline/desktop. */
+export function provisionedModulesForPlan(code: string): string[] {
+  const entry = planCatalogEntry(code) ?? PLAN_CATALOG[0];
+  return entry.allowedModules.filter(
+    (m) => !["fiscal", "nexa_fiscal", "offline", "nexa_desktop", "desktop"].includes(m),
+  );
+}
+
 /** Mapa rota autenticada → módulo comercial (gate de rota, pré-piloto §4.2). */
 export const ROUTE_FEATURE_MODULES: Record<string, string> = {
   "/dashboard": "relatorios",
@@ -358,4 +574,5 @@ export const ROUTE_FEATURE_MODULES: Record<string, string> = {
   "/relatorios": "relatorios",
   "/integracoes": "nexa_connect",
   "/fiscal": "nexa_fiscal",
+  "/usuarios": "team",
 };

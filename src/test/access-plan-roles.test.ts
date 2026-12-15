@@ -27,6 +27,7 @@ import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  PLAN_CATALOG,
   evaluateFeatureAccess,
   resolveFeatureAccess,
   resolveFeatureReadAccess,
@@ -39,23 +40,18 @@ import type { UserPermissions } from "@/types/permissions";
 const SRC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MIGRATIONS_DIR = path.resolve(SRC_DIR, "../supabase/migrations");
 
-// allowed_modules reais de saas_plans (dev, 15/12/2026).
-const ESSENCIAL = [
-  "cash",
-  "customers",
-  "finance",
-  "pdv",
-  "products",
-  "purchases",
-  "reports",
-  "sales",
-  "settings",
-  "team",
-];
-const PRO = [...ESSENCIAL, "api", "integrations", "omnichannel"];
-const ENTERPRISE = [...PRO, "fiscal"];
-// enabled_modules provisionado = plano sem fiscal/offline.
-const provisioned = (plan: string[]) => plan.filter((m) => m !== "fiscal");
+// Catálogo canônico plano x módulos (cards, 15/12/2026): Essencial
+// sem dashboard/financeiro/CRM/compras; Pro +dashboard/relatórios e
+// subfunções; Business +financeiro/compras/CRM/segmento; Enterprise
+// +integrações/API/e-commerce/offline piloto. Fiscal em nenhum.
+const byCode = (code: string) => PLAN_CATALOG.find((p) => p.code === code)!.allowedModules;
+const ESSENCIAL = byCode("essencial");
+const PRO = byCode("pro");
+const BUSINESS = byCode("business");
+const ENTERPRISE = byCode("enterprise");
+// enabled_modules provisionado = plano sem fiscal/offline/desktop.
+const provisioned = (plan: string[]) =>
+  plan.filter((m) => !["fiscal", "offline", "nexa_desktop"].includes(m));
 
 function ctx(plan: string[], extra: Partial<FeatureAccessContext> = {}): FeatureAccessContext {
   return {
@@ -94,28 +90,66 @@ describe("política única por plano (front)", () => {
     expect(evaluateFeatureAccess("pdv", c).reason).toBeNull();
   });
 
-  it("proprietário Essencial acessa núcleo+financeiro+CRM+compras e NÃO integrações", () => {
+  it("proprietário Essencial acessa só o card: PDV/produtos/caixa, sem dashboard/financeiro/CRM/compras/integrações", () => {
     const c = ctx(ESSENCIAL);
-    for (const m of ["pdv", "estoque", "caixa", "compras", "financeiro", "relatorios", "crm"]) {
+    for (const m of ["pdv", "estoque", "caixa", "team", "settings"]) {
       expect(resolveFeatureAccess(m, c), m).toBe(true);
     }
-    expect(resolveFeatureAccess("nexa_connect", c)).toBe(false);
-    expect(resolveFeatureReadAccess("nexa_connect", c)).toBe(false);
-    expect(resolveFeatureAccess("nexa_fiscal", c)).toBe(false);
+    for (const m of [
+      "relatorios",
+      "financeiro",
+      "crm",
+      "compras",
+      "operacoes",
+      "nexa_connect",
+      "nexacommerce",
+      "estoque_avancado",
+      "pagamentos_divididos",
+      "permissoes_avancadas",
+      "nexa_fiscal",
+    ]) {
+      expect(resolveFeatureAccess(m, c), m).toBe(false);
+      expect(resolveFeatureReadAccess(m, c), m).toBe(false);
+    }
   });
 
-  it("proprietário Pro acessa integrações, sem fiscal", () => {
+  it("Pro libera dashboard/relatórios e subfunções, sem financeiro/CRM/compras/integrações/fiscal", () => {
     const c = ctx(PRO);
-    expect(resolveFeatureAccess("nexa_connect", c)).toBe(true);
+    for (const m of [
+      "relatorios",
+      "estoque_avancado",
+      "pagamentos_divididos",
+      "permissoes_avancadas",
+      "personalizacao_comprovantes",
+    ]) {
+      expect(resolveFeatureAccess(m, c), m).toBe(true);
+    }
+    for (const m of ["financeiro", "crm", "compras", "operacoes", "nexa_connect", "nexacommerce"]) {
+      expect(resolveFeatureAccess(m, c), m).toBe(false);
+    }
     expect(resolveFeatureAccess("nexa_fiscal", c)).toBe(false);
   });
 
-  it("operacoes é concessão do segmento: com segment_ops libera em qualquer plano, sem ele bloqueia", () => {
+  it("Business libera financeiro/compras/CRM/segmento, sem integrações/e-commerce/fiscal", () => {
+    const c = ctx(BUSINESS);
+    for (const m of ["financeiro", "compras", "crm", "operacoes", "relatorios"]) {
+      expect(resolveFeatureAccess(m, c), m).toBe(true);
+    }
+    for (const m of ["nexa_connect", "nexacommerce", "nexa_fiscal"]) {
+      expect(resolveFeatureAccess(m, c), m).toBe(false);
+    }
+  });
+
+  it("operacoes exige Business+ E segment_ops: concessão preservada no Essencial não ativa", () => {
     const comSegmento = ctx(ESSENCIAL, {
       enabledModules: [...provisioned(ESSENCIAL), "segment_ops"],
     });
-    expect(resolveFeatureAccess("operacoes", comSegmento)).toBe(true);
-    expect(resolveFeatureAccess("operacoes", ctx(ENTERPRISE))).toBe(false);
+    expect(resolveFeatureAccess("operacoes", comSegmento)).toBe(false);
+    const businessSemSegmento = ctx(BUSINESS, {
+      enabledModules: provisioned(BUSINESS).filter((m) => m !== "segment_ops"),
+    });
+    expect(resolveFeatureAccess("operacoes", businessSemSegmento)).toBe(false);
+    expect(resolveFeatureAccess("operacoes", ctx(BUSINESS))).toBe(true);
   });
 
   it("licença suspensa: somente consulta, sem escrita (exceto superadmin)", () => {
@@ -255,25 +289,24 @@ describe("menu por cargo x plano (sem tier)", () => {
     expect(menu("operacao")).toBe(false); // sem segmento de operação
   });
 
-  it("proprietário ESSENCIAL vê núcleo+financeiro+CRM+compras+equipe, sem integrações", () => {
+  it("proprietário ESSENCIAL vê só o card: PDV/produtos/vendas/caixa/equipe, sem dashboard/financeiro/CRM/compras/integrações", () => {
     const menu = menuFor("proprietario", ESSENCIAL);
-    for (const k of [
-      "dashboard",
-      "pdv",
-      "produtos",
-      "compras",
-      "vendas",
-      "clientes",
-      "caixa",
-      "financeiro",
-      "relatorios",
-      "equipe",
-      "assinatura",
-    ] as MenuKey[]) {
+    for (const k of ["pdv", "produtos", "vendas", "caixa", "equipe", "assinatura"] as MenuKey[]) {
       expect(menu(k), k).toBe(true);
     }
-    expect(menu("integracoes")).toBe(false);
-    expect(menu("fiscal")).toBe(false);
+    for (const k of [
+      "dashboard",
+      "compras",
+      "clientes",
+      "financeiro",
+      "relatorios",
+      "integracoes",
+      "operacao",
+      "pedidos-online",
+      "fiscal",
+    ] as MenuKey[]) {
+      expect(menu(k), k).toBe(false);
+    }
   });
 
   it("gerente: quase tudo, sem lucros/config da empresa/assinatura/integrações", () => {
@@ -304,7 +337,7 @@ describe("menu por cargo x plano (sem tier)", () => {
   });
 
   it("caixa: vende e opera caixa, sem custos/financeiro/relatórios/produtos/equipe", () => {
-    const menu = menuFor("caixa", ESSENCIAL);
+    const menu = menuFor("caixa", BUSINESS);
     for (const k of ["pdv", "vendas", "clientes", "caixa"] as MenuKey[]) {
       expect(menu(k), k).toBe(true);
     }
@@ -323,7 +356,7 @@ describe("menu por cargo x plano (sem tier)", () => {
   });
 
   it("estoquista: produtos/estoque e compras, não vende nem vê financeiro/clientes", () => {
-    const menu = menuFor("estoquista", ESSENCIAL);
+    const menu = menuFor("estoquista", BUSINESS);
     expect(menu("produtos")).toBe(true);
     expect(menu("compras")).toBe(true);
     for (const k of [
@@ -341,7 +374,7 @@ describe("menu por cargo x plano (sem tier)", () => {
   });
 
   it("financeiro: financeiro/relatórios/compras/clientes, sem vender/caixa/produtos", () => {
-    const menu = menuFor("financeiro", ESSENCIAL);
+    const menu = menuFor("financeiro", BUSINESS);
     for (const k of ["dashboard", "compras", "clientes", "financeiro", "relatorios"] as MenuKey[]) {
       expect(menu(k), k).toBe(true);
     }
@@ -350,11 +383,12 @@ describe("menu por cargo x plano (sem tier)", () => {
     }
   });
 
-  it("operação do segmento aparece para quem vende quando segment_ops concedido", () => {
-    expect(menuFor("proprietario", ESSENCIAL, ["segment_ops"])("operacao")).toBe(true);
-    expect(menuFor("caixa", ESSENCIAL, ["segment_ops"])("operacao")).toBe(true);
-    expect(menuFor("estoquista", ESSENCIAL, ["segment_ops"])("operacao")).toBe(false);
-    expect(menuFor("proprietario", ESSENCIAL)("operacao")).toBe(false);
+  it("operação do segmento aparece para quem vende no Business+ com segment_ops; Essencial com concessão não vê", () => {
+    expect(menuFor("proprietario", BUSINESS, ["segment_ops"])("operacao")).toBe(true);
+    expect(menuFor("caixa", BUSINESS, ["segment_ops"])("operacao")).toBe(true);
+    expect(menuFor("estoquista", BUSINESS, ["segment_ops"])("operacao")).toBe(false);
+    expect(menuFor("proprietario", ESSENCIAL, ["segment_ops"])("operacao")).toBe(false);
+    expect(menuFor("proprietario", BUSINESS)("operacao")).toBe(false);
   });
 });
 
@@ -469,10 +503,12 @@ beforeAll(async () => {
   // Planos reais + empresa legada (cargos vocabulário antigo, refund
   // none, enabled_modules parcial) como as empresas novas do dev.
   await db.exec(`
+    -- Planos divergentes pré-auditoria: a 202612150010 tem que corrigir.
     INSERT INTO public.saas_plans (code, name, allowed_modules, integrations_included, fiscal_included) VALUES
-      ('essencial', 'Essencial', '${JSON.stringify(ESSENCIAL)}'::jsonb, false, false),
-      ('pro', 'Pro', '${JSON.stringify(PRO)}'::jsonb, true, false),
-      ('enterprise', 'Enterprise', '${JSON.stringify(ENTERPRISE)}'::jsonb, true, true);
+      ('essencial', 'Essencial', '["cash","customers","finance","pdv","products","purchases","reports","sales","settings","team"]'::jsonb, false, false),
+      ('pro', 'Pro', '["api","cash","customers","finance","integrations","omnichannel","pdv","products","purchases","reports","sales","settings","team"]'::jsonb, true, false),
+      ('business', 'Business', '["api","cash","customers","finance","fiscal","integrations","omnichannel","pdv","products","purchases","reports","sales","settings","team"]'::jsonb, true, true),
+      ('enterprise', 'Enterprise', '["api","cash","customers","finance","fiscal","integrations","omnichannel","pdv","products","purchases","reports","sales","settings","team"]'::jsonb, true, true);
     INSERT INTO auth.users (id, email) VALUES ('${OWNER}', 'dono@nexa.local');
     INSERT INTO public.companies (id, name, timezone, enabled_modules)
     VALUES ('${LEGACY_COMPANY}', 'Empresa Legada', 'America/Sao_Paulo',
@@ -498,6 +534,9 @@ beforeAll(async () => {
   const migration009 = files.filter((f) => f.startsWith("202612150009"));
   expect(migration009).toHaveLength(1);
   await db.exec(readFileSync(path.join(MIGRATIONS_DIR, migration009[0]), "utf8"));
+  const migration010 = files.filter((f) => f.startsWith("202612150010"));
+  expect(migration010).toHaveLength(1);
+  await db.exec(readFileSync(path.join(MIGRATIONS_DIR, migration010[0]), "utf8"));
 }, 180_000);
 
 afterAll(async () => {
@@ -579,7 +618,7 @@ describe("banco: provisionamento e cargos (migration 202612150007)", () => {
       crm: true,
       connect: true,
       fiscal: false,
-      operacoes: false,
+      operacoes: true,
     });
   });
 
@@ -608,19 +647,22 @@ describe("banco: provisionamento e cargos (migration 202612150007)", () => {
       cancel_sale_mode: "pin",
       refund_sale_mode: "pin",
     });
-    // Essencial: núcleo+financeiro+CRM sim, integrações não.
+    // Essencial: só o card (PDV/produtos/caixa); dashboard/financeiro/
+    // CRM/compras/integrações fora.
     await asService();
     const row = await one(`
       SELECT public.company_feature_enabled('${id}', 'pdv') AS pdv,
+             public.company_feature_enabled('${id}', 'relatorios') AS relatorios,
              public.company_feature_enabled('${id}', 'financeiro') AS financeiro,
              public.company_feature_enabled('${id}', 'crm') AS crm,
              public.company_feature_enabled('${id}', 'compras') AS compras,
              public.company_feature_enabled('${id}', 'nexa_connect') AS connect`);
     expect(row).toMatchObject({
       pdv: true,
-      financeiro: true,
-      crm: true,
-      compras: true,
+      relatorios: false,
+      financeiro: false,
+      crm: false,
+      compras: false,
       connect: false,
     });
   });
@@ -656,10 +698,12 @@ describe("banco: provisionamento e cargos (migration 202612150007)", () => {
              public.company_feature_enabled('${id}', 'operacoes') AS operacoes,
              public.company_feature_enabled('${id}', 'nexacommerce') AS commerce,
              public.company_feature_enabled('${id}', 'pdv') AS pdv`);
+    // Concessões preservadas em enabled_modules, mas inativas fora do
+    // plano (segmento Business+, e-commerce Enterprise).
     expect(row).toMatchObject({
       connect: false,
-      operacoes: true,
-      commerce: true,
+      operacoes: false,
+      commerce: false,
       pdv: true,
     });
   });
@@ -669,7 +713,7 @@ describe("banco: provisionamento e cargos (migration 202612150007)", () => {
     await expect(
       db.query(
         `UPDATE public.companies
-            SET enabled_modules = enabled_modules || '["nexacommerce"]'::jsonb
+            SET enabled_modules = enabled_modules || '["nexa_payments"]'::jsonb
           WHERE id = '${LEGACY_COMPANY}'`,
       ),
     ).rejects.toThrow(/autorização individual/);
@@ -705,7 +749,7 @@ describe("banco: provisionamento e cargos (migration 202612150007)", () => {
 });
 
 describe("banco: downgrade estrito e histórico (migration 202612150008)", () => {
-  it("enterprise→essencial bloqueia integrações, preserva segment_ops e grava histórico; essencial→pro libera", async () => {
+  it("enterprise→essencial bloqueia integrações/dashboard, preserva segment_ops inativo e grava histórico; essencial→pro libera dashboard, não integrações", async () => {
     await asService();
     const created = await one(
       `INSERT INTO public.companies (name, timezone)
@@ -727,12 +771,22 @@ describe("banco: downgrade estrito e histórico (migration 202612150008)", () =>
       `UPDATE public.saas_subscriptions SET plan_code = 'essencial' WHERE company_id = '${id}'`,
     );
     const mods = await modulesOf(id);
-    expect(mods).toEqual([...provisioned(ESSENCIAL), "segment_ops"].sort());
+    // segment_ops e nexacommerce (provisionado no Enterprise) ficam
+    // preservados como concessão, inativos fora do plano.
+    expect(mods).toEqual([...provisioned(ESSENCIAL), "nexacommerce", "segment_ops"].sort());
     const row = await one(`
       SELECT public.company_feature_enabled('${id}', 'nexa_connect') AS connect,
              public.company_feature_enabled('${id}', 'operacoes') AS operacoes,
+             public.company_feature_enabled('${id}', 'nexacommerce') AS commerce,
+             public.company_feature_enabled('${id}', 'relatorios') AS relatorios,
              public.company_feature_enabled('${id}', 'pdv') AS pdv`);
-    expect(row).toMatchObject({ connect: false, operacoes: true, pdv: true });
+    expect(row).toMatchObject({
+      connect: false,
+      operacoes: false,
+      commerce: false,
+      relatorios: false,
+      pdv: true,
+    });
 
     const history = await query(
       `SELECT old_plan_code, new_plan_code, source FROM public.company_plan_history
@@ -749,11 +803,14 @@ describe("banco: downgrade estrito e histórico (migration 202612150008)", () =>
     await query(
       `UPDATE public.saas_subscriptions SET plan_code = 'pro' WHERE company_id = '${id}'`,
     );
-    expect(await modulesOf(id)).toEqual([...provisioned(PRO), "segment_ops"].sort());
-    const row2 = await one(
-      `SELECT public.company_feature_enabled('${id}', 'nexa_connect') AS connect`,
+    expect(await modulesOf(id)).toEqual(
+      [...provisioned(PRO), "nexacommerce", "segment_ops"].sort(),
     );
-    expect(row2.connect).toBe(true);
+    const row2 = await one(
+      `SELECT public.company_feature_enabled('${id}', 'nexa_connect') AS connect,
+              public.company_feature_enabled('${id}', 'relatorios') AS relatorios`,
+    );
+    expect(row2).toMatchObject({ connect: false, relatorios: true });
   });
 
   it("reconciliação conserta essencial inconsistente com módulos enterprise", async () => {

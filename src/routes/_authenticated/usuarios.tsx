@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { RoleEditorModal } from "@/features/usuarios/RoleEditorModal";
+import { FeatureGate } from "@/components/FeatureGate";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
   cancelInviteRpc,
@@ -22,12 +23,25 @@ import type { CompanyRole } from "@/types/permissions";
 
 export const Route = createFileRoute("/_authenticated/usuarios")({
   head: () => ({ meta: [{ title: "Equipe e Permissões — NexaPDV" }] }),
-  component: UsuariosPage,
+  component: () => (
+    <FeatureGate module="team">
+      <UsuariosPage />
+    </FeatureGate>
+  ),
 });
 
 function UsuariosPage() {
   const qc = useQueryClient();
-  const { permissions, isOwner, manageUsersMode, isLoading: loadingPerms } = usePermissions();
+  const {
+    permissions,
+    isOwner,
+    manageUsersMode,
+    featureAccess,
+    isLoading: loadingPerms,
+  } = usePermissions();
+  // Cargos personalizados/matriz editável: Pro+ (permissoes_avancadas).
+  // Equipe básica (convites e cargos padrão) vale em todos os planos.
+  const advancedPermissions = featureAccess("permissoes_avancadas");
 
   const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
@@ -154,7 +168,7 @@ function UsuariosPage() {
             Convide funcionários, defina cargos e controle sessões ativas.
           </p>
         </div>
-        {isOwner && (
+        {isOwner && advancedPermissions && (
           <Button
             onClick={() => {
               setEditingRole(null);
@@ -383,7 +397,7 @@ function UsuariosPage() {
                   </li>
                 </ul>
               </div>
-              {isOwner && r.slug !== "proprietario" && (
+              {isOwner && advancedPermissions && r.slug !== "proprietario" && (
                 <Button
                   size="sm"
                   variant="outline"

@@ -450,7 +450,7 @@ function SuperAdminPage() {
   const [planPrice, setPlanPrice] = useState("149.90");
   const [planRegisters, setPlanRegisters] = useState("3");
   const [planUsers, setPlanUsers] = useState("10");
-  const [planFiscal, setPlanFiscal] = useState(true);
+  const [planFiscal, setPlanFiscal] = useState(false);
   const [planSetupFee, setPlanSetupFee] = useState("700.00");
   const [planSetupLabel, setPlanSetupLabel] = useState("Implantação: R$ 700,00");
   const [planPriceSuffix, setPlanPriceSuffix] = useState("/mês");
@@ -1153,12 +1153,8 @@ function SuperAdminPage() {
 
             <div className="flex items-center justify-between pt-1">
               <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={planFiscal}
-                  onChange={(e) => setPlanFiscal(e.target.checked)}
-                />
-                Inclui Módulo Fiscal (NFC-e / NF-e)
+                <input type="checkbox" checked={false} disabled readOnly />
+                Módulo Fiscal (NFC-e / NF-e): em homologação, fora de todos os planos
               </label>
               <Button size="sm" disabled={actionBusy} onClick={handleSavePlanForm}>
                 Salvar Plano e Sincronizar
