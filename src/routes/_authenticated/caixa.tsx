@@ -37,7 +37,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 
 export const Route = createFileRoute("/_authenticated/caixa")({
-  head: () => ({ meta: [{ title: "Controle de Caixa Profissional Ã¢â‚¬â€ NexaPDV" }] }),
+  head: () => ({ meta: [{ title: "Controle de Caixa Profissional — NexaPDV" }] }),
   component: CaixaProfissionalPage,
 });
 
@@ -101,7 +101,7 @@ function CaixaProfissionalPage() {
   const [counted, setCounted] = useState("");
   const [justification, setJustification] = useState("");
 
-  // Estados de novo terminal & filtro diÃƒÂ¡rio
+  // Estados de novo terminal & filtro diário
   const [newTermName, setNewTermName] = useState("");
   const [newTermCode, setNewTermCode] = useState("");
   const [dailyDate, setDailyDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -161,8 +161,8 @@ function CaixaProfissionalPage() {
 
   async function handleOpenRegister() {
     if (!isOwner && !canSell)
-      return void toast.error("Seu cargo nÃƒÂ£o tem permissÃƒÂ£o para abrir o caixa.");
-    if (!permissions?.user_id) return void toast.error("Operador nÃƒÂ£o identificado.");
+      return void toast.error("Seu cargo não tem permissão para abrir o caixa.");
+    if (!permissions?.user_id) return void toast.error("Operador não identificado.");
 
     const reg = registers.find((r) => r.id === selectedRegisterId);
     try {
@@ -222,12 +222,12 @@ function CaixaProfissionalPage() {
   async function handleCloseCash() {
     if (!session) return;
     if (!canCloseThisCash) {
-      return void toast.error("Seu cargo permite fechar apenas o seu prÃƒÂ³prio caixa.");
+      return void toast.error("Seu cargo permite fechar apenas o seu próprio caixa.");
     }
     if (!counted.trim()) return void toast.error("Informe o valor contado em dinheiro.");
     if (hasDivergence && justification.trim().length < 5) {
       return void toast.error(
-        "HÃƒÂ¡ divergÃƒÂªncia no fechamento. Digite uma justificativa obrigatÃƒÂ³ria (mÃƒÂ­n. 5 caracteres).",
+        "Há divergência no fechamento. Digite uma justificativa obrigatória (mín. 5 caracteres).",
       );
     }
     if (!confirm("Confirmar fechamento definitivo deste caixa?")) return;
@@ -240,9 +240,9 @@ function CaixaProfissionalPage() {
       });
 
       if (session.blind_closing && !canViewProfits) {
-        toast.success("Fechamento cego registrado! Aguardando conferÃƒÂªncia do gerente.");
+        toast.success("Fechamento cego registrado! Aguardando conferência do gerente.");
       } else {
-        toast.success(`Caixa fechado! DiferenÃƒÂ§a apurada: ${brl(closed.differenceAmount)}`);
+        toast.success(`Caixa fechado! Diferença apurada: ${brl(closed.differenceAmount)}`);
       }
       setCounted("");
       setJustification("");
@@ -255,7 +255,7 @@ function CaixaProfissionalPage() {
   async function handleCreateTerminal(e: React.FormEvent) {
     e.preventDefault();
     if (!newTermName.trim() || !newTermCode.trim()) {
-      return void toast.error("Informe o cÃƒÂ³digo e o nome do terminal.");
+      return void toast.error("Informe o código e o nome do terminal.");
     }
     try {
       await createCashRegister({ name: newTermName, terminal_code: newTermCode });
@@ -270,14 +270,14 @@ function CaixaProfissionalPage() {
 
   async function handleManagerReview(sessionId: string) {
     const notes = window.prompt(
-      "ObservaÃƒÂ§ÃƒÂ£o da conferÃƒÂªncia gerencial (opcional):",
+      "Observação da conferência gerencial (opcional):",
       "Conferido e aprovado.",
     );
     if (notes === null) return;
     try {
       await reviewCashSessionByManager(sessionId, notes);
       refresh();
-      toast.success("SessÃƒÂ£o conferida pelo gerente!");
+      toast.success("Sessão conferida pelo gerente!");
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -290,9 +290,7 @@ function CaixaProfissionalPage() {
       <div className="flex h-full flex-col items-center justify-center gap-3 text-center p-6">
         <Shield className="h-12 w-12 text-destructive" />
         <h1 className="text-3xl font-bold uppercase">Acesso Restrito</h1>
-        <p className="text-muted-foreground">
-          Seu cargo nÃƒÂ£o possui permissÃƒÂ£o para operar o caixa.
-        </p>
+        <p className="text-muted-foreground">Seu cargo não possui permissão para operar o caixa.</p>
       </div>
     );
   }
@@ -302,15 +300,14 @@ function CaixaProfissionalPage() {
         <div>
           <h1 className="text-4xl font-bold uppercase">Controle de Caixa Profissional</h1>
           <p className="text-muted-foreground">
-            OperaÃƒÂ§ÃƒÂ£o multi-terminal simultÃƒÂ¢nea, turnos, fechamento cego e auditoria
-            gerencial.
+            Operação multi-terminal simultânea, turnos, fechamento cego e auditoria gerencial.
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {[
             { id: "operacao", label: "Meu Turno", icon: Monitor },
             { id: "terminais", label: `Terminais (${allOpenSessions.length} abertos)`, icon: Plus },
-            { id: "historico", label: "HistÃƒÂ³rico & Auditoria", icon: History },
+            { id: "historico", label: "Histórico & Auditoria", icon: History },
             { id: "movimentacoes", label: "Sangrias & Suprimentos", icon: ArrowDownCircle },
           ].map((tab) => (
             <Button
@@ -334,7 +331,7 @@ function CaixaProfissionalPage() {
 
               <div className="space-y-1">
                 <label className="text-xs uppercase text-muted-foreground">
-                  Terminal / Caixa FÃƒÂ­sico
+                  Terminal / Caixa Físico
                 </label>
                 <select
                   value={selectedRegisterId}
@@ -345,7 +342,7 @@ function CaixaProfissionalPage() {
                     const busy = allOpenSessions.some((s) => s.register_id === r.id);
                     return (
                       <option key={r.id} value={r.id} disabled={busy}>
-                        {r.terminal_code} Ã¢â‚¬â€ {r.name} {busy ? "(Em uso)" : "(Livre)"}
+                        {r.terminal_code} — {r.name} {busy ? "(Em uso)" : "(Livre)"}
                       </option>
                     );
                   })}
@@ -355,7 +352,7 @@ function CaixaProfissionalPage() {
               <div className="space-y-1">
                 <label className="text-xs uppercase text-muted-foreground">Turno de Trabalho</label>
                 <div className="grid grid-cols-4 gap-1.5">
-                  {["ManhÃƒÂ£", "Tarde", "Noite", "Integral"].map((t) => (
+                  {["Manhã", "Tarde", "Noite", "Integral"].map((t) => (
                     <Button
                       key={t}
                       type="button"
@@ -388,8 +385,7 @@ function CaixaProfissionalPage() {
                     <EyeOff className="h-4 w-4 text-primary" /> Fechamento Cego
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    Oculta o saldo esperado da gaveta atÃƒÂ© o operador informar a contagem
-                    fÃƒÂ­sica.
+                    Oculta o saldo esperado da gaveta até o operador informar a contagem física.
                   </div>
                 </div>
                 <input
@@ -419,7 +415,7 @@ function CaixaProfissionalPage() {
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">
-                    Aberto em {dateTime(session.opened_at)} Ã‚Â· Fundo inicial:{" "}
+                    Aberto em {dateTime(session.opened_at)} · Fundo inicial:{" "}
                     {brl(session.opening_amount)}
                   </p>
                 </div>
@@ -442,7 +438,7 @@ function CaixaProfissionalPage() {
                   <Line l="Vendas no turno" r={String(sum?.count ?? 0)} />
                   <Line l="Fundo inicial" r={brl(session.opening_amount)} />
                   {sum?.cashSales !== null && sum?.cashSales !== undefined && (
-                    <Line l="Vendas em dinheiro (lÃƒÂ­quido)" r={brl(sum.cashSales)} />
+                    <Line l="Vendas em dinheiro (líquido)" r={brl(sum.cashSales)} />
                   )}
                   <Line l="Suprimentos" r={brl(sum?.sup)} />
                   <Line l="Sangrias" r={`-${brl(sum?.san)}`} />
@@ -452,7 +448,7 @@ function CaixaProfissionalPage() {
                   {session.blind_closing && !canViewProfits ? (
                     <div className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground flex items-center gap-2">
                       <EyeOff className="h-4 w-4 text-primary shrink-0" />
-                      Modo Fechamento Cego ativo: o saldo esperado serÃƒÂ¡ revelado apenas apÃƒÂ³s o
+                      Modo Fechamento Cego ativo: o saldo esperado será revelado apenas após o
                       fechamento.
                     </div>
                   ) : (
@@ -471,7 +467,7 @@ function CaixaProfissionalPage() {
                     onChange={(e) => setMvAmount(e.target.value)}
                   />
                   <Input
-                    placeholder="Motivo / ObservaÃƒÂ§ÃƒÂ£o (ex: Troco, Pagamento fornecedor)"
+                    placeholder="Motivo / Observação (ex: Troco, Pagamento fornecedor)"
                     value={mvReason}
                     onChange={(e) => setMvReason(e.target.value)}
                   />
@@ -498,9 +494,8 @@ function CaixaProfissionalPage() {
                         className="flex items-center justify-between rounded bg-muted/40 px-2.5 py-1.5"
                       >
                         <span>
-                          {dateTime(m.created_at)} Ã‚Â·{" "}
-                          <strong className="uppercase">{m.kind}</strong>{" "}
-                          {m.reason ? `Ã¢â‚¬â€ ${m.reason}` : ""}
+                          {dateTime(m.created_at)} · <strong className="uppercase">{m.kind}</strong>{" "}
+                          {m.reason ? `— ${m.reason}` : ""}
                         </span>
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-semibold">{brl(m.amount)}</span>
@@ -538,7 +533,7 @@ function CaixaProfissionalPage() {
                   {!canCloseThisCash ? (
                     <p className="text-xs text-amber-400">
                       Este caixa pertence a outro operador. Seu cargo permite fechar apenas o seu
-                      prÃƒÂ³prio caixa.
+                      próprio caixa.
                     </p>
                   ) : (
                     <>
@@ -557,7 +552,7 @@ function CaixaProfissionalPage() {
 
                       {counted.trim() !== "" && (!session.blind_closing || canViewProfits) && (
                         <Line
-                          l="DiferenÃƒÂ§a apurada (Contado - Esperado)"
+                          l="Diferença apurada (Contado - Esperado)"
                           r={brl(diffAmount)}
                           strong
                         />
@@ -567,7 +562,7 @@ function CaixaProfissionalPage() {
                         <div className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
                           <label className="text-xs font-semibold text-amber-400 flex items-center gap-1">
                             <AlertTriangle className="h-4 w-4" />
-                            Justificativa obrigatÃƒÂ³ria de diferenÃƒÂ§a
+                            Justificativa obrigatória de diferença
                           </label>
                           <Input
                             placeholder="Explique o motivo da sobra ou falta de caixa..."
@@ -601,13 +596,13 @@ function CaixaProfissionalPage() {
             className="flex flex-wrap gap-2 rounded-xl border bg-card p-4"
           >
             <Input
-              placeholder="CÃƒÂ³digo (ex: PDV-03)"
+              placeholder="Código (ex: PDV-03)"
               value={newTermCode}
               onChange={(e) => setNewTermCode(e.target.value)}
               className="w-40 uppercase"
             />
             <Input
-              placeholder="Nome do Terminal (ex: Caixa 03 Ã¢â‚¬â€ Delivery)"
+              placeholder="Nome do Terminal (ex: Caixa 03 — Delivery)"
               value={newTermName}
               onChange={(e) => setNewTermName(e.target.value)}
               className="flex-1 min-w-[220px]"
@@ -631,7 +626,7 @@ function CaixaProfissionalPage() {
                   <div className="font-semibold">{r.name}</div>
                   {activeSession && (
                     <div className="text-xs text-muted-foreground">
-                      Aberto em {dateTime(activeSession.opened_at)} Ã‚Â· Fundo{" "}
+                      Aberto em {dateTime(activeSession.opened_at)} · Fundo{" "}
                       {brl(activeSession.opening_amount)}
                     </div>
                   )}
@@ -645,7 +640,7 @@ function CaixaProfissionalPage() {
         <div className="space-y-4">
           <div className="rounded-xl border bg-card p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="font-bold uppercase text-sm">Resumo de Fechamento DiÃƒÂ¡rio</div>
+              <div className="font-bold uppercase text-sm">Resumo de Fechamento Diário</div>
               <Input
                 type="date"
                 value={dailyDate}
@@ -655,7 +650,7 @@ function CaixaProfissionalPage() {
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <div className="rounded-lg bg-muted/40 p-3">
-                <div className="text-[11px] uppercase text-muted-foreground">SessÃƒÂµes no Dia</div>
+                <div className="text-[11px] uppercase text-muted-foreground">Sessões no Dia</div>
                 <div className="font-display text-xl font-bold">
                   {dailySummary.totalSessions} ({dailySummary.openSessions} abertas)
                 </div>
@@ -682,7 +677,7 @@ function CaixaProfissionalPage() {
               </div>
               <div className="rounded-lg bg-muted/40 p-3">
                 <div className="text-[11px] uppercase text-muted-foreground">
-                  DivergÃƒÂªncia LÃƒÂ­quida
+                  Divergência Líquida
                 </div>
                 <div
                   className={`font-display text-xl font-bold ${
@@ -697,7 +692,7 @@ function CaixaProfissionalPage() {
 
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold uppercase text-muted-foreground">
-              SessÃƒÂµes & RelatÃƒÂ³rio de DivergÃƒÂªncias ({filteredHistory.length})
+              Sessões & Relatório de Divergências ({filteredHistory.length})
             </h3>
             <Button
               size="sm"
@@ -705,7 +700,7 @@ function CaixaProfissionalPage() {
               onClick={() => setOnlyDivergent((v) => !v)}
             >
               <AlertTriangle className="h-3.5 w-3.5 mr-1.5 text-amber-400" />
-              {onlyDivergent ? "Mostrando Apenas DivergÃƒÂªncias" : "Filtrar DivergÃƒÂªncias"}
+              {onlyDivergent ? "Mostrando Apenas Divergências" : "Filtrar Divergências"}
             </Button>
           </div>
 
@@ -717,9 +712,9 @@ function CaixaProfissionalPage() {
                   <th>Abertura</th>
                   <th className="text-right">Esperado</th>
                   <th className="text-right">Contado</th>
-                  <th className="text-right">DiferenÃƒÂ§a</th>
+                  <th className="text-right">Diferença</th>
                   <th>Justificativa</th>
-                  <th className="text-right">ConferÃƒÂªncia Gerente</th>
+                  <th className="text-right">Conferência Gerente</th>
                 </tr>
               </thead>
               <tbody>
@@ -730,26 +725,25 @@ function CaixaProfissionalPage() {
                       <td className="p-3">
                         <div className="font-semibold">{s.terminal_name || "PDV-01"}</div>
                         <div className="text-xs text-muted-foreground">
-                          Turno: {s.shift_label} Ã‚Â·{" "}
-                          {s.status === "open" ? "Em aberto" : "Fechado"}
+                          Turno: {s.shift_label} · {s.status === "open" ? "Em aberto" : "Fechado"}
                         </div>
                       </td>
                       <td className="text-xs">{dateTime(s.opened_at)}</td>
                       <td className="text-right font-mono">
-                        {s.status === "closed" ? brl(s.expected_amount) : "Ã¢â‚¬â€"}
+                        {s.status === "closed" ? brl(s.expected_amount) : "—"}
                       </td>
                       <td className="text-right font-mono">
-                        {s.status === "closed" ? brl(s.counted_amount) : "Ã¢â‚¬â€"}
+                        {s.status === "closed" ? brl(s.counted_amount) : "—"}
                       </td>
                       <td
                         className={`text-right font-mono font-bold ${
                           Math.abs(diff) > 0.009 ? "text-amber-400" : "text-emerald-400"
                         }`}
                       >
-                        {s.status === "closed" ? brl(diff) : "Ã¢â‚¬â€"}
+                        {s.status === "closed" ? brl(diff) : "—"}
                       </td>
                       <td className="max-w-xs text-xs text-muted-foreground">
-                        {s.difference_justification || "Ã¢â‚¬â€"}
+                        {s.difference_justification || "—"}
                       </td>
                       <td className="p-2 text-right">
                         {s.status === "open" ? (
@@ -786,7 +780,7 @@ function CaixaProfissionalPage() {
               <tr>
                 <th className="p-3">Data / Hora</th>
                 <th>Tipo</th>
-                <th>Motivo / ObservaÃƒÂ§ÃƒÂ£o</th>
+                <th>Motivo / Observação</th>
                 <th className="text-right">Valor</th>
                 <th className="text-right">Comprovante</th>
               </tr>
@@ -810,7 +804,7 @@ function CaixaProfissionalPage() {
                       {m.kind.replaceAll("_", " ")}
                     </Badge>
                   </td>
-                  <td className="text-xs text-muted-foreground">{m.reason || "Ã¢â‚¬â€"}</td>
+                  <td className="text-xs text-muted-foreground">{m.reason || "—"}</td>
                   <td className="text-right font-mono font-bold">{brl(m.amount)}</td>
                   <td className="p-2 text-right">
                     <Button
@@ -825,7 +819,7 @@ function CaixaProfissionalPage() {
                             operatorName:
                               permissions?.full_name || permissions?.email || "Operador",
                             terminalName: "PDV",
-                            shiftLabel: "HistÃƒÂ³rico",
+                            shiftLabel: "Histórico",
                           }),
                         )
                       }

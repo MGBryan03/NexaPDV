@@ -104,9 +104,9 @@ export async function fetchCompanySales(): Promise<Sale[]> {
 }
 
 /**
- * Fluxo Ãºnico de reversÃ£o (38.15): cancelamento, devoluÃ§Ã£o e estorno
+ * Fluxo único de reversão (38.15): cancelamento, devolução e estorno
  * financeiro passam por reverse_sale_tx, que autoriza pelo modo do cargo,
- * calcula o valor proporcional ao pago e aplica os efeitos do mÃ©todo.
+ * calcula o valor proporcional ao pago e aplica os efeitos do método.
  */
 export async function executeSaleReversalRpc(params: {
   saleId: string;

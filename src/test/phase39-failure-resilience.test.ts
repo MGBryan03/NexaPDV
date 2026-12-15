@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { isEligibleForOfflineSync, summarizeOfflineQueue, type OfflineQueueItemLike } from "@/lib/offline-rules";
-import { outboxBackoffSeconds, outboxIsPermanentFailure, deriveOutboxEventStatus } from "@/lib/outbox-rules";
+import {
+  isEligibleForOfflineSync,
+  summarizeOfflineQueue,
+  type OfflineQueueItemLike,
+} from "@/lib/offline-rules";
+import {
+  outboxBackoffSeconds,
+  outboxIsPermanentFailure,
+  deriveOutboxEventStatus,
+} from "@/lib/outbox-rules";
 import { printReceiptSmart } from "@/services/desktop-runtime.service";
 
 describe("39.10 — Simulação de falhas reais e clareza das mensagens ao operador", () => {
@@ -10,7 +18,7 @@ describe("39.10 — Simulação de falhas reais e clareza das mensagens ao opera
         client_operation_id: "op-rede-perdida-1",
         status: "pending",
         attempts: 1,
-        
+
         payload: { total: 45.9 },
       },
     ];
@@ -59,7 +67,11 @@ describe("39.10 — Simulação de falhas reais e clareza das mensagens ao opera
       client_operation_id: "op-crash-1",
       status: "syncing",
       attempts: 2,
-      sync_lease: { owner_id: "worker-crashed", claimed_at: new Date(now - 120_000).toISOString(), expires_at: new Date(now - 60_000).toISOString() },
+      sync_lease: {
+        owner_id: "worker-crashed",
+        claimed_at: new Date(now - 120_000).toISOString(),
+        expires_at: new Date(now - 60_000).toISOString(),
+      },
       payload: { total: 89.0 },
     };
     expect(isEligibleForOfflineSync(crashedItem, now)).toBe(true);
@@ -75,7 +87,11 @@ describe("39.10 — Simulação de falhas reais e clareza das mensagens ao opera
   });
 
   it("10. Atualização interrompida: mantém versão estável ativa e orienta nova tentativa sem perda", () => {
-    const recoverInterruptedUpdate = (currentVersion: string, downloadedBytes: number, expectedBytes: number) => {
+    const recoverInterruptedUpdate = (
+      currentVersion: string,
+      downloadedBytes: number,
+      expectedBytes: number,
+    ) => {
       const intact = downloadedBytes === expectedBytes;
       return {
         canInstall: intact,

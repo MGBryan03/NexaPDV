@@ -68,7 +68,7 @@ export async function fetchCategories(): Promise<ProductCategory[]> {
 
 export async function createCategory(name: string, parentId?: string | null): Promise<void> {
   const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa nÃ£o identificada.");
+  if (!companyId) throw new Error("Empresa não identificada.");
   const { error } = await supabase.from("product_categories").insert({
     company_id: companyId,
     name: name.trim(),
@@ -92,7 +92,7 @@ export async function fetchBrands(): Promise<ProductBrand[]> {
 
 export async function createBrand(name: string): Promise<void> {
   const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa nÃ£o identificada.");
+  if (!companyId) throw new Error("Empresa não identificada.");
   const { error } = await supabase.from("product_brands").insert({
     company_id: companyId,
     name: name.trim(),
@@ -117,7 +117,7 @@ export async function addProductBarcode(
   label?: string,
 ): Promise<void> {
   const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa nÃ£o identificada.");
+  if (!companyId) throw new Error("Empresa não identificada.");
   const { error } = await supabase.from("product_barcodes").insert({
     company_id: companyId,
     product_id: productId,
@@ -153,8 +153,8 @@ export async function addProductVariant(params: {
   price?: number | null;
   stock: number;
 }): Promise<void> {
-  // Saldo de abertura da variaÃ§Ã£o Ã© alocado do fÃ­sico do pai no servidor
-  // (38.5), com permissÃ£o validada no banco â€” sem escrita direta de estoque.
+  // Saldo de abertura da variação é alocado do físico do pai no servidor
+  // (38.5), com permissão validada no banco — sem escrita direta de estoque.
   const { error } = await supabase.rpc("create_product_variant_tx", {
     _product_id: params.product_id,
     _name: params.name.trim(),
@@ -190,7 +190,7 @@ export async function createProductBatch(params: {
   quantity: number;
 }): Promise<void> {
   const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa nÃ£o identificada.");
+  if (!companyId) throw new Error("Empresa não identificada.");
   const { error } = await supabase.from("product_batches").insert({
     company_id: companyId,
     product_id: params.product_id,

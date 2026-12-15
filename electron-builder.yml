@@ -1,9 +1,9 @@
-# Fonte Ãºnica da config do electron-builder (Fase 39): o bloco "build"
+# Fonte única da config do electron-builder (Fase 39): o bloco "build"
 # divergente do package.json (appId com.nexapdv.desktop, sem .output nos
 # files) foi removido. appId oficial: tech.nexapdv.desktop.
 appId: tech.nexapdv.desktop
 productName: NexaPDV
-copyright: Copyright Â© 2026 NexaPDV
+copyright: Copyright © 2026 NexaPDV
 directories:
   output: release
   buildResources: public
@@ -22,9 +22,9 @@ win:
         - x64
   icon: public/favicon.ico
   artifactName: NexaPDV-Setup-${version}.${ext}
-  # Assinatura de cÃ³digo DESABILITADA por enquanto (Fase 39): nÃ£o hÃ¡
-  # certificado configurado, entÃ£o o instalador sai sem assinatura e o
-  # Windows SmartScreen pode avisar na primeira instalaÃ§Ã£o. Para assinar,
+  # Assinatura de código DESABILITADA por enquanto (Fase 39): não há
+  # certificado configurado, então o instalador sai sem assinatura e o
+  # Windows SmartScreen pode avisar na primeira instalação. Para assinar,
   # defina CSC_LINK e CSC_KEY_PASSWORD no ambiente do build e remova o
   # forceCodeSigning abaixo (ou mude para true para exigir assinatura).
   verifyUpdateCodeSignature: false
@@ -35,7 +35,7 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: NexaPDV
-  uninstallDisplayName: NexaPDV â€” Frente de Caixa Profissional
+  uninstallDisplayName: NexaPDV — Frente de Caixa Profissional
   runAfterFinish: true
   deleteAppDataOnUninstall: false
   installerLanguages:

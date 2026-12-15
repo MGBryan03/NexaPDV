@@ -68,7 +68,7 @@ export async function createCashRegister(params: {
   terminal_code: string;
 }): Promise<void> {
   const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa nÃ£o identificada.");
+  if (!companyId) throw new Error("Empresa não identificada.");
   const { error } = await supabase.from("cash_registers").insert({
     company_id: companyId,
     name: params.name.trim(),
@@ -121,7 +121,7 @@ export async function openCashSessionPro(params: {
   user_id: string;
 }): Promise<OpenCashSessionResult> {
   // Abertura transacional no banco (38.14): valida terminal/operador e baixa
-  // pendÃªncias pending_cash (reembolso em dinheiro sem caixa) nesta gaveta.
+  // pendências pending_cash (reembolso em dinheiro sem caixa) nesta gaveta.
   const { data, error } = await supabase.rpc("open_cash_session_tx", {
     _opening_amount: params.opening_amount,
     _register_id: params.register_id ?? undefined,
@@ -159,7 +159,7 @@ export async function closeCashSessionPro(params: {
   counted_amount: number;
   difference_justification: string | null;
 }): Promise<CloseCashSessionResult> {
-  // Fechamento no banco: esperado/diferenÃ§a sÃ£o recalculados e gravados
+  // Fechamento no banco: esperado/diferença são recalculados e gravados
   // pela RPC, nunca pelo frontend.
   const { data, error } = await supabase.rpc("close_cash_session_tx", {
     _session_id: params.session_id,

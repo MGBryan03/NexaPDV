@@ -1,0 +1,18 @@
+# NexaPDV — codificação e formatação consistentes em qualquer editor.
+# Evita a recorrência de mojibake (UTF-8 duplo nos textos) ao salvar
+# arquivos em editores/ferramentas configurados para outra codificação.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.{bat,cmd}]
+end_of_line = crlf
+
+[*.md]
+trim_trailing_whitespace = false

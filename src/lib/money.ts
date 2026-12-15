@@ -1,6 +1,6 @@
 export function toCents(amount: number | string | null | undefined): number {
-  // String em formato pt-BR ("1.234,56"): o ponto Ã© separador de milhar e a
-  // vÃ­rgula Ã© o decimal. Sem vÃ­rgula, o ponto Ã© decimal ("1234.56").
+  // String em formato pt-BR ("1.234,56"): o ponto é separador de milhar e a
+  // vírgula é o decimal. Sem vírgula, o ponto é decimal ("1234.56").
   const parsed =
     typeof amount === "string"
       ? Number(amount.includes(",") ? amount.replace(/\./g, "").replace(",", ".") : amount)
@@ -49,8 +49,8 @@ export function allocateDiscountCents(
   lineTotalsCents: number[],
   totalDiscountCents: number,
 ): number[] {
-  // Linha negativa (ex.: devoluÃ§Ã£o na mesma venda) nÃ£o recebe desconto nem
-  // entra na base do rateio; sem isso a alocaÃ§Ã£o dela ficaria negativa.
+  // Linha negativa (ex.: devolução na mesma venda) não recebe desconto nem
+  // entra na base do rateio; sem isso a alocação dela ficaria negativa.
   const weights = lineTotalsCents.map((line) => Math.max(0, line));
   const subtotal = weights.reduce((a, b) => a + b, 0);
   if (subtotal <= 0 || totalDiscountCents <= 0 || lineTotalsCents.length === 0) {
@@ -80,9 +80,9 @@ function round2(value: number): number {
 }
 
 /**
- * Custo mÃ©dio ponderado apÃ³s uma entrada valorada (38.8), espelhando a regra
- * do nÃºcleo SQL `apply_stock_movement_tx`: saldo anterior negativo tem peso
- * 0 e o resultado tem 4 casas. Ex.: 100 un a R$ 5 + 100 un a R$ 7 â†’ R$ 6.
+ * Custo médio ponderado após uma entrada valorada (38.8), espelhando a regra
+ * do núcleo SQL `apply_stock_movement_tx`: saldo anterior negativo tem peso
+ * 0 e o resultado tem 4 casas. Ex.: 100 un a R$ 5 + 100 un a R$ 7 → R$ 6.
  */
 export function calculateWeightedAverageCost(
   currentStock: number,
@@ -100,10 +100,10 @@ export function calculateWeightedAverageCost(
 }
 
 /**
- * Custo mÃ©dio apÃ³s uma saÃ­da valorada (ex.: devoluÃ§Ã£o ao fornecedor pelo
+ * Custo médio após uma saída valorada (ex.: devolução ao fornecedor pelo
  * custo da compra original): remove quantidade x custo do valor em estoque e
- * recalcula a mÃ©dia do saldo restante, com piso 0. Sem saldo restante,
- * mantÃ©m o custo vigente. Espelha o ramo de delta negativo do nÃºcleo SQL.
+ * recalcula a média do saldo restante, com piso 0. Sem saldo restante,
+ * mantém o custo vigente. Espelha o ramo de delta negativo do núcleo SQL.
  */
 export function calculateAverageCostAfterRemoval(
   currentStock: number,
@@ -124,15 +124,15 @@ export interface PricingAnalysis {
   unitCost: number;
   salePrice: number;
   unitProfit: number;
-  /** Margem bruta: lucro / preÃ§o de venda. */
+  /** Margem bruta: lucro / preço de venda. */
   marginPercent: number;
-  /** Markup: lucro / custo. NÃ£o confundir com margem (38.8). */
+  /** Markup: lucro / custo. Não confundir com margem (38.8). */
   markupPercent: number;
   isLoss: boolean;
 }
 
 /**
- * Margem Ã— markup de um preÃ§o (38.8). Ex.: custo R$ 6, venda R$ 10 â†’
+ * Margem × markup de um preço (38.8). Ex.: custo R$ 6, venda R$ 10 →
  * lucro R$ 4, margem 40%, markup 66,7%.
  */
 export function analyzePricing(unitCost: number, salePrice: number): PricingAnalysis {
@@ -150,10 +150,10 @@ export function analyzePricing(unitCost: number, salePrice: number): PricingAnal
 }
 
 /**
- * Custo unitÃ¡rio para CMV/margem de uma venda jÃ¡ realizada: o snapshot
- * histÃ³rico gravado no item (`sale_items.cost_price`, fase 36.9) Ã© a fonte
- * oficial â€” alterar o custo atual do produto nÃ£o muda resultado histÃ³rico
- * (38.8). O custo atual sÃ³ entra como estimativa quando nÃ£o hÃ¡ snapshot.
+ * Custo unitário para CMV/margem de uma venda já realizada: o snapshot
+ * histórico gravado no item (`sale_items.cost_price`, fase 36.9) é a fonte
+ * oficial — alterar o custo atual do produto não muda resultado histórico
+ * (38.8). O custo atual só entra como estimativa quando não há snapshot.
  */
 export function resolveHistoricalUnitCost(
   costPriceSnapshot: number | null | undefined,
