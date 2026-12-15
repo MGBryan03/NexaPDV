@@ -1,3 +1,37 @@
+# =============================================================================
+# NexaPDV — Quality Gate completo (Fase 39.18 + auditoria v1.20.0 §5 +
+# correções residuais pré-piloto §4.4, Unidade 3 — versão FINAL revisada)
+#
+# PASSO EXATO PARA ATIVAR (Miguel — a integração do agente não tem
+# permissão `workflows`, por isso este arquivo vive em docs/ci/ e NÃO
+# está ativo; nada aqui roda sozinho até você copiar):
+#   1. No seu clone local atualizado (git pull), copie por cima:
+#        cp docs/ci/ci-quality-gate.yml .github/workflows/ci-quality-gate.yml
+#        cp docs/ci/desktop-windows.yml .github/workflows/desktop-windows.yml
+#      (Windows PowerShell: Copy-Item docs\ci\ci-quality-gate.yml .github\workflows\ -Force)
+#   2. git add .github/workflows && git commit -m "ci: ativa quality gate revisado (pre-piloto 4.4)" && git push
+#   3. GitHub > Settings > Secrets and variables > Actions:
+#      - Secrets: E2E_USER_EMAIL / E2E_USER_PASSWORD (usuário de
+#        HOMOLOGAÇÃO, nunca produção) — sem eles o Playwright autenticado
+#        é ignorado e o gate reprova a aprovação comercial;
+#      - Variables: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (chave
+#        pública anon/publishable do projeto de HOMOLOGAÇÃO) e
+#        VITE_SUPABASE_PROJECT_REF (ref desse projeto; staging não pode
+#        ser o projeto de produção — check-env bloqueia).
+#   4. GitHub > Settings > Environments > New environment:
+#      nome exato "commercial-approval"; marque "Required reviewers" e
+#      adicione você (Miguel); em "Deployment branches" limite a main e
+#      release/* se quiser. Sem esse environment configurado, o job de
+#      aprovação NÃO é aprovação humana de verdade.
+#   5. GitHub > Settings > Branches > regra da main > "Require status
+#      checks to pass": marque os jobs "Install, Typecheck, Lint,
+#      Unitários, Build & Audit", "Banco isolado, Migrations, RLS,
+#      Integração & Concorrência" e "Playwright (...)". É isso que faz
+#      falha crítica bloquear o merge.
+#   6. Rode uma vez via Actions > NexaPDV Quality Gate > Run workflow e
+#      confirme: suíte completa sem skipped, Playwright sem ignorados e
+#      o job final aguardando a sua aprovação no environment.
+# =============================================================================
 name: NexaPDV Quality Gate (Fase 39)
 
 on:
@@ -5,112 +39,146 @@ on:
     branches: [main, develop, "release/**"]
   pull_request:
     branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: quality-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
-  quality-and-database-gate:
-    name: Pipeline Completa (Etapas 01 a 13)
+  quality:
+    name: Install, Typecheck, Lint, Unitários, Build & Audit
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout do repositório
-        uses: actions/checkout@v4
-
-      - name: Configurar Node.js 22 com cache de lockfile
+      - uses: actions/checkout@v4
+      - name: Node 22 (engines >=22.12.0)
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
-
-      - name: "01. Instalação das dependências"
+          cache: npm
+      - name: Instalação reproduzível
         run: npm ci
-
-      - name: "02. Verificação TypeScript"
+      - name: Typecheck
         run: npm run typecheck
-
-      - name: "03. Análise estática e lint"
+      - name: Lint (0 erros)
         run: npm run lint
-
-      - name: "04. Testes unitários"
-        run: npx vitest run src/lib src/services src/test/phase39-failure-resilience.test.ts src/test/phase39-peripherals.test.ts src/test/phase39-auto-updater.test.ts
-
-      - name: "05. Inicialização do banco isolado"
+      # Auditoria §5: suíte COMPLETA (não arquivos selecionados), com
+      # relatório JSON preservado como artifact.
+      - name: Suíte completa + cobertura
+        run: npx vitest run --coverage --reporter=default --reporter=json --outputFile.json=vitest-report.json
+      - name: Gate — nenhum teste crítico ignorado
         run: |
-          ls -1 supabase/migrations/*.sql | sort -c
-          echo "Banco isolado descartável preparado para aplicação sequencial das migrations."
-
-      - name: "06. Execução real das migrações"
-        run: npx vitest run src/test/phase39-modules-homologation.test.ts
-
-      - name: "07. Testes de RLS e permissões"
-        run: npx vitest run src/test/phase39-integration.test.ts -t "isolamento|RLS|permiss|tenant|licença"
-
-      - name: "08. Testes de integração comercial"
-        run: npx vitest run src/test/phase39-integration.test.ts
-
-      - name: "09. Testes de concorrência (PostgreSQL real paralelo)"
+          node -e "const r=require('./vitest-report.json'); const skipped=r.numPendingTests||0; console.log('skipped:',skipped); if(skipped>0){console.error('Teste ignorado bloqueia aprovação comercial (auditoria §5).');process.exit(1)}"
+      - name: Build (staging, env fail-fast)
         env:
-          PHASE39_SKIP_PERF: "1"
-          PHASE39_N: "5"
-        run: |
-          npm install --no-save embedded-postgres pg
-          node scripts/phase39-real-pg-concurrency.mjs
-
-      - name: "10. Build da aplicação"
+          VITE_APP_ENV: staging
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_SUPABASE_PROJECT_REF: ${{ vars.VITE_SUPABASE_PROJECT_REF }}
         run: npm run build
-
-      - name: "11. Testes Playwright"
-        run: |
-          npx playwright install --with-deps chromium
-          npx playwright test
-
-      - name: "12. Auditoria de dependências"
+      - name: Ordenação das migrations
+        run: ls -1 supabase/migrations/*.sql | sort -c
+      - name: Auditoria de dependências (high/critical bloqueia)
         run: npm audit --audit-level=high
-
-      - name: "13. Geração de relatório"
+      - name: Relatório (cobertura)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nexapdv-homologation-report
+          name: coverage-report
           path: |
-            playwright-report/
-            test-results/
+            coverage/
+            vitest-report.json
           if-no-files-found: ignore
+          retention-days: 14
 
-  windows-installer-homologation:
-    name: Homologação Windows & Instalador NSIS
-    runs-on: windows-latest
-    needs: quality-and-database-gate
-
+  database:
+    name: Banco isolado, Migrations, RLS, Integração & Concorrência
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout do repositório
-        uses: actions/checkout@v4
-
-      - name: Configurar Node.js 22
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
-
-      - name: Instalar dependências e validar Electron/Windows
-        run: |
-          npm ci
-          node --check electron/main.cjs
-          node --check electron/preload.cjs
-          node --check electron/offline-db.cjs
-          npx vitest run src/test/phase39-windows-installer.test.ts
-          npm run desktop:dist
-
-      - name: Publicar artefato do instalador Windows para homologação
+          cache: npm
+      - run: npm ci
+      # Integração/RLS/idempotência: as migrations reais aplicadas num
+      # Postgres embarcado (PGlite) dentro do Vitest — banco isolado,
+      # descartável, sem tocar nenhum Supabase.
+      - name: Integração + RLS + desempenho (PGlite, migrations reais)
+        run: >-
+          npx vitest run
+          src/test/phase39-integration.test.ts
+          src/test/phase39-performance.test.ts
+          src/test/phase38-homologation.test.ts
+      # Concorrência verdadeira: PostgreSQL real descartável com clientes
+      # paralelos. Dependências fixadas no lockfile (auditoria §5) —
+      # nada de install dinâmico no CI.
+      - name: Concorrência em PostgreSQL real (70 cenários)
+        run: node scripts/phase39-real-pg-concurrency.mjs | tee concurrency-report.txt
+      - name: Relatório banco/concorrência
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nexapdv-windows-installer
-          path: release-hostinger/NexaPDV-Setup-*.exe
+          name: database-report
+          path: concurrency-report.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
-  release-approval:
-    name: "14. Aprovação da publicação"
+  e2e:
+    name: Playwright (rotas públicas, viewports, fluxo autenticado se houver credencial)
     runs-on: ubuntu-latest
-    needs: [quality-and-database-gate, windows-installer-homologation]
-
+    env:
+      E2E_USER_EMAIL: ${{ secrets.E2E_USER_EMAIL }}
+      E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
     steps:
-      - name: Gate final de publicação aprovado
-        run: echo "Todas as 14 etapas e a homologação Windows passaram sem falhas críticas."
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Chromium do Playwright
+        run: npx playwright install --with-deps chromium
+      - name: E2E (relatório JSON para o gate de ignorados)
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report.json
+        run: npx playwright test --reporter=list,json
+      # Pré-piloto §4.4: autenticado obrigatório ignorado reprova.
+      - name: Gate — nenhum Playwright obrigatório ignorado
+        if: always()
+        run: node scripts/check-playwright-report.mjs playwright-report.json
+      - name: Relatório Playwright
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            playwright-report.json
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  commercial-approval:
+    name: Aprovação comercial manual (auditoria §5)
+    runs-on: ubuntu-latest
+    needs: [quality, database, e2e]
+    # Aprovação humana só faz sentido para release: main, release/* ou
+    # execução manual — PR não fica aguardando revisor do environment.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.ref == 'refs/heads/main' ||
+      startsWith(github.ref, 'refs/heads/release/')
+    # Environment protection: required reviewers configurados no GitHub
+    # (passo 4 do cabeçalho) = aprovação humana real antes deste job.
+    environment:
+      name: commercial-approval
+    steps:
+      - name: Release aprovada manualmente
+        run: |
+          echo "Aprovado por revisor humano (environment commercial-approval)"
+          echo "quality + database + e2e verdes, Vitest e Playwright sem testes obrigatorios ignorados."
+          echo "Commit: ${{ github.sha }}"
