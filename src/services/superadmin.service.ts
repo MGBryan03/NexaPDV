@@ -131,7 +131,7 @@ export async function updateSaasSubscription(params: {
     _company_id: params.companyId,
     _status: params.status,
     _plan_code: params.planCode,
-    _expires_at: params.expiresAt || "",
+    _expires_at: (params.expiresAt || null) as unknown as string,
     _notes: params.notes || "",
     _justification: params.justification,
     _owner_name: params.ownerName || undefined,

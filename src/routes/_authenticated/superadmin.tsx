@@ -394,7 +394,6 @@ function SuperAdminPage() {
         .from("companies")
         .update({
           business_segment: segDef.id,
-          enabled_modules: segDef.defaultModules,
         })
         .eq("id", selectedCompany.id);
 
