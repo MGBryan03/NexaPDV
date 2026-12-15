@@ -75,3 +75,39 @@ faltam Etapa B (homologação real/física: Windows limpo, impressora/leitor,
 E2E autenticado, backup/restore verdadeiros, build no ambiente escolhido) e
 Etapa C (publicação controlada com autorização do estabelecimento piloto).
 Fiscal e Pix automático seguem bloqueados para venda até homologar.
+
+## Correções residuais pré-piloto — Unidade 1 (banco/segurança, 15/12/2026)
+
+Migration `202612150003_residual_pre_pilot_company_protection.sql`:
+
+- **§4.1 (crítica):** trigger `trg_00_protect_company_commercial_fields` em
+  `companies`: proprietário/admin da própria empresa NÃO altera
+  `release_channel`, `offline_authorized`, `offline_enabled` nem limites
+  offline, e NÃO adiciona módulo parcial/experimental/piloto/fiscal a
+  `enabled_modules` (recusa 42501). Só admin Nexa (`is_nexa_admin()`),
+  `service_role` ou manutenção direta no banco sem sessão de usuário
+  (`is_nexa_commercial_admin()`). Nome/endereço/logo/segmento/módulos-núcleo
+  (onboarding) seguem editáveis; empresa nova nasce `stable` sem
+  autorização offline. Guard de `saas_subscriptions` estendido para trial,
+  desconto, cupom, ciclo, renovação e IDs do gateway.
+- **§4.2 (banco + espelho front):** canal `pilot` não libera módulo parcial;
+  `company_feature_enabled` e `resolveFeatureAccess` exigem autorização
+  individual registrada em `enabled_modules` em qualquer canal. Fiscal
+  negado para todos.
+- **§4.3 (crítica):** `purge_company_tx` é mecanismo interno — `EXECUTE`
+  revogado de `service_role`/serviços comuns e a função recusa chamada sem
+  o GUC transacional do `purge_company_guarded` para a empresa exata
+  (manutenção direta `postgres`/`supabase_admin` documentada como
+  superusuário do banco, não caminho operacional). Preview conta também
+  dependentes sem `company_id` (`sale_items`, `sale_refund_items`,
+  `stock_movements`, `api_rate_limit_buckets`); o total conferido no
+  guarded é `total_rows` (com dependentes). Teste de expurgo autorizado em
+  PGlite descartável prova isolamento total entre empresas e as recusas.
+
+Ressalvas: `customers`/`crm` e `segment_ops`/`operacoes` continuam
+adicionáveis pelo proprietário por serem defaults de segmento do
+onboarding (e `customers` já vem no default histórico); módulos parciais
+comerciais, piloto e fiscal são concessão exclusiva da Nexa. Backup real
+recuperável e autorização administrativa legítima continuam sendo
+comprovação operacional fora do banco (referência + retenção não provam
+sozinhas a existência do backup).

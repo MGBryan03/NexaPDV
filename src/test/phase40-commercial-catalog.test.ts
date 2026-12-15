@@ -102,6 +102,22 @@ describe("Auditoria v1.20.0 §4.1 — política única front/banco", () => {
     expect(resolveFeatureAccess("financeiro", semConnect)).toBe(false);
   });
 
+  it("pré-piloto §4.2: canal pilot não libera módulo parcial sem autorização individual", () => {
+    for (const feature of ["crm", "operacoes", "nexacommerce", "nexa_payments", "nexa_admin"]) {
+      expect(resolveFeatureAccess(feature, { channel: "pilot", enabledModules: [] })).toBe(false);
+      expect(resolveFeatureAccess(feature, { channel: "pilot", enabledModules: [feature] })).toBe(
+        true,
+      );
+      expect(resolveFeatureAccess(feature, { channel: "stable", enabledModules: [feature] })).toBe(
+        true,
+      );
+    }
+    // Fiscal segue negado mesmo piloto com flag individual.
+    expect(
+      resolveFeatureAccess("nexa_fiscal", { channel: "pilot", enabledModules: ["nexa_fiscal"] }),
+    ).toBe(false);
+  });
+
   it("licença suspensa (sem escrita) bloqueia qualquer módulo", () => {
     expect(
       resolveFeatureAccess("pdv", {

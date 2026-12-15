@@ -194,8 +194,9 @@ function normalizedSet(modules: string[] | undefined): Set<string> {
  * - licença sem escrita (suspensa/vencida): negado;
  * - disponível: liberado se o plano contratado inclui o módulo
  *   (planModules undefined = plano não consultado, núcleo liberado);
- * - parcial: flag da empresa ou canal pilot, respeitando o plano
- *   quando o módulo é controlado por plano (nexa_connect);
+ * - parcial: autorização individual registrada (flag da empresa) em
+ *   qualquer canal — pertencer ao pilot NÃO concede módulo (pré-piloto
+ *   §4.2); respeita o plano quando controlado por plano (nexa_connect);
  * - piloto: canal pilot E flag explícita; offline exige ainda
  *   autorização offline explícita (offlineAuthorized);
  * - desabilitado/aguardando homologação: negado.
@@ -217,7 +218,7 @@ export function resolveFeatureAccess(feature: string, ctx: FeatureAccessContext)
       return planAllows;
     case "parcial":
       if (id === "nexa_connect" && !planAllows) return false;
-      return enabled.has(id) || ctx.channel === "pilot";
+      return enabled.has(id);
     case "piloto":
       if (ctx.channel !== "pilot" || !enabled.has(id)) return false;
       if (id === "offline") return ctx.offlineAuthorized === true;

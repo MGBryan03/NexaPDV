@@ -670,6 +670,98 @@ describe("Auditoria v1.20.0 §4.1/4.2/4.3 — flags unificadas e purge protegido
   const feature = async (company: string, f: string) =>
     (await one(`SELECT public.company_feature_enabled('${company}', '${f}') AS v`)).v as boolean;
 
+  it("pré-piloto §4.1: proprietário comum não vira piloto, não se autoriza offline nem altera licenciamento; edição comum funciona", async () => {
+    await asUser(USER_A); // admin/proprietário da própria empresa, sem superadmin
+    await expect(
+      db.query(`UPDATE public.companies SET release_channel='pilot' WHERE id='${COMPANY_A}'`),
+    ).rejects.toThrow(/administração Nexa/);
+    await expect(
+      db.query(`UPDATE public.companies SET offline_authorized=true WHERE id='${COMPANY_A}'`),
+    ).rejects.toThrow(/administração Nexa/);
+    await expect(
+      db.query(`UPDATE public.companies SET offline_max_sales=99999 WHERE id='${COMPANY_A}'`),
+    ).rejects.toThrow(/administração Nexa/);
+    await expect(
+      db.query(
+        `UPDATE public.companies SET enabled_modules = enabled_modules || '["nexacommerce"]'::jsonb WHERE id='${COMPANY_A}'`,
+      ),
+    ).rejects.toThrow(/autorização individual/);
+    await expect(
+      db.query(
+        `UPDATE public.companies SET enabled_modules = enabled_modules || '["offline","integracao_experimental"]'::jsonb WHERE id='${COMPANY_A}'`,
+      ),
+    ).rejects.toThrow(/autorização individual/);
+    // Nada mudou.
+    const row = await one(
+      `SELECT release_channel, offline_authorized FROM public.companies WHERE id='${COMPANY_A}'`,
+    );
+    expect(row.release_channel).toBe("stable");
+    expect(row.offline_authorized).toBe(false);
+    // Edição comum autorizada continua: nome, endereço, logo e onboarding
+    // (segmento + módulos-núcleo do segmento).
+    await db.query(
+      `UPDATE public.companies SET name='Empresa A 39', address='Rua Teste, 1',
+         logo_url='https://example.com/logo.png', business_segment='general_retail',
+         enabled_modules='["pdv","products","purchases","sales","customers","cash","finance","reports"]'::jsonb
+       WHERE id='${COMPANY_A}'`,
+    );
+    // Licenciamento comercial: trial/desconto também são da Nexa.
+    await asService();
+    await query(
+      `INSERT INTO public.saas_subscriptions (company_id, plan_code, status)
+       VALUES ('${COMPANY_A}', 'essencial', 'trialing')`,
+    );
+    try {
+      await asUser(USER_A);
+      await expect(
+        db.query(
+          `UPDATE public.saas_subscriptions SET trial_ends_at=now()+interval '365 days' WHERE company_id='${COMPANY_A}'`,
+        ),
+      ).rejects.toThrow(/licenciamento/);
+      await expect(
+        db.query(
+          `UPDATE public.saas_subscriptions SET discount_percent=100 WHERE company_id='${COMPANY_A}'`,
+        ),
+      ).rejects.toThrow(/licenciamento/);
+    } finally {
+      await asService();
+      await query(`DELETE FROM public.saas_subscriptions WHERE company_id='${COMPANY_A}'`);
+    }
+  });
+
+  it("pré-piloto §4.1: admin Nexa (superadmin) consegue conceder piloto/offline/módulo", async () => {
+    const ADMIN = "99999999-9999-4999-8999-999999999999";
+    await asService();
+    await db.exec(`
+      INSERT INTO auth.users (id, email) VALUES ('${ADMIN}', 'admin@nexa.local')
+      ON CONFLICT (id) DO NOTHING;
+      INSERT INTO public.user_profiles (id, company_id, role, status, full_name, is_superadmin)
+      VALUES ('${ADMIN}', '${COMPANY_A}', 'admin', 'ativo', 'Admin Nexa', true)
+      ON CONFLICT (id) DO UPDATE SET is_superadmin=true;`);
+    await asUser(ADMIN);
+    await db.query(
+      `UPDATE public.companies SET release_channel='pilot', offline_authorized=true,
+         enabled_modules = enabled_modules || '["nexacommerce"]'::jsonb
+       WHERE id='${COMPANY_A}'`,
+    );
+    const granted = await one(
+      `SELECT release_channel, offline_authorized FROM public.companies WHERE id='${COMPANY_A}'`,
+    );
+    expect(granted.release_channel).toBe("pilot");
+    expect(granted.offline_authorized).toBe(true);
+    expect(await feature(COMPANY_A, "nexacommerce")).toBe(true);
+    // Revoga para não contaminar os próximos testes.
+    await db.query(
+      `UPDATE public.companies SET release_channel='stable', offline_authorized=false,
+         enabled_modules = enabled_modules - 'nexacommerce'
+       WHERE id='${COMPANY_A}'`,
+    );
+    await asService();
+    // Perfil admin permanece no fixture descartável (delete esbarra no
+    // guard histórico de user_profiles); sem sessão dele, não afeta os
+    // próximos testes.
+  });
+
   it("política SQL espelha o front: núcleo, fiscal, desconhecido, desktop", async () => {
     await asService();
     expect(await feature(COMPANY_A, "pdv")).toBe(true);
@@ -686,6 +778,20 @@ describe("Auditoria v1.20.0 §4.1/4.2/4.3 — flags unificadas e purge protegido
     );
     expect(await feature(COMPANY_A, "nexa_connect")).toBe(false);
     expect(await feature(COMPANY_A, "integracao_experimental")).toBe(true);
+    // Pré-piloto §4.2: ser pilot NÃO libera parcial sem autorização
+    // individual registrada; com a flag individual, libera (até em stable).
+    expect(await feature(COMPANY_A, "nexacommerce")).toBe(false);
+    expect(await feature(COMPANY_A, "nexa_payments")).toBe(false);
+    expect(await feature(COMPANY_A, "operacoes")).toBe(false);
+    expect(await feature(COMPANY_A, "nexa_admin")).toBe(false);
+    await db.exec(
+      `UPDATE public.companies SET enabled_modules = enabled_modules || '["nexacommerce","nexa_fiscal"]'::jsonb WHERE id='${COMPANY_A}'`,
+    );
+    expect(await feature(COMPANY_A, "nexacommerce")).toBe(true);
+    expect(await feature(COMPANY_A, "fiscal")).toBe(false); // fiscal: ninguém
+    await db.exec(
+      `UPDATE public.companies SET enabled_modules = enabled_modules - 'nexacommerce' - 'nexa_fiscal' WHERE id='${COMPANY_A}'`,
+    );
     // Offline piloto + flag, mas sem autorização explícita: negado.
     expect(await feature(COMPANY_A, "offline")).toBe(false);
     await db.exec(`UPDATE public.companies SET offline_authorized=true WHERE id='${COMPANY_A}'`);
@@ -696,12 +802,29 @@ describe("Auditoria v1.20.0 §4.1/4.2/4.3 — flags unificadas e purge protegido
     expect(await feature(COMPANY_A, "integracao_experimental")).toBe(false);
   });
 
-  it("purge preview conta sem apagar; guarded exige backup/retenção/total conferido", async () => {
+  it("purge preview conta sem apagar (incl. dependentes sem company_id); guarded exige backup/retenção/total conferido", async () => {
     await asService();
+    // Dependentes sem company_id próprio da empresa B: venda + itens +
+    // movimentação de estoque (resolvem a empresa pelo pai).
+    const saleB = await one(
+      `INSERT INTO public.sales (company_id, user_id, subtotal, total, payment_method)
+       VALUES ('${COMPANY_B}', '${USER_B}', 20, 20, 'dinheiro') RETURNING id`,
+    );
+    await query(
+      `INSERT INTO public.sale_items (sale_id, product_id, quantity, unit_price, total)
+       VALUES ('${saleB.id}', '${PRODUCT_B}', 1, 20, 20)`,
+    );
+    await query(
+      `INSERT INTO public.stock_movements (product_id, kind, quantity, reason, sale_id)
+       VALUES ('${PRODUCT_B}', 'sale', -1, 'teste pré-piloto', '${saleB.id}')`,
+    );
     const preview = (await one(`SELECT public.purge_company_preview('${COMPANY_B}') AS v`))
       .v as Row;
-    const total = Number(preview.total_rows_with_company_id);
-    expect(total).toBeGreaterThan(0);
+    const counts = preview.counts as Row;
+    expect(Number(counts.sale_items)).toBeGreaterThanOrEqual(1);
+    expect(Number(counts.stock_movements)).toBeGreaterThanOrEqual(1);
+    const total = Number(preview.total_rows);
+    expect(total).toBeGreaterThan(Number(preview.total_rows_with_company_id));
     // Nada foi apagado pelo preview.
     expect(
       num((await one(`SELECT count(*) AS n FROM public.companies WHERE id='${COMPANY_B}'`)).n),
@@ -725,5 +848,76 @@ describe("Auditoria v1.20.0 §4.1/4.2/4.3 — flags unificadas e purge protegido
         (await one(`SELECT count(*) AS n FROM public.products WHERE company_id='${COMPANY_B}'`)).n,
       ),
     ).toBeGreaterThan(0);
+  });
+
+  it("pré-piloto §4.3: chamada direta ao purge_company_tx é recusada; expurgo autorizado pelo guarded isola totalmente as empresas", async () => {
+    const salesABefore = num(
+      (await one(`SELECT count(*) AS n FROM public.sales WHERE company_id='${COMPANY_A}'`)).n,
+    );
+    expect(salesABefore).toBeGreaterThan(0);
+    await asService();
+    const preview = (await one(`SELECT public.purge_company_preview('${COMPANY_B}') AS v`))
+      .v as Row;
+    const total = Number(preview.total_rows);
+    // Serviço comum (service_role) NÃO executa o mecanismo interno direto:
+    // EXECUTE revogado. Idem authenticated.
+    await db.exec("SET ROLE service_role;");
+    try {
+      await expect(
+        db.query(`SELECT public.purge_company_tx('${COMPANY_B}'::uuid, 'direto')`),
+      ).rejects.toThrow(/permission denied/);
+    } finally {
+      await db.exec("RESET ROLE;");
+    }
+    await asUser(USER_A);
+    await db.exec("SET ROLE authenticated;");
+    try {
+      await expect(
+        db.query(`SELECT public.purge_company_tx('${COMPANY_B}'::uuid, 'direto')`),
+      ).rejects.toThrow(/permission denied/);
+      await expect(
+        db.query(`SELECT public.purge_company_guarded('${COMPANY_B}', 'x', 'bkp', true, ${total})`),
+      ).rejects.toThrow(/permission denied|manutenção privilegiada/);
+    } finally {
+      await db.exec("RESET ROLE;");
+    }
+    // Caminho protegido como service_role: guarded (SECURITY DEFINER) chama
+    // o mecanismo interno mesmo sem EXECUTE direto — e só apaga a empresa B.
+    await asService();
+    await db.exec("SET ROLE service_role;");
+    let result: Row;
+    try {
+      result = (
+        await one(
+          `SELECT public.purge_company_guarded('${COMPANY_B}', 'expurgo autorizado teste pré-piloto', 'bkp-teste-1', true, ${total}) AS v`,
+        )
+      ).v as Row;
+    } finally {
+      await db.exec("RESET ROLE;");
+    }
+    expect(result.ok).toBe(true);
+    expect(Number(result.total_rows)).toBe(total);
+    const after = await one(`
+      SELECT
+        (SELECT count(*) FROM public.companies WHERE id='${COMPANY_B}') AS b_company,
+        (SELECT count(*) FROM public.products WHERE company_id='${COMPANY_B}') AS b_products,
+        (SELECT count(*) FROM public.sales WHERE company_id='${COMPANY_B}') AS b_sales,
+        (SELECT count(*) FROM public.sale_items i JOIN public.sales s ON s.id=i.sale_id
+          WHERE s.company_id='${COMPANY_B}') AS b_items,
+        (SELECT count(*) FROM public.user_profiles WHERE company_id='${COMPANY_B}') AS b_profiles,
+        (SELECT count(*) FROM public.companies WHERE id='${COMPANY_A}') AS a_company,
+        (SELECT count(*) FROM public.sales WHERE company_id='${COMPANY_A}') AS a_sales,
+        (SELECT count(*) FROM public.products WHERE company_id='${COMPANY_A}') AS a_products,
+        (SELECT count(*) FROM public.superadmin_audit_logs
+          WHERE action='company_purge' AND metadata->>'company_id'='${COMPANY_B}') AS audit_record`);
+    expect(num(after.b_company)).toBe(0);
+    expect(num(after.b_products)).toBe(0);
+    expect(num(after.b_sales)).toBe(0);
+    expect(num(after.b_items)).toBe(0);
+    expect(num(after.b_profiles)).toBe(0);
+    expect(num(after.a_company)).toBe(1);
+    expect(num(after.a_sales)).toBe(salesABefore);
+    expect(num(after.a_products)).toBeGreaterThan(0);
+    expect(num(after.audit_record)).toBe(1);
   });
 });
