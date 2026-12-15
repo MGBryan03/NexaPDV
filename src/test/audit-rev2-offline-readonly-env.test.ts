@@ -133,7 +133,7 @@ describe("Revisão 2 §5.4 — CI", () => {
   });
 });
 
-describe("Revisão 2 §5.3 — CRM/operacoes auto-habilitável só dentro do plano (front)", () => {
+describe("Revisão 2 §5.3 — CRM dentro do plano; operacoes é concessão do segmento (front)", () => {
   const base = {
     channel: "stable" as const,
     enabledModules: ["customers", "segment_ops"],
@@ -141,14 +141,20 @@ describe("Revisão 2 §5.3 — CRM/operacoes auto-habilitável só dentro do pla
     userAuthorized: true,
     companyActive: true,
   };
-  it("plano sem operacoes bloqueia mesmo auto-habilitado; com plano libera", () => {
+  it("crm exige plano; operacoes exige segment_ops do segmento (correção 15/12/2026)", () => {
+    // Nenhum plano inclui operacoes em allowed_modules; exigir o plano
+    // bloqueava a operação de todo segmento para não-superadmin. A
+    // concessão é segment_ops em enabled_modules (onboarding).
     const plan = ["pdv", "products", "customers", "cash", "finance", "reports", "purchases"];
     expect(evaluateFeatureAccess("crm", { ...base, planModules: plan }).allowed).toBe(true);
-    expect(evaluateFeatureAccess("operacoes", { ...base, planModules: plan }).allowed).toBe(false);
+    expect(evaluateFeatureAccess("operacoes", { ...base, planModules: plan }).allowed).toBe(true);
     expect(
-      evaluateFeatureAccess("operacoes", { ...base, planModules: [...plan, "segment_ops"] })
-        .allowed,
-    ).toBe(true);
+      evaluateFeatureAccess("operacoes", {
+        ...base,
+        enabledModules: ["customers"],
+        planModules: [...plan, "segment_ops"],
+      }).allowed,
+    ).toBe(false);
     // Superadmin total preservado.
     expect(
       evaluateFeatureAccess("operacoes", { ...base, planModules: [], isSuperadmin: true }).allowed,
@@ -396,7 +402,7 @@ describe("Revisão 2 §5.3 — somente consulta + reconciliação legítima", ()
     }
   });
 
-  it("CRM/operacoes no banco: auto-habilitado só opera dentro do plano", async () => {
+  it("CRM/operacoes no banco: crm dentro do plano, operacoes pela concessão do segmento", async () => {
     await asService();
     await query(
       `UPDATE public.companies
@@ -408,9 +414,10 @@ describe("Revisão 2 §5.3 — somente consulta + reconciliação legítima", ()
       const ops = await one(
         `SELECT public.company_feature_enabled('${COMPANY_A}', 'operacoes') AS v`,
       );
-      // Plano essencial inclui customers (crm), não inclui operacoes.
+      // Plano essencial inclui customers (crm). operacoes não consta de
+      // nenhum plano: vale a concessão segment_ops (correção 15/12/2026).
       expect(crm.v).toBe(true);
-      expect(ops.v).toBe(false);
+      expect(ops.v).toBe(true);
     } finally {
       await query(
         `UPDATE public.companies SET enabled_modules = '[]'::jsonb WHERE id = '${COMPANY_A}'`,
