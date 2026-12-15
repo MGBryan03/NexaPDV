@@ -24,13 +24,17 @@ describe("Auditoria v1.20.0 §4.7 — env fail-fast", () => {
   });
 
   it("produção válida passa; desenvolvimento mantém conveniência rotulada", () => {
+    // Pré-piloto 4.5: produção só o projeto autorizado + chave pública.
     expect(
       validateEnvConfig({
         appEnv: "production",
-        supabaseUrl: "https://abc.supabase.co",
-        supabaseAnonKey: "anon-real",
+        supabaseUrl: "https://egfnckltqroptiefzacz.supabase.co",
+        supabaseAnonKey: "sb_publishable_abc123def456",
       }),
-    ).toEqual({ supabaseUrl: "https://abc.supabase.co", supabaseAnonKey: "anon-real" });
+    ).toEqual({
+      supabaseUrl: "https://egfnckltqroptiefzacz.supabase.co",
+      supabaseAnonKey: "sb_publishable_abc123def456",
+    });
     expect(validateEnvConfig({ appEnv: "development" }).supabaseUrl).toBe("https://supabase.co");
   });
 });

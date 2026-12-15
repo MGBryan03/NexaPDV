@@ -152,3 +152,29 @@ sozinhas a existência do backup).
   `publish` no `electron-builder.yml`;
   `verifyUpdateCodeSignature: false` só nesta condição. Procedimento e
   pré-requisitos para reativar em `docs/DESKTOP.md`.
+
+## Correções residuais pré-piloto — Unidade 3 (CI/env, 15/12/2026)
+
+- **§4.4 (itens 5, 6, 7):** workflow final revisado em
+  `docs/ci/ci-quality-gate.yml` (+ `desktop-windows.yml`), pronto para
+  copiar sobre `.github/workflows/` — passo exato, secrets/variables,
+  environment `commercial-approval` com required reviewers e required
+  status checks documentados no cabeçalho do arquivo. A integração do
+  agente não tem permissão `workflows`: a ativação continua sendo do
+  Miguel (copiar, commit/push, configurar environment/secrets).
+  Gate novo `scripts/check-playwright-report.mjs`: conta skipped do
+  relatório JSON do Playwright e reprova a aprovação comercial se o
+  autenticado obrigatório foi ignorado, se o relatório falta ou se nada
+  executou. Job de aprovação humana só em main/release/dispatch, atrás
+  do environment protection.
+- **§4.5 (itens 8, 9):** env rigoroso espelhado em `src/lib/env.ts` e
+  `scripts/check-env.mjs`: identidade do projeto (produção só
+  `egfnckltqroptiefzacz`; staging exige `VITE_SUPABASE_PROJECT_REF`
+  explícito de homologação e nunca o de produção), categoria da chave
+  pública (JWT `anon` com ref conferindo ou `sb_publishable_...`),
+  `service_role`/`sb_secret_`/variável `VITE_*SECRET*` rejeitados em
+  qualquer ambiente, URL fictícia + chave inválida rejeitada.
+  `check-env --publication` obrigatório em `build`, `build:staging`,
+  `desktop:dist` e `desktop:publish` (este último bloqueado:
+  distribuição manual, item 10); publicação sem `VITE_APP_ENV`
+  explícito não assume development.

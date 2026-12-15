@@ -1,22 +1,36 @@
 # =============================================================================
-# NexaPDV — Quality Gate completo (Fase 39.18 + auditoria v1.20.0 §5)
+# NexaPDV — Quality Gate completo (Fase 39.18 + auditoria v1.20.0 §5 +
+# correções residuais pré-piloto §4.4, Unidade 3 — versão FINAL revisada)
 #
-# COMO APLICAR (Miguel): a integração do GitHub usada pelo agente não tem
-# permissão `workflows` (403), então este arquivo vive em docs/ci/ e NÃO
-# está ativo. Para ativar, copie-o para .github/workflows/ci-quality-gate.yml
-# (substituindo o atual, que roda Node 20) e faça commit/push com a sua conta.
-# Depois, em Settings > Branches, marque os jobs abaixo como required
-# status checks da main — é isso que faz "falha crítica bloqueia o merge".
-# Segredos (Settings > Secrets > Actions) para o E2E autenticado:
-# E2E_USER_EMAIL / E2E_USER_PASSWORD (usuário de HOMOLOGAÇÃO, nunca produção).
-# Auditoria §5: sem eles o E2E autenticado é skipped e o job de aprovação
-# comercial FALHA (teste crítico ignorado não aprova release).
-# Aprovação manual real: crie o environment "commercial-approval" em
-# Settings > Environments com required reviewers (Miguel) — o job final
-# só roda após aprovação humana, não imprime sucesso automático.
-# Build: defina vars VITE_SUPABASE_URL/VITE_SUPABASE_ANON_KEY de
-# homologação (Settings > Variables) — env fail-fast (§4.7) bloqueia
-# build de staging/produção sem configuração essencial.
+# PASSO EXATO PARA ATIVAR (Miguel — a integração do agente não tem
+# permissão `workflows`, por isso este arquivo vive em docs/ci/ e NÃO
+# está ativo; nada aqui roda sozinho até você copiar):
+#   1. No seu clone local atualizado (git pull), copie por cima:
+#        cp docs/ci/ci-quality-gate.yml .github/workflows/ci-quality-gate.yml
+#        cp docs/ci/desktop-windows.yml .github/workflows/desktop-windows.yml
+#      (Windows PowerShell: Copy-Item docs\ci\ci-quality-gate.yml .github\workflows\ -Force)
+#   2. git add .github/workflows && git commit -m "ci: ativa quality gate revisado (pre-piloto 4.4)" && git push
+#   3. GitHub > Settings > Secrets and variables > Actions:
+#      - Secrets: E2E_USER_EMAIL / E2E_USER_PASSWORD (usuário de
+#        HOMOLOGAÇÃO, nunca produção) — sem eles o Playwright autenticado
+#        é ignorado e o gate reprova a aprovação comercial;
+#      - Variables: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (chave
+#        pública anon/publishable do projeto de HOMOLOGAÇÃO) e
+#        VITE_SUPABASE_PROJECT_REF (ref desse projeto; staging não pode
+#        ser o projeto de produção — check-env bloqueia).
+#   4. GitHub > Settings > Environments > New environment:
+#      nome exato "commercial-approval"; marque "Required reviewers" e
+#      adicione você (Miguel); em "Deployment branches" limite a main e
+#      release/* se quiser. Sem esse environment configurado, o job de
+#      aprovação NÃO é aprovação humana de verdade.
+#   5. GitHub > Settings > Branches > regra da main > "Require status
+#      checks to pass": marque os jobs "Install, Typecheck, Lint,
+#      Unitários, Build & Audit", "Banco isolado, Migrations, RLS,
+#      Integração & Concorrência" e "Playwright (...)". É isso que faz
+#      falha crítica bloquear o merge.
+#   6. Rode uma vez via Actions > NexaPDV Quality Gate > Run workflow e
+#      confirme: suíte completa sem skipped, Playwright sem ignorados e
+#      o job final aguardando a sua aprovação no environment.
 # =============================================================================
 name: NexaPDV Quality Gate (Fase 39)
 
@@ -63,6 +77,7 @@ jobs:
           VITE_APP_ENV: staging
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_SUPABASE_PROJECT_REF: ${{ vars.VITE_SUPABASE_PROJECT_REF }}
         run: npm run build
       - name: Ordenação das migrations
         run: ls -1 supabase/migrations/*.sql | sort -c
@@ -89,7 +104,7 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      # Integração/RLS/idempotência: as 52 migrations reais aplicadas num
+      # Integração/RLS/idempotência: as migrations reais aplicadas num
       # Postgres embarcado (PGlite) dentro do Vitest — banco isolado,
       # descartável, sem tocar nenhum Supabase.
       - name: Integração + RLS + desempenho (PGlite, migrations reais)
@@ -127,8 +142,14 @@ jobs:
       - run: npm ci
       - name: Chromium do Playwright
         run: npx playwright install --with-deps chromium
-      - name: E2E
-        run: npm run test:e2e
+      - name: E2E (relatório JSON para o gate de ignorados)
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report.json
+        run: npx playwright test --reporter=list,json
+      # Pré-piloto §4.4: autenticado obrigatório ignorado reprova.
+      - name: Gate — nenhum Playwright obrigatório ignorado
+        if: always()
+        run: node scripts/check-playwright-report.mjs playwright-report.json
       - name: Relatório Playwright
         if: always()
         uses: actions/upload-artifact@v4
@@ -136,6 +157,7 @@ jobs:
           name: playwright-report
           path: |
             playwright-report/
+            playwright-report.json
             test-results/
           if-no-files-found: ignore
           retention-days: 14
@@ -144,8 +166,19 @@ jobs:
     name: Aprovação comercial manual (auditoria §5)
     runs-on: ubuntu-latest
     needs: [quality, database, e2e]
-    # Environment com required reviewers = aprovação humana real.
-    environment: commercial-approval
+    # Aprovação humana só faz sentido para release: main, release/* ou
+    # execução manual — PR não fica aguardando revisor do environment.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.ref == 'refs/heads/main' ||
+      startsWith(github.ref, 'refs/heads/release/')
+    # Environment protection: required reviewers configurados no GitHub
+    # (passo 4 do cabeçalho) = aprovação humana real antes deste job.
+    environment:
+      name: commercial-approval
     steps:
       - name: Release aprovada manualmente
-        run: echo "Aprovado por revisor humano apos quality+database+e2e verdes, sem testes criticos ignorados."
+        run: |
+          echo "Aprovado por revisor humano (environment commercial-approval)"
+          echo "quality + database + e2e verdes, Vitest e Playwright sem testes obrigatorios ignorados."
+          echo "Commit: ${{ github.sha }}"

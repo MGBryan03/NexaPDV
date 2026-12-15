@@ -20,47 +20,140 @@ const labels: Record<AppEnvironment, string> = {
 };
 
 /**
- * Auditoria v1.20.0 §4.7 — fail-fast de ambiente.
- * Em staging/produção NÃO há fallback silencioso: URL/chave do Supabase
- * ausentes, placeholder ou inválidas derrubam a inicialização (e o build
- * que prerenderiza), em vez de publicar uma versão quebrada para o cliente.
- * Em desenvolvimento a conveniência continua explícita e rotulada.
+ * Auditoria v1.20.0 §4.7 + correções residuais pré-piloto §4.5 (U3) —
+ * fail-fast de ambiente rigoroso, espelhado em scripts/check-env.mjs:
+ * - identidade do projeto: URL precisa ser <ref>.supabase.co; produção
+ *   só aceita o projeto autorizado abaixo; staging exige
+ *   VITE_SUPABASE_PROJECT_REF explícito igual ao ref da URL (e diferente
+ *   do de produção);
+ * - categoria da chave pública: JWT com role "anon" (e ref do JWT igual
+ *   ao da URL) ou chave publishable (sb_publishable_...); service_role,
+ *   sb_secret_... e chave inválida/fictícia são rejeitados — inclusive
+ *   em desenvolvimento, segredo nunca vai para variável de frontend;
+ * - qualquer variável VITE_* com SERVICE_ROLE/SECRET ou valor
+ *   sb_secret_... bloqueia;
+ * - staging/produção sem configuração essencial derruba a inicialização
+ *   (e o build que prerenderiza). Desenvolvimento mantém conveniência
+ *   explícita e rotulada apenas quando nada é informado.
  */
+export const AUTHORIZED_PRODUCTION_SUPABASE_REF = "egfnckltqroptiefzacz";
+
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    return JSON.parse(atob(padded)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 export function validateEnvConfig(input: {
   appEnv: AppEnvironment;
   supabaseUrl?: string;
   supabaseAnonKey?: string;
+  supabaseProjectRef?: string;
+  frontendEnv?: Record<string, string | undefined>;
 }): { supabaseUrl: string; supabaseAnonKey: string } {
   const url = (input.supabaseUrl || "").trim();
   const key = (input.supabaseAnonKey || "").trim();
+  const declaredRef = (input.supabaseProjectRef || "").trim().toLowerCase();
+  const problems: string[] = [];
+
+  // Segredo em variável exposta ao frontend: nunca, em nenhum ambiente.
+  for (const [name, value] of Object.entries(input.frontendEnv ?? {})) {
+    if (!name.startsWith("VITE_") || !value) continue;
+    if (/SERVICE_ROLE|SECRET/i.test(name) || value.trim().startsWith("sb_secret_")) {
+      problems.push(`${name} expõe credencial administrativa/segredo ao frontend`);
+    }
+  }
+  if (key.startsWith("sb_secret_")) {
+    problems.push("VITE_SUPABASE_ANON_KEY é uma chave secreta (sb_secret_), não pública");
+  }
+  const jwt = key ? decodeJwtPayload(key) : null;
+  if (jwt && jwt.role === "service_role") {
+    problems.push("VITE_SUPABASE_ANON_KEY é service_role; use a chave pública (anon/publishable)");
+  }
 
   if (input.appEnv === "development") {
+    if (problems.length > 0) {
+      throw new Error(
+        `[env] Configuração insegura: ${problems.join("; ")}. Publicação bloqueada (pré-piloto §4.5).`,
+      );
+    }
     return {
       supabaseUrl: url || "https://supabase.co",
       supabaseAnonKey: key || "placeholder-anon-key",
     };
   }
 
-  const problems: string[] = [];
   let parsed: URL | null = null;
   try {
     parsed = new URL(url);
   } catch {
     problems.push("VITE_SUPABASE_URL ausente ou inválida");
   }
-  if (parsed && parsed.protocol !== "https:") {
-    problems.push("VITE_SUPABASE_URL deve ser https");
+  let urlRef = "";
+  if (parsed) {
+    if (parsed.protocol !== "https:") problems.push("VITE_SUPABASE_URL deve ser https");
+    const match = parsed.hostname.match(/^([a-z0-9]{20})\.supabase\.co$/);
+    if (!match) {
+      problems.push(
+        "VITE_SUPABASE_URL não identifica um projeto Supabase autorizado (<ref>.supabase.co)",
+      );
+    } else {
+      urlRef = match[1];
+    }
   }
-  if (parsed && (parsed.hostname === "supabase.co" || parsed.hostname.includes("SEU_PROJETO"))) {
-    problems.push("VITE_SUPABASE_URL ainda é placeholder");
+  if (urlRef) {
+    if (declaredRef && declaredRef !== urlRef) {
+      problems.push("VITE_SUPABASE_PROJECT_REF não confere com o projeto da VITE_SUPABASE_URL");
+    }
+    if (input.appEnv === "production" && urlRef !== AUTHORIZED_PRODUCTION_SUPABASE_REF) {
+      problems.push(
+        `projeto Supabase ${urlRef} não é o projeto de produção autorizado (${AUTHORIZED_PRODUCTION_SUPABASE_REF})`,
+      );
+    }
+    if (input.appEnv === "staging") {
+      if (!declaredRef) {
+        problems.push(
+          "staging exige VITE_SUPABASE_PROJECT_REF explícito do projeto de homologação autorizado",
+        );
+      }
+      if (urlRef === AUTHORIZED_PRODUCTION_SUPABASE_REF) {
+        problems.push("staging não pode apontar para o projeto Supabase de produção");
+      }
+    }
   }
+
   if (!key || key === "placeholder-anon-key" || key.includes("SUA_CHAVE")) {
     problems.push("VITE_SUPABASE_ANON_KEY ausente ou placeholder");
+  } else if (key.startsWith("sb_publishable_")) {
+    if (!/^sb_publishable_[A-Za-z0-9_-]{10,}$/.test(key)) {
+      problems.push("chave publishable inválida");
+    }
+  } else if (jwt) {
+    if (jwt.role !== "anon") {
+      problems.push(
+        `chave pública com role inválida (${String(jwt.role ?? "ausente")}); esperado anon`,
+      );
+    }
+    if (typeof jwt.ref === "string" && urlRef && jwt.ref !== urlRef) {
+      problems.push("ref da chave não confere com o projeto da URL (chave de outro projeto)");
+    }
+    if (typeof jwt.exp === "number" && jwt.exp * 1000 <= Date.now()) {
+      problems.push("chave pública expirada");
+    }
+  } else {
+    problems.push("VITE_SUPABASE_ANON_KEY inválida (não é JWT anon nem chave publishable)");
   }
+
   if (problems.length > 0) {
     throw new Error(
       `[env] Configuração essencial inválida para ${input.appEnv}: ${problems.join("; ")}. ` +
-        "Publicação bloqueada (auditoria v1.20.0 §4.7).",
+        "Publicação bloqueada (auditoria v1.20.0 §4.7 / pré-piloto §4.5).",
     );
   }
   return { supabaseUrl: url, supabaseAnonKey: key };
@@ -70,6 +163,8 @@ const { supabaseUrl, supabaseAnonKey } = validateEnvConfig({
   appEnv: normalizedEnv,
   supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
   supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+  supabaseProjectRef: import.meta.env.VITE_SUPABASE_PROJECT_REF,
+  frontendEnv: import.meta.env as Record<string, string | undefined>,
 });
 
 export const env = {

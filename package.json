@@ -9,9 +9,9 @@
   },
   "scripts": {
     "dev": "vite dev",
-    "build": "node scripts/check-env.mjs && vite build",
+    "build": "node scripts/check-env.mjs --publication && vite build",
     "typecheck": "tsc --noEmit",
-    "build:dev": "vite build --mode development",
+    "build:dev": "node scripts/check-env.mjs --env development && vite build --mode development",
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -22,11 +22,13 @@
     "test:e2e": "playwright test",
     "audit:deps": "npm audit --audit-level=high",
     "desktop:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:8181 && electron .\"",
-    "desktop:dist": "vite build && electron-builder --win nsis --x64 --config.directories.output=release-hostinger",
-    "desktop:publish": "vite build && electron-builder --win nsis --x64 --publish always",
-    "build:staging": "vite build --mode staging",
+    "desktop:dist": "node scripts/check-env.mjs --publication && vite build && electron-builder --win nsis --x64 --config.directories.output=release-hostinger",
+    "desktop:publish": "node scripts/check-env.mjs --publication && node scripts/block-auto-publish.mjs",
+    "build:staging": "node scripts/check-env.mjs --publication --env staging && vite build --mode staging",
     "env:verify-staging": "tsx scripts/provision-staging.ts",
-    "test:e2e:install": "playwright install chromium"
+    "test:e2e:install": "playwright install chromium",
+    "check:env": "node scripts/check-env.mjs",
+    "check:playwright": "node scripts/check-playwright-report.mjs playwright-report.json"
   },
   "overrides": {
     "rolldown": "1.2.1",
