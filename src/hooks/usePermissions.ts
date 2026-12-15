@@ -61,24 +61,32 @@ export function usePermissions() {
         };
       }
 
-      const { data: profile } = await supabase
-        .from("user_profiles")
-        .select("company_id, is_superadmin, status")
-        .eq("id", session.user.id)
-        .maybeSingle();
+      const [{ data: profile }, { data: nexaAdmin }] = await Promise.all([
+        supabase
+          .from("user_profiles")
+          .select("company_id, is_superadmin, status")
+          .eq("id", session.user.id)
+          .maybeSingle(),
+        // Autoridade é o banco (platform_staff nexa_admin ativo OU
+        // user_profiles.is_superadmin), não uma flag de cliente.
+        supabase.rpc("is_nexa_admin"),
+      ]);
 
-      const isSuperadmin = Boolean(profile?.is_superadmin);
+      const isSuperadmin = Boolean(nexaAdmin) || Boolean(profile?.is_superadmin);
+      const userAuthorized =
+        String((profile as { status?: string } | null)?.status || "ativo").toLowerCase() ===
+        "ativo";
       if (!profile?.company_id) {
         return {
           isSuperadmin,
           planCode: "essencial" as PlanTier,
-          fiscalIncluded: false,
+          fiscalIncluded: isSuperadmin,
           enabledModules: [] as string[],
           releaseChannel: "stable" as ReleaseChannel,
           planModules: [] as string[],
           licenseCanWrite: false,
           offlineAuthorized: false,
-          userAuthorized: false,
+          userAuthorized,
           companyActive: false,
         };
       }
@@ -113,9 +121,11 @@ export function usePermissions() {
         ? (companyPlan.enabled_modules as string[])
         : [];
 
-      // Auditoria v1.20.0 4.1: fiscal negado para todos os canais pela
-      // política única, mesmo com fiscal_enabled/plano declarando.
-      const fiscalIncluded = false;
+      // Auditoria v1.20.0 4.1: fiscal negado para todos os canais/empresas
+      // pela política única, mesmo com fiscal_enabled/plano declarando.
+      // Exceção: superadmin Nexa acessa/testa (emissão real continua
+      // bloqueada no backend sem provedor/certificado homologados).
+      const fiscalIncluded = isSuperadmin;
       const lic = licState as unknown as {
         allowed_modules?: unknown;
         can_write_operations?: boolean;
@@ -133,9 +143,7 @@ export function usePermissions() {
         licenseCanWrite: Boolean(lic?.can_write_operations),
         offlineAuthorized: Boolean(companyPlan?.offline_authorized),
         // Cadeia pré-piloto §4.2: usuário ativo + empresa identificada.
-        userAuthorized:
-          String((profile as { status?: string } | null)?.status || "ativo").toLowerCase() ===
-          "ativo",
+        userAuthorized,
         companyActive: Boolean(comp),
       };
     },
@@ -170,9 +178,10 @@ export function usePermissions() {
     // Contexto de Plano & SuperAdmin
     isSuperadmin,
     planCode,
-    // Fase 40.3: fiscal não homologado não é liberado por plano; só flag
-    // explícita da empresa (e a emissão segue bloqueada no backend).
-    fiscalIncluded: false,
+    // Fase 40.3: fiscal não homologado não é liberado por plano/empresa.
+    // Superadmin Nexa acessa/testa a tela; a emissão real segue bloqueada
+    // no backend sem provedor/certificado homologados.
+    fiscalIncluded: isSuperadmin,
     // Auditoria v1.20.0 4.1 — política única de feature flags no front,
     // espelhada no banco por company_feature_enabled.
     releaseChannel: planContext?.releaseChannel ?? ("stable" as ReleaseChannel),

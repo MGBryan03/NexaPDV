@@ -298,11 +298,13 @@ function AuthenticatedLayout() {
   }
 
   const segmentDef = getSegmentDefinition(selectedSegment);
+  const effectiveSuperadmin = Boolean(isSuperadmin || isSuperadminHook);
   // Ids legados (products/customers/segment_ops) e canônicos
   // (estoque/crm/operacoes) são o mesmo módulo (normalizeModuleId).
+  // Superadmin Nexa vê todos os módulos, mesmo fora do segmento/empresa.
   const hasModule = (mod: SystemModuleId) =>
+    effectiveSuperadmin ||
     enabledModules.some((m) => normalizeModuleId(m) === normalizeModuleId(mod));
-  const effectiveSuperadmin = Boolean(isSuperadmin || isSuperadminHook);
 
   const menuItems = [
     {
@@ -330,7 +332,7 @@ function AuthenticatedLayout() {
       visible:
         featureReadAccess("operacoes") &&
         hasModule("segment_ops") &&
-        Boolean(segmentDef.operationNavTitle) &&
+        (effectiveSuperadmin || Boolean(segmentDef.operationNavTitle)) &&
         (effectiveSuperadmin || (canSell && hasPlanBusiness)),
     },
     {
@@ -470,10 +472,12 @@ function AuthenticatedLayout() {
   const currentPath = typeof window !== "undefined" ? window.location.pathname : "";
   // Enquanto permissões/plano carregam, quem decide é o FeatureGate da
   // rota (não monta a página); não mostrar bloqueio falso no layout.
+  // Superadmin Nexa acessa qualquer rota autenticada, sem restrição de
+  // plano/cargo/módulo (o FeatureGate e o banco aplicam a mesma exceção).
   const isRouteAllowed =
     permissionsLoading ||
+    effectiveSuperadmin ||
     currentPath === "/" ||
-    (currentPath === "/superadmin" && effectiveSuperadmin) ||
     menuItems.some((item) => currentPath === item.url || currentPath.startsWith(`${item.url}/`));
 
   useEffect(() => {

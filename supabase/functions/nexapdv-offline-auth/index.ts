@@ -3,6 +3,7 @@ import {
   buildCorsHeaders,
   checkRateLimit,
   getClientIp,
+  isNexaSuperadminActor,
   logSecurityEvent,
   readBoundedText,
   registerFailedAttempt,
@@ -157,6 +158,15 @@ Deno.serve(async (req: Request) => {
   }
   const companyId = String(profile.company_id);
 
+  // Superadmin Nexa legítimo (ator JWT confirmado no banco): offline sem
+  // restrição de licença, canal pilot ou flag do módulo. Os tetos de
+  // risco (horas/vendas/valores) continuam valendo para todos.
+  const isSuperadminActor = await isNexaSuperadminActor(
+    supabase,
+    actorUserId,
+    profile.is_superadmin,
+  );
+
   const { data: licenseState, error: licenseError } = await supabase.rpc(
     "get_company_license_state",
     { _company_id: companyId },
@@ -164,7 +174,7 @@ Deno.serve(async (req: Request) => {
   // Auditoria v1.20.0 4.2 fail-closed: configuração indisponível bloqueia
   // nova autorização (autorização existente válida e venda pendente são
   // preservadas no terminal para reconciliação).
-  if (licenseError || !licenseState?.can_write_operations) {
+  if (!isSuperadminActor && (licenseError || !licenseState?.can_write_operations)) {
     return json(
       { error: "Licença da empresa vencida ou suspensa. Autorização offline não concedida." },
       403,
@@ -188,10 +198,11 @@ Deno.serve(async (req: Request) => {
   if (
     compError ||
     !comp ||
-    comp.offline_enabled === false ||
-    comp.release_channel !== "pilot" ||
-    comp.offline_authorized !== true ||
-    !enabledModules.includes("offline")
+    (!isSuperadminActor &&
+      (comp.offline_enabled === false ||
+        comp.release_channel !== "pilot" ||
+        comp.offline_authorized !== true ||
+        !enabledModules.includes("offline")))
   ) {
     logSecurityEvent("nexapdv-offline-auth", "offline_not_authorized", {
       companyId,
@@ -205,27 +216,29 @@ Deno.serve(async (req: Request) => {
       403,
     );
   }
-  // Política única também no banco (company_feature_enabled).
-  const { data: featureEnabled, error: featureError } = await supabase.rpc(
-    "company_feature_enabled",
-    { p_company_id: companyId, p_feature: "offline" },
-  );
-  if (featureError || featureEnabled !== true) {
-    return json({ error: "Modo offline não habilitado para este estabelecimento." }, 403);
+  // Política única também no banco (company_feature_enabled). A chamada
+  // é service_role (sem ator), então o superadmin é reconhecido pelo
+  // ator JWT acima, não por esta RPC.
+  if (!isSuperadminActor) {
+    const { data: featureEnabled, error: featureError } = await supabase.rpc(
+      "company_feature_enabled",
+      { p_company_id: companyId, p_feature: "offline" },
+    );
+    if (featureError || featureEnabled !== true) {
+      return json({ error: "Modo offline não habilitado para este estabelecimento." }, 403);
+    }
   }
 
   let roleSlug = sanitizeString(profile.role || "operador", 48);
   let canSell = Boolean(
-    profile.is_superadmin || ["proprietario", "gerente", "caixa", "vendedor"].includes(roleSlug),
+    isSuperadminActor || ["proprietario", "gerente", "caixa", "vendedor"].includes(roleSlug),
   );
   let canApplyDiscount = Boolean(
-    profile.is_superadmin || ["proprietario", "gerente"].includes(roleSlug),
+    isSuperadminActor || ["proprietario", "gerente"].includes(roleSlug),
   );
   let maxDiscountPercent =
-    profile.is_superadmin || roleSlug === "proprietario" ? 100 : roleSlug === "gerente" ? 20 : 5;
-  let canViewCosts = Boolean(
-    profile.is_superadmin || ["proprietario", "gerente"].includes(roleSlug),
-  );
+    isSuperadminActor || roleSlug === "proprietario" ? 100 : roleSlug === "gerente" ? 20 : 5;
+  let canViewCosts = Boolean(isSuperadminActor || ["proprietario", "gerente"].includes(roleSlug));
 
   if (profile.role_id) {
     const { data: roleRow } = await supabase
@@ -236,7 +249,7 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
     if (roleRow) {
       roleSlug = sanitizeString(roleRow.slug || roleSlug, 48);
-      if (!profile.is_superadmin) {
+      if (!isSuperadminActor) {
         canSell = Boolean(roleRow.can_sell);
         canApplyDiscount = Boolean(roleRow.can_apply_discount);
         maxDiscountPercent = Math.min(100, Math.max(0, Number(roleRow.max_discount_percent ?? 0)));
@@ -257,7 +270,7 @@ Deno.serve(async (req: Request) => {
 
   const nowMs = Date.now();
   let expiresAtMs = nowMs + effectiveHours * 3600 * 1000;
-  if (licenseState?.grace_until) {
+  if (!isSuperadminActor && licenseState?.grace_until) {
     const licLimitMs = Date.parse(String(licenseState.grace_until));
     if (Number.isFinite(licLimitMs) && licLimitMs < expiresAtMs) {
       expiresAtMs = licLimitMs;
@@ -271,10 +284,9 @@ Deno.serve(async (req: Request) => {
   }
 
   const maxOfflineSales = Math.min(500, Math.max(1, Number(comp?.offline_max_sales ?? 200)));
-  const maxSingleSaleAmount =
-    roleSlug === "proprietario" || roleSlug === "gerente" ? 50_000 : 5_000;
-  const maxCumulativeOfflineAmount =
-    roleSlug === "proprietario" || roleSlug === "gerente" ? 250_000 : 25_000;
+  const topTier = isSuperadminActor || roleSlug === "proprietario" || roleSlug === "gerente";
+  const maxSingleSaleAmount = topTier ? 50_000 : 5_000;
+  const maxCumulativeOfflineAmount = topTier ? 250_000 : 25_000;
 
   const jti = crypto.randomUUID();
   const issuedAt = new Date(nowMs).toISOString();

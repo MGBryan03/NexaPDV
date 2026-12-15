@@ -1069,3 +1069,286 @@ describe("Auditoria v1.20.0 §4.1/4.2/4.3 — flags unificadas e purge protegido
     expect(num(after.audit_record)).toBe(1);
   });
 });
+
+describe("Superadmin total (15/12/2026) — banco, os dois lados (SQL)", () => {
+  // Empresa no pior cenário: stable, nenhuma flag individual, plano
+  // essencial com licença SUSPENSA. Proprietário comum: tudo bloqueado.
+  // Superadmin Nexa legítimo: tudo liberado, menos documento fiscal real.
+  const COMPANY_C = "c1111111-1111-4111-8111-111111111111";
+  const OWNER_C = "c2222222-2222-4222-8222-222222222222";
+  const SUPER_C = "c3333333-3333-4333-8333-333333333333";
+  const PLATFORM_C = "c4444444-4444-4444-8444-444444444444";
+  const SUPPORT_C = "c5555555-5555-4555-8555-555555555555";
+  const ALL_FEATURES = [
+    "pdv",
+    "estoque",
+    "caixa",
+    "compras",
+    "financeiro",
+    "relatorios",
+    "crm",
+    "operacoes",
+    "nexa_connect",
+    "nexacommerce",
+    "nexa_payments",
+    "nexa_admin",
+    "integracao_experimental",
+    "offline",
+    "nexa_fiscal",
+    "nexa_desktop",
+  ];
+  const feature = async (f: string, read = false) =>
+    (
+      await one(
+        `SELECT public.${read ? "company_feature_read_enabled" : "company_feature_enabled"}('${COMPANY_C}', '${f}') AS v`,
+      )
+    ).v as boolean;
+
+  beforeAll(async () => {
+    await asService();
+    await db.exec(`
+      -- Fixture: trigger de lifecycle revoga sessões ao suspender perfil;
+      -- no Supabase real essas tabelas/colunas auth existem, no PGlite
+      -- são stubs vazios.
+      CREATE TABLE IF NOT EXISTS auth.sessions (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid);
+      CREATE TABLE IF NOT EXISTS auth.refresh_tokens (
+        user_id text, revoked boolean DEFAULT false, updated_at timestamptz);
+      ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS banned_until timestamptz;
+      ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS updated_at timestamptz;
+      INSERT INTO auth.users (id, email) VALUES
+        ('${OWNER_C}', 'dono-c@nexa.local'),
+        ('${SUPER_C}', 'super-c@nexa.local'),
+        ('${PLATFORM_C}', 'platform-c@nexa.local'),
+        ('${SUPPORT_C}', 'suporte-c@nexa.local')
+      ON CONFLICT (id) DO NOTHING;
+      INSERT INTO public.companies (id, name, timezone, release_channel, enabled_modules, offline_authorized)
+      VALUES ('${COMPANY_C}', 'Empresa C Superadmin', 'America/Sao_Paulo', 'stable', '[]'::jsonb, false);
+      INSERT INTO public.saas_plans (code, name) VALUES ('essencial', 'Essencial')
+      ON CONFLICT (code) DO NOTHING;
+      INSERT INTO public.saas_subscriptions (company_id, plan_code, status)
+      VALUES ('${COMPANY_C}', 'essencial', 'suspended');
+      INSERT INTO public.user_profiles (id, company_id, role, status, full_name, is_superadmin) VALUES
+        ('${OWNER_C}', '${COMPANY_C}', 'proprietario', 'ativo', 'Dono C', false),
+        ('${SUPER_C}', '${COMPANY_C}', 'operador', 'ativo', 'Super C', true),
+        ('${PLATFORM_C}', '${COMPANY_C}', 'operador', 'ativo', 'Platform C', false),
+        ('${SUPPORT_C}', '${COMPANY_C}', 'operador', 'ativo', 'Suporte C', false);
+      INSERT INTO public.platform_staff (user_id, platform_role, active) VALUES
+        ('${PLATFORM_C}', 'nexa_admin', true),
+        ('${SUPPORT_C}', 'nexa_support', true)
+      ON CONFLICT (user_id) DO NOTHING;
+    `);
+  });
+
+  it("proprietário comum: nenhum módulo, nenhuma escrita, campos comerciais protegidos", async () => {
+    await asUser(OWNER_C);
+    expect((await one(`SELECT public.is_nexa_superadmin_actor() AS v`)).v).toBe(false);
+    for (const f of ALL_FEATURES) {
+      expect(await feature(f), f).toBe(false);
+    }
+    // Leitura preservada do núcleo que o plano tinha; fiscal nem leitura.
+    expect(await feature("pdv", true)).toBe(true);
+    expect(await feature("nexa_fiscal", true)).toBe(false);
+    await expect(
+      db.query(
+        `INSERT INTO public.customers (company_id, full_name) VALUES ('${COMPANY_C}', 'Cliente dono')`,
+      ),
+    ).rejects.toThrow(/pré-piloto 4\.2|Licença suspended/);
+    await expect(
+      db.query(
+        `INSERT INTO public.api_keys (company_id, name, key_prefix, key_hash)
+         VALUES ('${COMPANY_C}', 'chave dono', 'nxp_dono', 'hash')`,
+      ),
+    ).rejects.toThrow(/pré-piloto 4\.2/);
+    await expect(
+      db.query(
+        `INSERT INTO public.segment_orders (company_id, reference_label, items_summary)
+         VALUES ('${COMPANY_C}', 'Mesa dono', 'item')`,
+      ),
+    ).rejects.toThrow(/pré-piloto 4\.2/);
+    await expect(
+      db.query(
+        `INSERT INTO public.omnichannel_orders (company_id, external_order_id, customer_name)
+         VALUES ('${COMPANY_C}', 'pedido-dono-1', 'Cliente')`,
+      ),
+    ).rejects.toThrow(/pré-piloto 4\.2/);
+    await expect(
+      db.query(
+        `INSERT INTO public.fiscal_documents (company_id, doc_model, doc_number)
+         VALUES ('${COMPANY_C}', '65', 1)`,
+      ),
+      // Trigger de licença pode barrar antes do gate fiscal: bloqueado igual.
+    ).rejects.toThrow(/fiscal bloqueado para todos|Licença suspended/);
+    await expect(
+      db.query(`SELECT public.assert_company_feature('${COMPANY_C}', 'nexa_fiscal')`),
+    ).rejects.toThrow(/fiscal bloqueado para todos/);
+    expect((await one(`SELECT public.has_company_permission('can_sell') AS v`)).v).toBe(false);
+    const perms = (await one(`SELECT public.get_my_permissions() AS r`)).r as Row;
+    expect(perms.can_sell).toBe(false);
+    await expect(
+      db.query(`UPDATE public.companies SET release_channel='pilot' WHERE id='${COMPANY_C}'`),
+    ).rejects.toThrow(/administração Nexa/);
+    await expect(
+      db.query(
+        `UPDATE public.companies SET enabled_modules = enabled_modules || '["nexa_fiscal"]'::jsonb WHERE id='${COMPANY_C}'`,
+      ),
+    ).rejects.toThrow(/autorização individual/);
+  });
+
+  it("superadmin (flag): todos os módulos, escreve e vende mesmo com licença suspensa; documento fiscal real não", async () => {
+    await asUser(SUPER_C);
+    expect((await one(`SELECT public.is_nexa_superadmin_actor() AS v`)).v).toBe(true);
+    for (const f of ALL_FEATURES) {
+      expect(await feature(f), f).toBe(true);
+      expect(await feature(f, true), f).toBe(true);
+    }
+    expect(await feature("modulo_inventado")).toBe(false);
+    // Assert de acesso fiscal passa (tela/configuração/teste)…
+    await db.query(`SELECT public.assert_company_feature('${COMPANY_C}', 'nexa_fiscal')`);
+    // …mas documento fiscal real continua bloqueado para todos.
+    await expect(
+      db.query(
+        `INSERT INTO public.fiscal_documents (company_id, doc_model, doc_number)
+         VALUES ('${COMPANY_C}', '65', 2)`,
+      ),
+    ).rejects.toThrow(/fiscal bloqueado para todos/);
+
+    await db.query(
+      `INSERT INTO public.customers (company_id, full_name) VALUES ('${COMPANY_C}', 'Cliente super')`,
+    );
+    await db.query(
+      `INSERT INTO public.api_keys (company_id, name, key_prefix, key_hash)
+       VALUES ('${COMPANY_C}', 'chave super', 'nxp_super', 'hash')`,
+    );
+    await db.query(
+      `INSERT INTO public.segment_orders (company_id, reference_label, items_summary)
+       VALUES ('${COMPANY_C}', 'Mesa super', 'item')`,
+    );
+    await db.query(
+      `INSERT INTO public.omnichannel_orders (company_id, external_order_id, customer_name)
+       VALUES ('${COMPANY_C}', 'pedido-super-1', 'Cliente')`,
+    );
+
+    // Venda real pelo caminho oficial: produto + caixa + checkout.
+    const product = await one(
+      `INSERT INTO public.products (company_id, name, barcode, price, cost, stock, active, sync_online)
+       VALUES ('${COMPANY_C}', 'Produto Super', '7911111111111', 10, 5, 10, true, true)
+       RETURNING id`,
+    );
+    const opened = await one(
+      `SELECT public.open_cash_session_tx(100, NULL::uuid, 'Terminal Super', 'Turno Super', false) AS r`,
+    );
+    const sessionId = ((opened.r as Row).session as Row).id as string;
+    const sale = await one(
+      `SELECT * FROM public.checkout_sale_v2(
+         _items => '[{"id":"${product.id}","qty":1,"price":10}]'::jsonb,
+         _payments => '[{"method":"dinheiro","amount":10,"status":"manual_registered"}]'::jsonb,
+         _idempotency_key => 'super-venda-1', _client_operation_id => 'super-venda-1',
+         _cash_session_id => '${sessionId}'::uuid)`,
+    );
+    expect(num(sale.total)).toBe(10);
+    expect(await stockOf(product.id as string)).toBe(9);
+
+    // Matriz total mesmo sem slug de proprietário e com licença suspensa.
+    expect((await one(`SELECT public.has_company_permission('can_sell') AS v`)).v).toBe(true);
+    expect(
+      (await one(`SELECT public.has_company_permission('can_configure_company') AS v`)).v,
+    ).toBe(true);
+    expect((await one(`SELECT public.cash_close_mode() AS v`)).v).toBe("any");
+    const perms = (await one(`SELECT public.get_my_permissions() AS r`)).r as Row;
+    expect(perms.can_sell).toBe(true);
+    expect(perms.close_cash_mode).toBe("any");
+    expect(num(perms.max_discount_percent)).toBe(100);
+    // Estado real da empresa continua reportado, sem maquiagem.
+    expect(perms.company_operational).toBe(false);
+
+    // Campos comerciais: superadmin concede e revoga.
+    await db.query(
+      `UPDATE public.companies SET release_channel='pilot', offline_authorized=true,
+         enabled_modules = enabled_modules || '["nexa_fiscal","offline"]'::jsonb
+       WHERE id='${COMPANY_C}'`,
+    );
+    await db.query(
+      `UPDATE public.companies SET release_channel='stable', offline_authorized=false,
+         enabled_modules='[]'::jsonb
+       WHERE id='${COMPANY_C}'`,
+    );
+
+    // Equipe e Permissões: cria cargo mesmo sem slug de proprietário.
+    const roleId = await one(
+      `SELECT public.upsert_company_role(NULL, 'Cargo Super Teste', true, false, false, false,
+         'none', 'none', 0, 'own', false, 'none', false) AS id`,
+    );
+    expect(roleId.id).toBeTruthy();
+  });
+
+  it("platform_staff nexa_admin (sem flag) também é superadmin total; nexa_support não", async () => {
+    await asUser(PLATFORM_C);
+    expect((await one(`SELECT public.is_nexa_superadmin_actor() AS v`)).v).toBe(true);
+    expect(await feature("pdv")).toBe(true);
+    expect(await feature("nexa_fiscal")).toBe(true);
+    expect(await feature("offline")).toBe(true);
+    await db.query(
+      `INSERT INTO public.customers (company_id, full_name) VALUES ('${COMPANY_C}', 'Cliente platform')`,
+    );
+    expect((await one(`SELECT public.has_company_permission('can_sell') AS v`)).v).toBe(true);
+
+    await asUser(SUPPORT_C);
+    expect((await one(`SELECT public.is_nexa_superadmin_actor() AS v`)).v).toBe(false);
+    expect(await feature("pdv")).toBe(false);
+    expect(await feature("nexa_fiscal")).toBe(false);
+    await expect(
+      db.query(
+        `INSERT INTO public.customers (company_id, full_name) VALUES ('${COMPANY_C}', 'Cliente suporte')`,
+      ),
+    ).rejects.toThrow(/pré-piloto 4\.2|Licença suspended/);
+    expect((await one(`SELECT public.has_company_permission('can_sell') AS v`)).v).toBe(false);
+  });
+
+  it("anon e service_role puro não ganham bypass (política comercial da empresa intacta)", async () => {
+    await db.exec(`
+      SELECT set_config('test.uid', '', false);
+      SELECT set_config('test.role', 'anon', false);
+      SELECT set_config('request.jwt.claim.role', 'anon', false);`);
+    expect((await one(`SELECT public.is_nexa_superadmin_actor() AS v`)).v).toBe(false);
+    expect(await feature("pdv")).toBe(false);
+    expect(await feature("nexa_fiscal")).toBe(false);
+    await expect(
+      db.query(
+        `INSERT INTO public.customers (company_id, full_name) VALUES ('${COMPANY_C}', 'Cliente anon')`,
+      ),
+    ).rejects.toThrow(/pré-piloto 4\.2|Licença suspended/);
+
+    // Edge de API/webhook (service_role, sem ator humano): a empresa
+    // suspensa continua bloqueada; superadmin não vaza para a máquina.
+    await asService();
+    expect((await one(`SELECT public.is_nexa_superadmin_actor() AS v`)).v).toBe(false);
+    expect(await feature("pdv")).toBe(false);
+    expect(await feature("nexa_fiscal")).toBe(false);
+    await expect(
+      db.query(
+        `INSERT INTO public.omnichannel_orders (company_id, external_order_id, customer_name)
+         VALUES ('${COMPANY_C}', 'pedido-api-1', 'Cliente')`,
+      ),
+    ).rejects.toThrow(/pré-piloto 4\.2/);
+    await expect(
+      db.query(
+        `INSERT INTO public.fiscal_documents (company_id, doc_model, doc_number)
+         VALUES ('${COMPANY_C}', '65', 3)`,
+      ),
+    ).rejects.toThrow(/fiscal bloqueado para todos/);
+  });
+
+  it("superadmin com perfil inativo perde o bypass; reativado, volta", async () => {
+    await asService();
+    await db.query(`UPDATE public.user_profiles SET status='suspenso' WHERE id='${SUPER_C}'`);
+    await asUser(SUPER_C);
+    expect((await one(`SELECT public.is_nexa_superadmin_actor() AS v`)).v).toBe(false);
+    expect(await feature("pdv")).toBe(false);
+    expect((await one(`SELECT public.has_company_permission('can_sell') AS v`)).v).toBe(false);
+    await asService();
+    await db.query(`UPDATE public.user_profiles SET status='ativo' WHERE id='${SUPER_C}'`);
+    await asUser(SUPER_C);
+    expect(await feature("pdv")).toBe(true);
+  });
+});

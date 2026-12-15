@@ -108,7 +108,7 @@ export const COMMERCIAL_MODULES: CommercialModule[] = [
     name: "Nexa Fiscal (NFC-e/NF-e)",
     benefit: "Emissão fiscal",
     status: "desabilitado",
-    note: "Sem provedor fiscal e certificado homologados. Não anunciar, não vender, não habilitar para nenhum canal.",
+    note: "Sem provedor fiscal e certificado homologados. Não anunciar, não vender, não habilitar para nenhum canal/empresa. Só o superadmin Nexa acessa a tela para teste; emissão real segue bloqueada no backend.",
   },
   {
     id: "offline",
@@ -147,6 +147,14 @@ export interface FeatureAccessContext {
   licenseCanWrite?: boolean;
   /** Autorização offline explícita da empresa (companies.offline_authorized). */
   offlineAuthorized?: boolean;
+  /**
+   * Superadmin Nexa legítimo, confirmado no banco (is_nexa_admin:
+   * platform_staff nexa_admin ativo ou user_profiles.is_superadmin).
+   * Nunca vem de flag de cliente: quem preenche é usePermissions a partir
+   * da RPC do banco. Com ele, plano/módulo/canal/licença não bloqueiam
+   * nenhum módulo do catálogo (inclusive fiscal, para tela/teste — a
+   * emissão real continua exigindo provedor/certificado no backend).
+   */
   isSuperadmin?: boolean;
   /** Usuário autenticado e ativo (status ativo); undefined = não consultado. */
   userAuthorized?: boolean;
@@ -201,6 +209,18 @@ function normalizedSet(modules: string[] | undefined): Set<string> {
  * Com a licença suspensa/vencida, a CONSULTA/exportação/reconciliação de
  * registros anteriores continua permitida (readAllowed) para módulos que
  * a empresa tinha habilitados; fiscal segue negado para todos.
+ *
+ * Exceção única (ordem do Miguel, 15/12/2026): o superadmin Nexa
+ * legítimo (confirmado no banco, ver FeatureAccessContext.isSuperadmin)
+ * acessa TODOS os módulos do catálogo sem restrição de plano, flag,
+ * canal ou licença, para validar/melhorar o sistema — inclusive fiscal
+ * (tela/configuração/teste; documento fiscal real continua bloqueado no
+ * backend sem provedor/certificado homologados, e o módulo continua
+ * desabilitado/não vendável comercialmente). Usuário inativo continua
+ * bloqueado e módulo desconhecido continua fail-closed, mesmo para ele.
+ * A mesma exceção existe no banco (company_feature_enabled_mode +
+ * is_nexa_superadmin_actor, migration 202612150005), que é a autoridade
+ * final: forjar este contexto no cliente não concede escrita nenhuma.
  */
 export interface FeatureAccessDecision {
   /** Pode executar operação nova (escrita) no módulo. */
@@ -239,10 +259,31 @@ export function evaluateFeatureAccess(
     checks,
   });
 
-  if (id === "nexa_fiscal") return deny("Módulo fiscal bloqueado para todos os canais.");
   const module = COMMERCIAL_MODULES.find((m) => m.id === id);
   if (!module) return deny("Módulo desconhecido (fail-closed).");
   if (!checks.userAuthorized) return deny("Usuário não autorizado ou inativo.");
+
+  // Superadmin Nexa legítimo: acesso total a qualquer módulo do catálogo
+  // (plano, flag individual, canal e licença não se aplicam). Sem empresa
+  // vinculada a tela monta mesmo assim; operações que exigem empresa
+  // seguem falhando honestamente na camada de dados.
+  if (ctx.isSuperadmin) {
+    return {
+      allowed: true,
+      readAllowed: true,
+      reason: null,
+      checks: {
+        userAuthorized: true,
+        companyActive: checks.companyActive,
+        planAllows: true,
+        moduleEnabled: true,
+        channelAllows: true,
+        licenseCanWrite: true,
+      },
+    };
+  }
+
+  if (id === "nexa_fiscal") return deny("Módulo fiscal bloqueado para todos os canais.");
   if (!checks.companyActive) return deny("Empresa inativa ou não identificada.");
 
   const enabled = normalizedSet(ctx.enabledModules);

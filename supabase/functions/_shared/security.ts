@@ -226,6 +226,42 @@ export function registerFailedAttempt(
   return { locked: false, retryAfterSec: 0 };
 }
 
+interface SuperadminLookupClient {
+  from(table: string): unknown;
+}
+
+interface SuperadminLookupQuery {
+  select(columns: string): SuperadminLookupQuery;
+  eq(column: string, value: unknown): SuperadminLookupQuery;
+  maybeSingle(): PromiseLike<{ data: { platform_role?: unknown } | null }>;
+}
+
+/**
+ * Superadmin Nexa legítimo (Administrador Nexa), espelhando
+ * public.get_platform_role()/is_nexa_admin() do banco: platform_staff
+ * ativo decide primeiro (nexa_admin sim, nexa_support não); sem registro
+ * ativo, vale user_profiles.is_superadmin. A consulta usa o cliente
+ * service_role da própria Edge, mas a identidade é a do ator humano já
+ * autenticado por JWT — nunca uma flag enviada pelo cliente. Chamadas
+ * sem ator humano (API key, cron, service_role puro) não passam por
+ * aqui e continuam sujeitas à política comercial da empresa.
+ */
+export async function isNexaSuperadminActor(
+  serviceClient: SuperadminLookupClient,
+  actorUserId: string,
+  profileIsSuperadmin: unknown,
+): Promise<boolean> {
+  if (!actorUserId) return false;
+  const query = serviceClient.from("platform_staff") as SuperadminLookupQuery;
+  const { data } = await query
+    .select("platform_role")
+    .eq("user_id", actorUserId)
+    .eq("active", true)
+    .maybeSingle();
+  if (data) return data.platform_role === "nexa_admin";
+  return profileIsSuperadmin === true;
+}
+
 /**
  * Logger seguro que nunca imprime tokens, chaves de API, senhas ou payloads sensíveis.
  */

@@ -4,6 +4,7 @@ import {
   checkRateLimit,
   getClientIp,
   isFiniteNumber,
+  isNexaSuperadminActor,
   isValidUuid,
   logSecurityEvent,
   readBoundedText,
@@ -149,11 +150,21 @@ Deno.serve(async (req) => {
     );
   }
 
+  // Superadmin Nexa legítimo (ator JWT confirmado no banco) acessa/testa
+  // o fiscal sem restrição de licença/plano/feature. Isso NÃO emite
+  // documento real: sem adaptador/provedor/certificado homologados, o
+  // bloqueio explícito de adaptador abaixo continua valendo para todos.
+  const isSuperadminActor = await isNexaSuperadminActor(
+    supabase,
+    actorUserId,
+    membership.is_superadmin,
+  );
+
   const { data: licState } = await supabase.rpc("get_company_license_state", {
     _company_id: companyId,
   });
   // Permite 'query' (consulta/exportação de XMLs já emitidos) mesmo se vencida; bloqueia 'issue' e 'cancel'
-  if (action !== "query") {
+  if (action !== "query" && !isSuperadminActor) {
     if (!licState?.can_write_operations) {
       logSecurityEvent("nexapdv-fiscal", "license_blocked_fiscal", {
         userId: actorUserId,
@@ -220,7 +231,7 @@ Deno.serve(async (req) => {
   }
 
   const isAdminRole =
-    Boolean(membership.is_superadmin) ||
+    isSuperadminActor ||
     ["owner", "proprietario", "admin", "gerente", "manager"].includes(
       String(membership.role || ""),
     );

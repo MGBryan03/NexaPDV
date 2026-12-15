@@ -13,6 +13,7 @@ import { isDemoModeActive } from "@/services/demo-environment.service";
  * modo consulta (banner) para preservar consulta/exportação/
  * reconciliação de registros anteriores; escrita segue bloqueada nos
  * serviços (assertFeatureAccess) e no banco (triggers/RPCs).
+ * Superadmin Nexa legítimo (confirmado no banco) nunca é bloqueado aqui.
  *
  * Modo demonstrativo: simulação com dados fictícios, sem empresa real —
  * o gate não se aplica (pagamentos/mensagens/fiscal já bloqueados na demo).

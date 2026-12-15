@@ -10,6 +10,11 @@ import { isDemoModeActive } from "@/services/demo-environment.service";
  * final (triggers de INSERT e RPCs); este guard evita chamar a operação
  * e devolve mensagem clara. Consulta/exportação/reconciliação de
  * registros anteriores NÃO passa por aqui.
+ *
+ * Superadmin Nexa legítimo passa em qualquer módulo: quem decide é o
+ * banco (auth.uid() + is_nexa_admin), não este cliente. O cache é por
+ * usuário+empresa+módulo para uma concessão nunca vazar para outra
+ * conta no mesmo navegador.
  */
 
 const CACHE_MS = 15_000;
@@ -30,7 +35,10 @@ export async function assertFeatureAccess(
     throw new Error("Empresa não identificada: operação bloqueada.");
   }
 
-  const key = `${companyId}:${module}`;
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const key = `${session?.user?.id ?? "anon"}:${companyId}:${module}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) {
     if (!hit.allowed) throw blockedError(module);
