@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { FeatureGate } from "@/components/FeatureGate";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -26,7 +27,11 @@ import { brl, errMsg } from "@/utils/format";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({ meta: [{ title: "Dashboard Administrativo — NexaPDV" }] }),
-  component: AdminDashboardPage,
+  component: () => (
+    <FeatureGate module="relatorios">
+      <AdminDashboardPage />
+    </FeatureGate>
+  ),
 });
 
 const PERIOD_OPTIONS: { id: DashboardPeriod; label: string; compareLabel: string }[] = [

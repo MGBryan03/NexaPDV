@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { FeatureGate } from "@/components/FeatureGate";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -30,7 +31,11 @@ export const Route = createFileRoute("/_authenticated/vendas")({
       { name: "description", content: "Histórico de vendas." },
     ],
   }),
-  component: VendasPage,
+  component: () => (
+    <FeatureGate module="pdv">
+      <VendasPage />
+    </FeatureGate>
+  ),
 });
 
 interface SaleItemRow {

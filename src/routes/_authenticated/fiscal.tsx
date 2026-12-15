@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { FeatureGate } from "@/components/FeatureGate";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -37,7 +38,11 @@ import {
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/fiscal")({
-  component: FiscalModulePage,
+  component: () => (
+    <FeatureGate module="nexa_fiscal" allowReadOnly={false}>
+      <FiscalModulePage />
+    </FeatureGate>
+  ),
 });
 
 type FiscalTab = "settings" | "products" | "documents" | "checklist";

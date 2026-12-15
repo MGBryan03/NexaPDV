@@ -1,4 +1,5 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import { assertFeatureAccess } from "@/lib/feature-guard";
 import { fetchAllPages } from "@/services/reporting.service";
 
 export interface CustomerRecord {
@@ -119,6 +120,7 @@ export async function listCustomersWithStats(): Promise<CustomerRecord[]> {
 export async function upsertCustomer(
   payload: Partial<CustomerRecord> & { full_name: string },
 ): Promise<CustomerRecord> {
+  await assertFeatureAccess("crm");
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
 
@@ -311,6 +313,7 @@ export async function createDiscountCoupon(payload: {
   max_uses?: number | null;
   expires_at?: string | null;
 }) {
+  await assertFeatureAccess("crm");
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
 

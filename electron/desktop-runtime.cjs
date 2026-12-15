@@ -98,10 +98,15 @@ function setupWindowHardeningAndRecovery(win) {
 }
 
 function setupAutoUpdater(getMainWindow) {
+  // Pré-piloto §4.6: atualização automática desativada até homologação
+  // da assinatura de código (distribuição manual). Este arquivo é
+  // legado não utilizado; a trava fica mesmo assim.
+  return;
+
   if (!autoUpdater || !app.isPackaged) return;
 
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
 
   autoUpdater.on("checking-for-update", () => {
     writeDesktopLog("info", "Verificando atualizações do NexaPDV...");

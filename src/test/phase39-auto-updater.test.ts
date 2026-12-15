@@ -41,4 +41,16 @@ describe("39.17 — Segurança e controle das atualizações automáticas", () =
     expect(builderYml).toContain("verifyUpdateCodeSignature: false");
     expect(builderYml).toContain("CSC_LINK");
   });
+
+  it("07. Pré-piloto 4.6: auto-update não assinado desativado (distribuição manual)", () => {
+    expect(mainSrc).toContain("const AUTO_UPDATE_ENABLED = false;");
+    expect(mainSrc).toContain("autoUpdateDisabled: true");
+    expect(mainSrc).not.toContain("downloadUpdate()");
+    expect(mainSrc).not.toContain("autoDownload = true");
+    // Sem feed publish: nenhum latest.yml de update automático é gerado.
+    expect(builderYml).not.toContain("provider: generic");
+    const legacy = readFileSync("electron/desktop-runtime.cjs", "utf8");
+    expect(legacy).not.toContain("autoDownload = true");
+    expect(legacy).not.toContain("autoInstallOnAppQuit = true");
+  });
 });

@@ -1,4 +1,5 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import { assertFeatureAccess } from "@/lib/feature-guard";
 import { buildProjection, computeDre, remainingAmount } from "@/lib/financial-rules";
 
 // Financeiro alimentado pelas operações (38.16): títulos nascem do checkout
@@ -189,6 +190,7 @@ export async function createBankAccount(params: {
   bank_name?: string;
   initial_balance: number;
 }) {
+  await assertFeatureAccess("financeiro");
   const { error } = await supabase.rpc("create_bank_account_tx", {
     _name: params.name.trim(),
     _bank_name: params.bank_name?.trim() || undefined,
@@ -333,6 +335,7 @@ export async function createFinancialEntry(params: {
   payment_method?: string;
   notes?: string;
 }) {
+  await assertFeatureAccess("financeiro");
   const { error } = await supabase.rpc("create_financial_entry_tx", {
     _kind: params.kind,
     _expense_type: params.expense_type,
@@ -416,6 +419,7 @@ export async function transferBetweenAccounts(params: {
   amount: number;
   description?: string;
 }) {
+  await assertFeatureAccess("financeiro");
   const { error } = await supabase.rpc("transfer_between_accounts_tx", {
     _from_account_id: params.fromAccountId,
     _to_account_id: params.toAccountId,

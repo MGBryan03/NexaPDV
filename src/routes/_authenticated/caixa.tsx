@@ -1,4 +1,5 @@
 import { parseMoneyInput } from "@/lib/money";
+import { FeatureGate } from "@/components/FeatureGate";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -38,7 +39,11 @@ import { Badge } from "@/components/ui/badge";
 
 export const Route = createFileRoute("/_authenticated/caixa")({
   head: () => ({ meta: [{ title: "Controle de Caixa Profissional — NexaPDV" }] }),
-  component: CaixaProfissionalPage,
+  component: () => (
+    <FeatureGate module="caixa">
+      <CaixaProfissionalPage />
+    </FeatureGate>
+  ),
 });
 
 const num = (s: string) => parseMoneyInput(s, { allowNegative: true });

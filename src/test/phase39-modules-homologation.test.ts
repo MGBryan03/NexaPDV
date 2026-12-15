@@ -151,6 +151,16 @@ describe("39.8 — Homologação funcional dos 14 módulos principais", { timeou
   });
 
   it("11. Integrações — pedido omnichannel e outbox de webhook", async () => {
+    // Pré-piloto 4.2: pedido novo exige nexacommerce autorizado e a RPC é
+    // chamada pela Edge como service_role; aqui a Nexa concede o módulo
+    // (manutenção) e o ator é service_role, como em produção.
+    await db.exec(`
+      SELECT set_config('test.uid', '', false);
+      SELECT set_config('test.role', 'service_role', false);
+      SELECT set_config('request.jwt.claim.role', 'service_role', false);
+      UPDATE public.companies
+         SET enabled_modules = enabled_modules || '["nexacommerce"]'::jsonb
+       WHERE id = '${COMPANY_A}';`);
     const om = await one(`SELECT public.create_omnichannel_order_tx(
       p_company_id => '${COMPANY_A}'::uuid, p_provider => 'wl-398', p_channel => 'ecommerce',
       p_external_order_id => 'EXT-398-1', p_customer => '{"name":"Cli Omni"}'::jsonb,
@@ -160,6 +170,10 @@ describe("39.8 — Homologação funcional dos 14 módulos principais", { timeou
       p_idempotency_key => 'EXT-398-1', p_request_hash => 'h-398',
       p_payment_evidence => '{"provider":"psp","reference":"EXT-398-1","amount":10}'::jsonb) AS r`);
     expect(om.r).toBeTruthy();
+    await db.exec(`
+      SELECT set_config('test.uid', '${USER_A}', false);
+      SELECT set_config('test.role', 'authenticated', false);
+      SELECT set_config('request.jwt.claim.role', 'authenticated', false);`);
   });
 
   it("12. Offline — sincronização idempotente sem duplicar venda", async () => {

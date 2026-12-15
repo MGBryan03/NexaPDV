@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { FeatureGate } from "@/components/FeatureGate";
 import { useEffect, useMemo, useState } from "react";
 import { Globe, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -24,7 +25,11 @@ import { brl, dateTime, errMsg } from "@/utils/format";
 
 export const Route = createFileRoute("/_authenticated/pedidos-online")({
   head: () => ({ meta: [{ title: "Pedidos Online — NexaPDV" }] }),
-  component: OmnichannelOrdersPage,
+  component: () => (
+    <FeatureGate module="nexacommerce">
+      <OmnichannelOrdersPage />
+    </FeatureGate>
+  ),
 });
 
 const TRANSITION_LABELS: Record<OmnichannelTransitionTarget, string> = {

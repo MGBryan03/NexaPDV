@@ -1,4 +1,4 @@
-﻿import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { OfflineSyncIndicator } from "@/components/OfflineSyncIndicator";
@@ -56,6 +56,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Utensils } from "lucide-react";
+import { normalizeModuleId } from "@/lib/commercial-catalog";
 import {
   BusinessSegmentId,
   SystemModuleId,
@@ -75,6 +76,7 @@ function AuthenticatedLayout() {
   const [demoRole, setDemoRole] = useState<DemoRolePreset["slug"]>("admin");
 
   const {
+    isLoading: permissionsLoading,
     permissions,
     canSell,
     canViewCosts,
@@ -87,6 +89,7 @@ function AuthenticatedLayout() {
     isSuperadmin: isSuperadminHook,
     planCode,
     featureAccess,
+    featureReadAccess,
     hasPlanPro,
     hasPlanBusiness,
     hasPlanEnterprise,
@@ -295,7 +298,10 @@ function AuthenticatedLayout() {
   }
 
   const segmentDef = getSegmentDefinition(selectedSegment);
-  const hasModule = (mod: SystemModuleId) => enabledModules.includes(mod);
+  // Ids legados (products/customers/segment_ops) e canônicos
+  // (estoque/crm/operacoes) são o mesmo módulo (normalizeModuleId).
+  const hasModule = (mod: SystemModuleId) =>
+    enabledModules.some((m) => normalizeModuleId(m) === normalizeModuleId(mod));
   const effectiveSuperadmin = Boolean(isSuperadmin || isSuperadminHook);
 
   const menuItems = [
@@ -305,15 +311,16 @@ function AuthenticatedLayout() {
       shortcut: "Alt+1",
       icon: BarChart3,
       visible:
-        effectiveSuperadmin ||
-        (hasPlanPro && (canViewCosts || canConfigureCompany || closeCashMode !== "none")),
+        featureReadAccess("relatorios") &&
+        (effectiveSuperadmin ||
+          (hasPlanPro && (canViewCosts || canConfigureCompany || closeCashMode !== "none"))),
     },
     {
       title: "Ponto de Venda",
       url: "/pdv",
       shortcut: "Alt+2",
       icon: ShoppingCart,
-      visible: hasModule("pdv") && (effectiveSuperadmin || canSell),
+      visible: featureReadAccess("pdv") && hasModule("pdv") && (effectiveSuperadmin || canSell),
     },
     {
       title: segmentDef.operationNavTitle || "Operação Segmento",
@@ -321,6 +328,7 @@ function AuthenticatedLayout() {
       shortcut: "Alt+O",
       icon: Utensils,
       visible:
+        featureReadAccess("operacoes") &&
         hasModule("segment_ops") &&
         Boolean(segmentDef.operationNavTitle) &&
         (effectiveSuperadmin || (canSell && hasPlanBusiness)),
@@ -331,7 +339,7 @@ function AuthenticatedLayout() {
       shortcut: "Alt+E",
       icon: Globe,
       visible:
-        (demoActive || featureAccess("nexacommerce")) &&
+        (demoActive || featureReadAccess("nexacommerce")) &&
         (effectiveSuperadmin || canSell || canMoveStock),
     },
     {
@@ -339,7 +347,10 @@ function AuthenticatedLayout() {
       url: "/produtos",
       shortcut: "Alt+3",
       icon: Package,
-      visible: hasModule("products") && (effectiveSuperadmin || canManageProducts || canMoveStock),
+      visible:
+        featureReadAccess("estoque") &&
+        hasModule("products") &&
+        (effectiveSuperadmin || canManageProducts || canMoveStock),
     },
     {
       title: "Compras & Fornecedores",
@@ -347,6 +358,7 @@ function AuthenticatedLayout() {
       shortcut: "Alt+4",
       icon: Truck,
       visible:
+        featureReadAccess("compras") &&
         hasModule("purchases") &&
         (effectiveSuperadmin ||
           (hasPlanBusiness &&
@@ -357,7 +369,10 @@ function AuthenticatedLayout() {
       url: "/vendas",
       shortcut: "Alt+5",
       icon: Receipt,
-      visible: hasModule("sales") && (effectiveSuperadmin || canSell || cancelSaleMode !== "none"),
+      visible:
+        featureReadAccess("pdv") &&
+        hasModule("sales") &&
+        (effectiveSuperadmin || canSell || cancelSaleMode !== "none"),
     },
     {
       title: "Clientes & CRM",
@@ -365,16 +380,20 @@ function AuthenticatedLayout() {
       shortcut: "Alt+6",
       icon: HeartHandshake,
       visible:
-        effectiveSuperadmin ||
-        (hasPlanPro &&
-          (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none")),
+        featureReadAccess("crm") &&
+        (effectiveSuperadmin ||
+          (hasPlanPro &&
+            (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none"))),
     },
     {
       title: "Controle de Caixa",
       url: "/caixa",
       shortcut: "Alt+7",
       icon: LayoutDashboard,
-      visible: hasModule("cash") && (effectiveSuperadmin || canSell || closeCashMode !== "none"),
+      visible:
+        featureReadAccess("caixa") &&
+        hasModule("cash") &&
+        (effectiveSuperadmin || canSell || closeCashMode !== "none"),
     },
     {
       title: "Financeiro",
@@ -382,6 +401,7 @@ function AuthenticatedLayout() {
       shortcut: "Alt+8",
       icon: Wallet,
       visible:
+        featureReadAccess("financeiro") &&
         hasModule("finance") &&
         (effectiveSuperadmin || (hasPlanBusiness && (canSell || closeCashMode !== "none"))),
     },
@@ -391,9 +411,10 @@ function AuthenticatedLayout() {
       shortcut: "Alt+9",
       icon: FileBarChart2,
       visible:
-        effectiveSuperadmin ||
-        (hasPlanPro &&
-          (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none")),
+        featureReadAccess("relatorios") &&
+        (effectiveSuperadmin ||
+          (hasPlanPro &&
+            (canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none"))),
     },
     {
       title: "Equipe & Permissões",
@@ -407,7 +428,7 @@ function AuthenticatedLayout() {
       url: "/integracoes",
       shortcut: "Alt+I",
       icon: Plug,
-      visible: featureAccess("nexa_connect") && canConfigureCompany,
+      visible: featureReadAccess("nexa_connect") && canConfigureCompany,
     },
     {
       title: "Módulo Fiscal",
@@ -447,7 +468,10 @@ function AuthenticatedLayout() {
   ].filter((item) => item.visible);
 
   const currentPath = typeof window !== "undefined" ? window.location.pathname : "";
+  // Enquanto permissões/plano carregam, quem decide é o FeatureGate da
+  // rota (não monta a página); não mostrar bloqueio falso no layout.
   const isRouteAllowed =
+    permissionsLoading ||
     currentPath === "/" ||
     (currentPath === "/superadmin" && effectiveSuperadmin) ||
     menuItems.some((item) => currentPath === item.url || currentPath.startsWith(`${item.url}/`));

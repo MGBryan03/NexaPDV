@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { assertFeatureAccess } from "@/lib/feature-guard";
 import type { OutboxDeliveryStatus, OutboxEventStatus } from "@/lib/outbox-rules";
 
 export interface ApiKeyRecord {
@@ -137,6 +138,7 @@ export async function createApiKey(
   name: string,
   scopes: string[],
 ): Promise<{ rawKey: string; record: ApiKeyRecord }> {
+  await assertFeatureAccess("nexa_connect");
   const rawKey = `nxp_live_${randomToken(20)}`;
   const keyPrefix = rawKey.slice(0, 16) + "...";
   const keyHash = await sha256Hex(rawKey);
@@ -183,6 +185,7 @@ export async function createWebhookEndpoint(input: {
   url: string;
   events: string[];
 }): Promise<CreatedWebhookEndpoint> {
+  await assertFeatureAccess("nexa_connect");
   // Segredo gerado no servidor (RPC) e devolvido uma única vez.
   const { data, error } = await supabase.rpc("create_webhook_endpoint", {
     p_name: input.name.trim(),
@@ -194,6 +197,8 @@ export async function createWebhookEndpoint(input: {
 }
 
 export async function toggleWebhookEndpoint(id: string, active: boolean): Promise<void> {
+  // Desativar é sempre permitido (segurança); reativar exige o módulo.
+  if (active) await assertFeatureAccess("nexa_connect");
   const { error } = await supabase.from("webhook_endpoints").update({ active }).eq("id", id);
   if (error) throw error;
 }
@@ -204,6 +209,7 @@ export async function toggleWebhookEndpoint(id: string, active: boolean): Promis
  * destinatário. Não há mais POST direto do navegador com o segredo.
  */
 export async function enqueueOutboxTestEvent(): Promise<{ event_id: string; status: string }> {
+  await assertFeatureAccess("nexa_connect");
   const { data, error } = await supabase.rpc("enqueue_outbox_test_event");
   if (error) throw error;
   return data as unknown as { event_id: string; status: string };
@@ -224,6 +230,7 @@ export async function listOutboxRecentEvents(limit = 30): Promise<OutboxEventRec
 export async function reprocessOutboxEvent(
   eventId: string,
 ): Promise<{ ok: boolean; status: string; deliveries_reset: number }> {
+  await assertFeatureAccess("nexa_connect");
   const { data, error } = await supabase.rpc("reprocess_outbox_event", {
     p_event_id: eventId,
   });
@@ -243,6 +250,7 @@ export async function listIntegrationConnections(
 }
 
 export async function saveIntegrationConnection(conn: IntegrationConnectionRecord): Promise<void> {
+  await assertFeatureAccess("nexa_connect");
   const { error } = await supabase.from("integration_connections").upsert(
     {
       company_id: conn.company_id,

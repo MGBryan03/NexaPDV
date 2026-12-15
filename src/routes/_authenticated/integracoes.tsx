@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { FeatureGate } from "@/components/FeatureGate";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
@@ -52,7 +53,11 @@ import {
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/integracoes")({
-  component: IntegracoesApiPage,
+  component: () => (
+    <FeatureGate module="nexa_connect">
+      <IntegracoesApiPage />
+    </FeatureGate>
+  ),
 });
 
 type TabId = "connectors" | "apikeys" | "webhooks" | "pix" | "hardware" | "docs";

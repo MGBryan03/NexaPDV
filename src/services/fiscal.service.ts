@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { assertFeatureAccess } from "@/lib/feature-guard";
 import QRCode from "qrcode";
 import {
   fiscalEmissionBlockers,
@@ -204,6 +205,7 @@ export async function getFiscalSettings(companyId: string): Promise<FiscalSettin
 export async function saveFiscalSettings(
   record: FiscalSettingsRecord,
 ): Promise<FiscalSettingsRecord> {
+  await assertFeatureAccess("nexa_fiscal");
   const { data, error } = await supabase.rpc("save_fiscal_settings_tx", {
     p_company_id: record.company_id,
     p_settings: {
@@ -254,6 +256,7 @@ export async function listProductFiscalProfiles(
 }
 
 export async function saveProductFiscalProfile(profile: ProductFiscalProfileRecord): Promise<void> {
+  await assertFeatureAccess("nexa_fiscal");
   const cleanNcm = String(profile.ncm || "").replace(/\D/g, "");
   if (cleanNcm.length !== 8) {
     throw new Error("O NCM deve conter exatamente 8 dígitos numéricos (ex: 22021000).");
@@ -330,6 +333,7 @@ export async function issueFiscalDocument(params: {
   totalAmount: number;
   items: FiscalIssueItem[];
 }): Promise<FiscalDocumentRecord> {
+  await assertFeatureAccess("nexa_fiscal");
   assertFiscalItemsClassified(params.items);
   const { data, error } = await supabase.functions.invoke("nexapdv-fiscal", {
     body: {
@@ -365,6 +369,7 @@ export async function issueFiscalFromSale(params: {
   docModel?: "65" | "55";
   customerDocument?: string;
 }): Promise<FiscalDocumentRecord> {
+  await assertFeatureAccess("nexa_fiscal");
   const { data: existingDoc } = await supabase
     .from("fiscal_documents")
     .select("*")

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { FeatureGate } from "@/components/FeatureGate";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -21,7 +22,11 @@ import { errMsg } from "@/utils/format";
 
 export const Route = createFileRoute("/_authenticated/relatorios")({
   head: () => ({ meta: [{ title: "Relatórios Inteligentes — NexaPDV" }] }),
-  component: SmartReportsPage,
+  component: () => (
+    <FeatureGate module="relatorios">
+      <SmartReportsPage />
+    </FeatureGate>
+  ),
 });
 
 function formatIsoDate(date: Date): string {

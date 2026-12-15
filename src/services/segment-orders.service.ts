@@ -1,4 +1,5 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import { assertFeatureAccess } from "@/lib/feature-guard";
 import {
   BusinessSegmentId,
   SystemModuleId,
@@ -105,6 +106,7 @@ export async function createSegmentOrder(params: {
   total_amount: number;
   notes?: string;
 }) {
+  await assertFeatureAccess("operacoes");
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
 

@@ -1,4 +1,5 @@
 import { PaymentModal, type AdvancedPaymentConfirmPayload } from "@/features/pdv/PaymentModal";
+import { FeatureGate } from "@/components/FeatureGate";
 import {
   WeightPromptModal,
   VariantSelectorModal,
@@ -93,7 +94,11 @@ export const Route = createFileRoute("/_authenticated/pdv")({
   head: () => ({
     meta: [{ title: "PDV 2.0 — NexaPDV" }, { name: "description", content: "Frente de caixa." }],
   }),
-  component: PDVPage,
+  component: () => (
+    <FeatureGate module="pdv">
+      <PDVPage />
+    </FeatureGate>
+  ),
 });
 
 type ExtendedProduct = WeightedProduct & { is_favorite?: boolean };

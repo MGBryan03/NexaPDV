@@ -526,11 +526,27 @@ Deno.serve(async (req) => {
 
   const companyId: string = apiKey.company_id;
 
+  // Pré-piloto 4.2: leitura (GET) de registros anteriores é preservada
+  // com licença suspensa se o módulo estava habilitado
+  // (company_feature_read_enabled); escrita exige a cadeia completa.
+  const isReadRequest = req.method === "GET";
+  let connectReadAllowed: boolean | null = null;
+  const checkConnectRead = async (): Promise<boolean> => {
+    if (connectReadAllowed === null) {
+      const { data, error } = await supabase.rpc("company_feature_read_enabled", {
+        p_company_id: companyId,
+        p_feature: "nexa_connect",
+      });
+      connectReadAllowed = !error && data === true;
+    }
+    return connectReadAllowed;
+  };
+
   const { data: licCheck, error: licErr } = await supabase.rpc("validate_integration_license", {
     _company_id: companyId,
     _required_scope: "integrations",
   });
-  if (licErr || !licCheck?.allowed) {
+  if ((licErr || !licCheck?.allowed) && !(isReadRequest && (await checkConnectRead()))) {
     await auditReject({
       companyId,
       apiKeyId: apiKey.id,
@@ -549,7 +565,7 @@ Deno.serve(async (req) => {
     "company_feature_enabled",
     { p_company_id: companyId, p_feature: "nexa_connect" },
   );
-  if (connectError || connectEnabled !== true) {
+  if ((connectError || connectEnabled !== true) && !(isReadRequest && (await checkConnectRead()))) {
     await auditReject({
       companyId,
       apiKeyId: apiKey.id,
@@ -855,6 +871,9 @@ Deno.serve(async (req) => {
   // retorna o resultado anterior; mesma chave com payload diferente = 409.
   if (req.method === "POST" && path === "/v1/orders") {
     if (!hasScope("orders:write")) return denyScope("orders:write");
+    // Pedido novo exige nexacommerce autorizado: imposto no banco pelo
+    // trigger trg_feature_gate_omnichannel_orders (sem isenção de
+    // service_role); replay idempotente não insere e é preservado.
 
     const bounded = await readBoundedText(req, MAX_API_BODY_BYTES);
     if (!bounded.ok) {

@@ -30,6 +30,15 @@ function resolveUpdateBaseUrl(raw) {
   return fallback;
 }
 const HOSTINGER_DOWNLOADS_BASE = resolveUpdateBaseUrl(process.env.NEXAPDV_UPDATE_BASE_URL);
+// Pré-piloto §4.6 (item 10) — ALTERNATIVA ESCOLHIDA: distribuição MANUAL
+// controlada. Não há certificado de assinatura de código homologado,
+// então a atualização automática fica DESATIVADA: nada é verificado,
+// baixado ou instalado sozinho (verifyUpdateCodeSignature: false no
+// electron-builder.yml só é aceitável nesta condição). Versões novas são
+// entregues pelo instalador oficial, com conferência do operador.
+// Reativar exige: certificado + verifyUpdateCodeSignature: true +
+// cadeia de distribuição homologada (docs/DESKTOP.md).
+const AUTO_UPDATE_ENABLED = false;
 const HOSTINGER_CHANGELOG_URL = "https://nexapdv.tech";
 
 const userDataDir = app.getPath("userData");
@@ -716,6 +725,7 @@ ipcMain.handle("desktop:exportSanitizedDiagnostics", async (event) => {
 });
 
 function configureAutoUpdaterFeed(channel) {
+  if (!AUTO_UPDATE_ENABLED) return false;
   const safeChannel = channel === "beta" ? "beta" : "stable";
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
@@ -744,6 +754,20 @@ ipcMain.handle("desktop:checkForUpdates", async (event) => {
   if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
   const cfg = readConfig();
   const channel = cfg.releaseChannel === "beta" ? "beta" : "stable";
+  if (!AUTO_UPDATE_ENABLED) {
+    // Distribuição manual: nenhuma chamada de rede ao feed de updates.
+    return {
+      ok: true,
+      channel,
+      currentVersion: app.getVersion(),
+      updateInfo: null,
+      autoUpdateDisabled: true,
+      changelogUrl: HOSTINGER_CHANGELOG_URL,
+      message:
+        "Atualização automática desativada até a homologação da assinatura de código. " +
+        "Novas versões são instaladas manualmente pelo instalador oficial NexaPDV.",
+    };
+  }
   if (isDev) {
     return {
       ok: true,
@@ -766,6 +790,13 @@ ipcMain.handle("desktop:checkForUpdates", async (event) => {
 
 ipcMain.handle("desktop:installUpdateNow", (event) => {
   if (!validateIpcSender(event)) throw new Error("Origem IPC não autorizada.");
+  if (!AUTO_UPDATE_ENABLED) {
+    return {
+      ok: false,
+      error:
+        "Atualização automática desativada (distribuição manual controlada até homologar a assinatura de código). Instale a nova versão pelo instalador oficial.",
+    };
+  }
   if (isCriticalOperationActive) {
     return {
       ok: false,
@@ -794,35 +825,14 @@ app.whenReady().then(async () => {
   writeLog("INFO", `NexaPDV Desktop iniciado v${app.getVersion()}`);
   await createWindow();
 
-  if (!isDev) {
+  if (!AUTO_UPDATE_ENABLED) {
+    writeLog(
+      "INFO",
+      "Atualização automática desativada (pré-piloto 4.6): distribuição manual controlada até homologação da assinatura de código.",
+    );
+  } else if (!isDev) {
     const cfg = readConfig();
     configureAutoUpdaterFeed(cfg.releaseChannel || "stable");
-
-    autoUpdater.on("checking-for-update", () =>
-      mainWindow?.webContents.send("desktop:updateStatus", { status: "checking" }),
-    );
-    autoUpdater.on("update-available", (info) => {
-      mainWindow?.webContents.send("desktop:updateStatus", {
-        status: "available",
-        version: info.version,
-        releaseNotes: info.releaseNotes || null,
-        changelogUrl: HOSTINGER_CHANGELOG_URL,
-      });
-      // Fase 39.17: autoDownload=false e ninguém chamava downloadUpdate —
-      // a atualização era anunciada mas nunca baixada, e o botão de
-      // instalar nunca aparecia. Baixar em segundo plano não interrompe
-      // a operação; instalar continua manual e bloqueado durante
-      // operação crítica (desktop:installUpdateNow).
-      autoUpdater
-        .downloadUpdate()
-        .catch((err) => writeLog("ERROR", `Falha ao baixar atualização: ${err.message}`));
-    });
-    autoUpdater.on("download-progress", (p) =>
-      mainWindow?.webContents.send("desktop:updateStatus", {
-        status: "downloading",
-        percent: p.percent,
-      }),
-    );
     autoUpdater.on("update-downloaded", (info) => {
       downloadedUpdateVersion = info.version;
       backupLocalDataBeforeUpdate();
@@ -839,7 +849,8 @@ app.whenReady().then(async () => {
         error: err.message,
       });
     });
-
+    // Mesmo reativado no futuro: download/instalação nunca automáticos
+    // sem revisão — autoDownload/autoInstallOnAppQuit seguem false.
     autoUpdater.checkForUpdates().catch(() => {});
   }
 });

@@ -147,6 +147,13 @@ describe("Fase 38.20 — homologação comercial completa (Postgres embarcado)",
 
     // 4. Vender 10 × R$ 10 no e-commerce com Pix confirmado (evidência).
     //    A RPC do canal é server-only: ator service_role, como na edge.
+    //    Pré-piloto 4.2: a Nexa concede nexacommerce individualmente.
+    await db.exec(`
+        SELECT set_config('test.uid', '', false);
+        SELECT set_config('test.role', 'service_role', false);
+        UPDATE public.companies
+           SET enabled_modules = enabled_modules || '["nexacommerce"]'::jsonb
+         WHERE id = '${COMPANY}';`);
     await db.exec(`
         SELECT set_config('test.uid', '', false);
         SELECT set_config('test.role', 'service_role', false);

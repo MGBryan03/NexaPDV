@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { FeatureGate } from "@/components/FeatureGate";
 import { parseMoneyInput } from "@/lib/money";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import FinancialManagement from "@/pages/FinancialManagement";
@@ -24,7 +25,11 @@ import { brl, dateTime, errMsg } from "@/utils/format";
 
 export const Route = createFileRoute("/_authenticated/financeiro")({
   head: () => ({ meta: [{ title: "Financeiro & Conciliação — NexaPDV" }] }),
-  component: FinanceiroPage,
+  component: () => (
+    <FeatureGate module="financeiro">
+      <FinanceiroPage />
+    </FeatureGate>
+  ),
 });
 
 const parseMoney = (v: string) => parseMoneyInput(v);

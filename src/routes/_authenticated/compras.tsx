@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { FeatureGate } from "@/components/FeatureGate";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -58,7 +59,11 @@ import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/compras")({
   head: () => ({ meta: [{ title: "Compras & Fornecedores — NexaPDV" }] }),
-  component: PurchasingPage,
+  component: () => (
+    <FeatureGate module="compras">
+      <PurchasingPage />
+    </FeatureGate>
+  ),
 });
 
 type PurchasingTab = "pedidos" | "reposicao" | "custos" | "pagar" | "fornecedores";

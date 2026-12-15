@@ -2,7 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchMyPermissions } from "@/repositories/team.repository";
 import { supabase } from "@/integrations/supabase/client";
 import { resolvePermissions } from "@/lib/permissions";
-import { resolveFeatureAccess, type ReleaseChannel } from "@/lib/commercial-catalog";
+import {
+  evaluateFeatureAccess,
+  resolveFeatureAccess,
+  resolveFeatureReadAccess,
+  type ReleaseChannel,
+} from "@/lib/commercial-catalog";
 
 export type PlanTier = "essencial" | "pro" | "business" | "enterprise";
 
@@ -51,12 +56,14 @@ export function usePermissions() {
           planModules: [] as string[],
           licenseCanWrite: false,
           offlineAuthorized: false,
+          userAuthorized: false,
+          companyActive: false,
         };
       }
 
       const { data: profile } = await supabase
         .from("user_profiles")
-        .select("company_id, is_superadmin")
+        .select("company_id, is_superadmin, status")
         .eq("id", session.user.id)
         .maybeSingle();
 
@@ -71,6 +78,8 @@ export function usePermissions() {
           planModules: [] as string[],
           licenseCanWrite: false,
           offlineAuthorized: false,
+          userAuthorized: false,
+          companyActive: false,
         };
       }
 
@@ -123,6 +132,11 @@ export function usePermissions() {
         planModules: Array.isArray(lic?.allowed_modules) ? (lic.allowed_modules as string[]) : [],
         licenseCanWrite: Boolean(lic?.can_write_operations),
         offlineAuthorized: Boolean(companyPlan?.offline_authorized),
+        // Cadeia pré-piloto §4.2: usuário ativo + empresa identificada.
+        userAuthorized:
+          String((profile as { status?: string } | null)?.status || "ativo").toLowerCase() ===
+          "ativo",
+        companyActive: Boolean(comp),
       };
     },
     staleTime: 1000 * 10,
@@ -137,6 +151,17 @@ export function usePermissions() {
     if (isSuperadmin) return true;
     return currentWeight >= (PLAN_WEIGHT[minPlan] ?? 1);
   };
+
+  const featureContext = () => ({
+    channel: planContext?.releaseChannel ?? ("stable" as ReleaseChannel),
+    enabledModules: planContext?.enabledModules ?? [],
+    planModules: planContext?.planModules ?? [],
+    licenseCanWrite: Boolean(planContext?.licenseCanWrite),
+    offlineAuthorized: Boolean(planContext?.offlineAuthorized),
+    isSuperadmin,
+    userAuthorized: Boolean(planContext?.userAuthorized),
+    companyActive: Boolean(planContext?.companyActive),
+  });
 
   return {
     permissions,
@@ -155,15 +180,11 @@ export function usePermissions() {
     planModules: planContext?.planModules ?? [],
     licenseCanWrite: Boolean(planContext?.licenseCanWrite),
     offlineAuthorized: Boolean(planContext?.offlineAuthorized),
-    featureAccess: (feature: string) =>
-      resolveFeatureAccess(feature, {
-        channel: planContext?.releaseChannel ?? "stable",
-        enabledModules: planContext?.enabledModules ?? [],
-        planModules: planContext?.planModules ?? [],
-        licenseCanWrite: Boolean(planContext?.licenseCanWrite),
-        offlineAuthorized: Boolean(planContext?.offlineAuthorized),
-        isSuperadmin,
-      }),
+    userAuthorized: Boolean(planContext?.userAuthorized),
+    companyActive: Boolean(planContext?.companyActive),
+    featureAccess: (feature: string) => resolveFeatureAccess(feature, featureContext()),
+    featureReadAccess: (feature: string) => resolveFeatureReadAccess(feature, featureContext()),
+    featureAccessDetail: (feature: string) => evaluateFeatureAccess(feature, featureContext()),
     hasMinPlan,
     hasPlanPro: hasMinPlan("pro"),
     hasPlanBusiness: hasMinPlan("business"),

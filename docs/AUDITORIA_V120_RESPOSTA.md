@@ -111,3 +111,44 @@ comerciais, piloto e fiscal são concessão exclusiva da Nexa. Backup real
 recuperável e autorização administrativa legítima continuam sendo
 comprovação operacional fora do banco (referência + retenção não provam
 sozinhas a existência do backup).
+
+## Correções residuais pré-piloto — Unidade 2 (feature flags + auto-update, 15/12/2026)
+
+- **§4.2 (itens 2 e 3-front):** cadeia completa em
+  `evaluateFeatureAccess` (usuário autorizado → empresa ativa → plano →
+  módulo com autorização individual → canal → licença), espelhada no
+  banco. Todas as rotas de módulo (`pedidos-online`, `integracoes`,
+  `fiscal`, `pdv`, `operacao`, `produtos`, `compras`, `vendas`,
+  `clientes`, `caixa`, `financeiro`, `relatorios`, `dashboard`) montam
+  atrás do `FeatureGate`: acesso direto por URL não carrega os serviços
+  da tela. Menu do layout usa a mesma política (leitura). Serviços de
+  escrita chamam `assertFeatureAccess` (RPC `company_feature_enabled`)
+  antes da operação: omnichannel, integrações, fiscal, checkout,
+  compras, operações, CRM e financeiro.
+- **Banco (migration `202612150004`):** triggers de INSERT nas
+  tabelas-raiz de cada módulo (`sales`, `products`, `purchase_orders`,
+  `customers`, `cash_sessions`, `segment_orders`, `omnichannel_orders`,
+  `api_keys`, `webhook_endpoints`, `integration_connections`,
+  `fiscal_documents`) impõem a política mesmo fora do front; avançar
+  pedido omnichannel idem. Pedido online novo via Edge também é barrado
+  sem `nexacommerce` (sem isenção de `service_role`; replay idempotente
+  preservado). Fiscal negado para todos, inclusive `service_role`.
+- **Consulta preservada:** licença suspensa/vencida bloqueia operação
+  nova, mas consulta/exportação/reconciliação de registros anteriores
+  continuam (front em modo consulta com banner,
+  `company_feature_read_enabled` no banco, GET da API Nexa Connect,
+  cancelar/estornar pedido, revogar chave/desativar webhook, venda
+  offline já realizada sincronizada depois).
+- **Decisões conservadoras (corrigir se quiser diferente):** Pix
+  estático e lançamentos gerados pela venda não ganham gate próprio —
+  são meio de pagamento/efeito do PDV, não operação nova do módulo
+  parcial `nexa_payments`; processador Outbox segue entregando eventos
+  anteriores (reconciliação). Módulo parcial continua exigindo
+  autorização individual da Nexa em qualquer canal; piloto não concede.
+- **§4.6 (item 10):** alternativa escolhida = **distribuição manual
+  controlada**. Auto-update desativado no app
+  (`AUTO_UPDATE_ENABLED=false`, sem verificação/download/instalação
+  automáticos, também no legado `desktop-runtime.cjs`), sem feed
+  `publish` no `electron-builder.yml`;
+  `verifyUpdateCodeSignature: false` só nesta condição. Procedimento e
+  pré-requisitos para reativar em `docs/DESKTOP.md`.

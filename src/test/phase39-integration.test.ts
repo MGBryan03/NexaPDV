@@ -107,6 +107,27 @@ async function omnichannelOrder(
   return row.r as Row;
 }
 
+// Pré-piloto 4.2 (U2): módulos parciais exigem concessão individual da
+// Nexa; cenários que operam e-commerce/integrações concedem e revogam.
+async function grantModules(modules: string[]): Promise<void> {
+  await asService();
+  await query(
+    `UPDATE public.companies
+        SET enabled_modules = enabled_modules || '${JSON.stringify(modules)}'::jsonb
+      WHERE id = '${COMPANY_A}'`,
+  );
+}
+async function revokeModules(modules: string[]): Promise<void> {
+  await asService();
+  for (const m of modules) {
+    await query(
+      `UPDATE public.companies SET enabled_modules = enabled_modules - '${m}'
+        WHERE id = '${COMPANY_A}'`,
+    );
+  }
+  await asUser(USER_A);
+}
+
 beforeAll(async () => {
   db = new PGlite({ extensions: { pgcrypto, pg_trgm } });
   await db.exec(`
@@ -346,6 +367,7 @@ describe(
     });
 
     it(`PDV x e-commerce na última unidade: só um vence (${REPS}x, ordem alternada)`, async () => {
+      await grantModules(["nexacommerce"]);
       for (let i = 0; i < REPS; i += 1) {
         const product = await newProduct(1);
         if (i % 2 === 0) {
@@ -363,7 +385,7 @@ describe(
         }
         expect(await stockOf(product)).toBe(0);
       }
-      await asUser(USER_A);
+      await revokeModules(["nexacommerce"]);
     });
 
     it(`dois cancelamentos: mesma chave = replay, chave nova = erro, efeito único (${REPS}x)`, async () => {
@@ -410,6 +432,7 @@ describe(
     });
 
     it(`dois webhooks do mesmo pagamento: baixa única (${REPS}x)`, async () => {
+      await grantModules(["nexacommerce"]);
       for (let i = 0; i < REPS; i += 1) {
         const product = await newProduct(5);
         await asService();
@@ -430,14 +453,31 @@ describe(
         );
         expect(num(paid.paid_amount)).toBe(10);
       }
-      await asUser(USER_A);
+      await revokeModules(["nexacommerce"]);
     });
 
     it(`dois workers outbox: claims disjuntos (${REPS}x)`, async () => {
+      // Criar endpoint exige nexa_connect autorizado + plano com
+      // integrações (pré-piloto 4.2); concessão temporária da Nexa.
+      await grantModules(["nexa_connect"]);
+      await query(
+        `INSERT INTO public.saas_plans (code, name, allowed_modules, integrations_included)
+         VALUES ('pro39', 'Pro 39',
+                 '["pdv","products","purchases","sales","customers","cash","finance","reports","integrations"]'::jsonb,
+                 true)
+         ON CONFLICT (code) DO NOTHING`,
+      );
+      await query(
+        `INSERT INTO public.saas_subscriptions (company_id, plan_code, status)
+         VALUES ('${COMPANY_A}', 'pro39', 'active')`,
+      );
       await asUser(USER_A);
       await query(
         `SELECT public.create_webhook_endpoint('hook-39', 'https://example.com/hook39', ARRAY['sale.created'])`,
       );
+      await asService();
+      await query(`DELETE FROM public.saas_subscriptions WHERE company_id = '${COMPANY_A}'`);
+      await revokeModules(["nexa_connect"]);
       for (let i = 0; i < REPS; i += 1) {
         const product = await newProduct(10);
         await checkout(product, 1, `outbox-sale-${i}`);
@@ -640,7 +680,7 @@ describe("39.10 — falhas simuladas (testável neste ambiente)", { timeout: 120
         `SELECT count(*)::int AS c FROM public.sales WHERE company_id = '${COMPANY_A}'`,
       );
       await expect(checkout(PRODUCT_A, 1, "falha-licenca-1")).rejects.toThrow(
-        /Licença expired: novas operações estão bloqueadas/,
+        /Licença expired: novas operações estão bloqueadas|pré-piloto 4\.2/,
       );
       const salesAfter = await one(
         `SELECT count(*)::int AS c FROM public.sales WHERE company_id = '${COMPANY_A}'`,
@@ -663,6 +703,114 @@ describe("39.10 — falhas simuladas (testável neste ambiente)", { timeout: 120
       treated = error instanceof Error ? error.message : String(error);
     }
     expect(treated).toBeTruthy();
+  });
+});
+
+describe("Pré-piloto §4.2 (U2) — feature gates nas operações (SQL)", () => {
+  const feature = async (f: string, read = false) =>
+    (
+      await one(
+        `SELECT public.${read ? "company_feature_read_enabled" : "company_feature_enabled"}('${COMPANY_A}', '${f}') AS v`,
+      )
+    ).v as boolean;
+
+  it("módulo parcial sem autorização individual: INSERT de operação nova bloqueado no banco", async () => {
+    await asUser(USER_A);
+    expect(await feature("nexa_connect")).toBe(false);
+    await expect(
+      db.query(
+        `INSERT INTO public.api_keys (company_id, name, key_prefix, key_hash)
+         VALUES ('${COMPANY_A}', 'chave sem modulo', 'nxp_test', 'hash')`,
+      ),
+    ).rejects.toThrow(/pré-piloto 4\.2/);
+    await expect(
+      db.query(
+        `INSERT INTO public.segment_orders (company_id, reference_label, items_summary)
+         VALUES ('${COMPANY_A}', 'Mesa 1', 'item')`,
+      ),
+    ).rejects.toThrow(/pré-piloto 4\.2/);
+    // Fiscal: negado para todos, inclusive service_role.
+    await asService();
+    await expect(
+      db.query(
+        `INSERT INTO public.fiscal_documents (company_id, doc_model, doc_number)
+         VALUES ('${COMPANY_A}', '65', 1)`,
+      ),
+    ).rejects.toThrow(/fiscal bloqueado para todos/);
+    await asUser(USER_A);
+  });
+
+  it("licença suspensa: escrita nova bloqueada, leitura e venda offline sincronizada preservadas", async () => {
+    await asUser(USER_A);
+    await query(
+      `INSERT INTO public.saas_plans (code, name) VALUES ('essencial', 'Essencial')
+       ON CONFLICT (code) DO NOTHING`,
+    );
+    await query(
+      `INSERT INTO public.saas_subscriptions (company_id, plan_code, status)
+       VALUES ('${COMPANY_A}', 'essencial', 'suspended')`,
+    );
+    try {
+      expect(await feature("pdv")).toBe(false);
+      expect(await feature("pdv", true)).toBe(true);
+      expect(await feature("nexa_fiscal", true)).toBe(false);
+      await expect(
+        db.query(
+          `INSERT INTO public.sales (company_id, user_id, total, payment_method)
+           VALUES ('${COMPANY_A}', '${USER_A}', 10, 'dinheiro')`,
+        ),
+        // Trigger de licença existente pode barrar antes, com a mesma decisão.
+      ).rejects.toThrow(/pré-piloto 4\.2|Licença suspended/);
+      await expect(
+        db.query(
+          `INSERT INTO public.customers (company_id, full_name)
+           VALUES ('${COMPANY_A}', 'Cliente suspenso')`,
+        ),
+      ).rejects.toThrow(/pré-piloto 4\.2|Licença suspended/);
+      // Consulta de registros anteriores continua.
+      const rows = await query(
+        `SELECT count(*)::int AS c FROM public.sales WHERE company_id = '${COMPANY_A}'`,
+      );
+      expect(num(rows[0].c)).toBeGreaterThan(0);
+      // Venda já realizada offline e sincronizada depois: reconciliação.
+      const synced = await one(
+        `INSERT INTO public.sales (company_id, user_id, number, total, payment_method, synced_from_offline)
+         VALUES ('${COMPANY_A}', '${USER_A}', 999001, 10, 'dinheiro', true) RETURNING id`,
+      );
+      expect(synced.id).toBeTruthy();
+      // Sem delete: apagar registro anterior com licença suspensa é
+      // bloqueado pelo guard de licença (preservação de dados).
+    } finally {
+      await query(`DELETE FROM public.saas_subscriptions WHERE company_id = '${COMPANY_A}'`);
+    }
+    expect(await feature("pdv")).toBe(true);
+  });
+
+  it("autorização individual concedida pela Nexa libera o módulo (e só ele)", async () => {
+    await asService();
+    await query(
+      `UPDATE public.companies
+          SET enabled_modules = enabled_modules || '["nexa_connect"]'::jsonb
+        WHERE id = '${COMPANY_A}'`,
+    );
+    try {
+      await asUser(USER_A);
+      // Plano essencial não inclui integrações: plano continua barrando.
+      expect(await feature("nexa_connect")).toBe(false);
+      await expect(
+        db.query(
+          `INSERT INTO public.api_keys (company_id, name, key_prefix, key_hash)
+           VALUES ('${COMPANY_A}', 'chave sem plano', 'nxp_test2', 'hash')`,
+        ),
+      ).rejects.toThrow(/pré-piloto 4\.2/);
+    } finally {
+      await asService();
+      await query(
+        `UPDATE public.companies SET enabled_modules = enabled_modules - 'nexa_connect'
+          WHERE id = '${COMPANY_A}'`,
+      );
+      await asUser(USER_A);
+    }
   });
 });
 

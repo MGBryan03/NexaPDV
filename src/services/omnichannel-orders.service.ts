@@ -1,4 +1,5 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import { assertFeatureAccess } from "@/lib/feature-guard";
 import type {
   OmnichannelDeliveryStatus,
   OmnichannelOrderStatus,
@@ -104,6 +105,11 @@ export async function transitionOmnichannelOrder(params: {
   reason?: string;
   cancelItems?: Array<{ product_id: string; quantity: number }>;
 }): Promise<Record<string, unknown>> {
+  // Cancelar/estornar pedido anterior é reconciliação (preservado mesmo
+  // com licença suspensa); avançar o pedido é operação comercial nova.
+  if (params.target !== "cancelled" && params.target !== "refunded") {
+    await assertFeatureAccess("nexacommerce");
+  }
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
 
@@ -141,6 +147,7 @@ export async function confirmOmnichannelPaymentManual(params: {
   amount: number;
   method: string;
 }): Promise<Record<string, unknown>> {
+  await assertFeatureAccess("nexacommerce");
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
 

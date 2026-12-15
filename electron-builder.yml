@@ -27,6 +27,10 @@ win:
   # Windows SmartScreen pode avisar na primeira instalação. Para assinar,
   # defina CSC_LINK e CSC_KEY_PASSWORD no ambiente do build e remova o
   # forceCodeSigning abaixo (ou mude para true para exigir assinatura).
+  # Pré-piloto 4.6: false SÓ porque a atualização automática está
+  # desativada no app (AUTO_UPDATE_ENABLED=false em electron/main.cjs,
+  # distribuição manual controlada, sem feed publish abaixo). Reativar
+  # update automático exige certificado + true aqui.
   verifyUpdateCodeSignature: false
 nsis:
   oneClick: false
@@ -40,7 +44,5 @@ nsis:
   deleteAppDataOnUninstall: false
   installerLanguages:
     - pt_BR
-publish:
-  provider: generic
-  url: https://nexapdv.tech
-  channel: latest
+# Sem bloco publish: nenhum feed de atualização automática é gerado
+# enquanto não houver assinatura de código homologada (pré-piloto 4.6).

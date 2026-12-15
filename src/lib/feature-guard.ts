@@ -1,0 +1,73 @@
+import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import { isDemoModeActive } from "@/services/demo-environment.service";
+
+/**
+ * Guard de escrita dos serviços (correções residuais pré-piloto §4.2).
+ *
+ * Antes de operação nova, confirma no banco (company_feature_enabled —
+ * mesma política do front e dos triggers) que usuário/empresa/plano/
+ * módulo/canal/licença permitem. O banco continua sendo a autoridade
+ * final (triggers de INSERT e RPCs); este guard evita chamar a operação
+ * e devolve mensagem clara. Consulta/exportação/reconciliação de
+ * registros anteriores NÃO passa por aqui.
+ */
+
+const CACHE_MS = 15_000;
+const cache = new Map<string, { at: number; allowed: boolean }>();
+
+export function clearFeatureGuardCache(): void {
+  cache.clear();
+}
+
+export async function assertFeatureAccess(
+  module: string,
+  opts: { allowOfflineQueue?: boolean } = {},
+): Promise<void> {
+  if (isDemoModeActive()) return;
+
+  const companyId = await getCurrentCompanyId();
+  if (!companyId) {
+    throw new Error("Empresa não identificada: operação bloqueada.");
+  }
+
+  const key = `${companyId}:${module}`;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) {
+    if (!hit.allowed) throw blockedError(module);
+    return;
+  }
+
+  // company_feature_enabled ainda não consta nos tipos gerados.
+  const rpc = supabase.rpc as unknown as (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  const { data, error } = await rpc("company_feature_enabled", {
+    p_company_id: companyId,
+    p_feature: module,
+  });
+
+  if (error) {
+    // Sem rede no PDV offline autorizado: a venda entra na fila local e o
+    // banco decide na sincronização (synced_from_offline preservado).
+    // Falha de rede não é concessão para módulos online.
+    if (opts.allowOfflineQueue && typeof navigator !== "undefined" && !navigator.onLine) {
+      return;
+    }
+    throw new Error(
+      `Não foi possível confirmar a autorização do módulo ${module}: ${error.message}`,
+    );
+  }
+
+  const allowed = data === true;
+  cache.set(key, { at: Date.now(), allowed });
+  if (!allowed) throw blockedError(module);
+}
+
+function blockedError(module: string): Error {
+  return new Error(
+    `BLOQUEIO (pré-piloto 4.2): módulo "${module}" não autorizado para esta empresa ` +
+      "(plano, autorização individual, canal ou licença). Novas operações estão " +
+      "bloqueadas; consulta e exportação de registros anteriores seguem disponíveis.",
+  );
+}

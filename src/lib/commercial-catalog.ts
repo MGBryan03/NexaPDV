@@ -148,6 +148,10 @@ export interface FeatureAccessContext {
   /** Autorização offline explícita da empresa (companies.offline_authorized). */
   offlineAuthorized?: boolean;
   isSuperadmin?: boolean;
+  /** Usuário autenticado e ativo (status ativo); undefined = não consultado. */
+  userAuthorized?: boolean;
+  /** Empresa existe/ativa para a sessão; undefined = não consultado. */
+  companyActive?: boolean;
 }
 
 /**
@@ -187,44 +191,122 @@ function normalizedSet(modules: string[] | undefined): Set<string> {
 }
 
 /**
- * Política ÚNICA de feature flags (auditoria §4.1), espelhada no banco por
- * public.company_feature_enabled (migrations 202612150001/2):
- * - fiscal: ninguém, nenhum canal;
- * - módulo desconhecido: negado (fail-closed);
- * - licença sem escrita (suspensa/vencida): negado;
- * - disponível: liberado se o plano contratado inclui o módulo
- *   (planModules undefined = plano não consultado, núcleo liberado);
- * - parcial: autorização individual registrada (flag da empresa) em
- *   qualquer canal — pertencer ao pilot NÃO concede módulo (pré-piloto
- *   §4.2); respeita o plano quando controlado por plano (nexa_connect);
- * - piloto: canal pilot E flag explícita; offline exige ainda
- *   autorização offline explícita (offlineAuthorized);
- * - desabilitado/aguardando homologação: negado.
+ * Política ÚNICA de feature flags (auditoria §4.1/§4.2 pré-piloto),
+ * espelhada no banco por public.company_feature_enabled /
+ * company_feature_read_enabled (migrations 202612150001/2/3/4).
+ *
+ * Cadeia completa — qualquer "não" bloqueia operação nova:
+ * usuário autorizado → empresa ativa → plano permite → módulo habilitado
+ * (autorização individual) → canal permite → licença permite escrita.
+ * Com a licença suspensa/vencida, a CONSULTA/exportação/reconciliação de
+ * registros anteriores continua permitida (readAllowed) para módulos que
+ * a empresa tinha habilitados; fiscal segue negado para todos.
  */
-export function resolveFeatureAccess(feature: string, ctx: FeatureAccessContext): boolean {
-  const id = normalizeModuleId(feature);
-  if (id === "nexa_fiscal") return false;
-  if (ctx.licenseCanWrite === false) return false;
+export interface FeatureAccessDecision {
+  /** Pode executar operação nova (escrita) no módulo. */
+  allowed: boolean;
+  /** Pode consultar/exportar/reconciliar registros anteriores. */
+  readAllowed: boolean;
+  /** Motivo do bloqueio de escrita (null quando allowed). */
+  reason: string | null;
+  checks: {
+    userAuthorized: boolean;
+    companyActive: boolean;
+    planAllows: boolean;
+    moduleEnabled: boolean;
+    channelAllows: boolean;
+    licenseCanWrite: boolean;
+  };
+}
 
+export function evaluateFeatureAccess(
+  feature: string,
+  ctx: FeatureAccessContext,
+): FeatureAccessDecision {
+  const id = normalizeModuleId(feature);
+  const checks = {
+    userAuthorized: ctx.userAuthorized !== false,
+    companyActive: ctx.companyActive !== false,
+    planAllows: true,
+    moduleEnabled: false,
+    channelAllows: true,
+    licenseCanWrite: ctx.licenseCanWrite !== false,
+  };
+  const deny = (reason: string, readAllowed = false): FeatureAccessDecision => ({
+    allowed: false,
+    readAllowed,
+    reason,
+    checks,
+  });
+
+  if (id === "nexa_fiscal") return deny("Módulo fiscal bloqueado para todos os canais.");
   const module = COMMERCIAL_MODULES.find((m) => m.id === id);
-  if (!module) return false;
+  if (!module) return deny("Módulo desconhecido (fail-closed).");
+  if (!checks.userAuthorized) return deny("Usuário não autorizado ou inativo.");
+  if (!checks.companyActive) return deny("Empresa inativa ou não identificada.");
 
   const enabled = normalizedSet(ctx.enabledModules);
   const plan = ctx.planModules === undefined ? null : normalizedSet(ctx.planModules);
-  const planAllows = plan === null || plan.has(id);
+  checks.planAllows = plan === null || plan.has(id);
 
   switch (module.status) {
     case "disponivel":
-      return planAllows;
+      // Núcleo homologado: plano contratado é a concessão.
+      checks.moduleEnabled = checks.planAllows;
+      break;
     case "parcial":
-      if (id === "nexa_connect" && !planAllows) return false;
-      return enabled.has(id);
+      // Autorização individual registrada é obrigatória em qualquer canal;
+      // pertencer ao pilot NÃO concede módulo parcial (pré-piloto §4.2).
+      // nexa_connect respeita também o plano.
+      checks.moduleEnabled = enabled.has(id);
+      if (id === "nexa_connect" && !checks.planAllows) checks.moduleEnabled = false;
+      break;
     case "piloto":
-      if (ctx.channel !== "pilot" || !enabled.has(id)) return false;
-      if (id === "offline") return ctx.offlineAuthorized === true;
-      return true;
+      checks.channelAllows = ctx.channel === "pilot";
+      checks.moduleEnabled =
+        enabled.has(id) && (id !== "offline" || ctx.offlineAuthorized === true);
+      break;
     case "desabilitado":
     case "aguardando_homologacao":
-      return false;
+      return deny("Módulo não homologado para operação comercial.");
   }
+
+  if (!checks.planAllows && module.status === "disponivel")
+    return deny("Plano contratado não inclui este módulo.");
+  if (!checks.channelAllows) return deny("Canal comercial da empresa não permite este módulo.");
+  if (!checks.moduleEnabled)
+    return deny("Módulo sem autorização individual registrada para esta empresa.");
+  if (!checks.licenseCanWrite)
+    return deny(
+      "Licença suspensa ou vencida: novas operações bloqueadas; consulta, exportação e reconciliação de registros anteriores preservadas.",
+      true,
+    );
+
+  return { allowed: true, readAllowed: true, reason: null, checks };
 }
+
+export function resolveFeatureAccess(feature: string, ctx: FeatureAccessContext): boolean {
+  return evaluateFeatureAccess(feature, ctx).allowed;
+}
+
+/** Consulta/exportação/reconciliação mesmo com licença suspensa. */
+export function resolveFeatureReadAccess(feature: string, ctx: FeatureAccessContext): boolean {
+  return evaluateFeatureAccess(feature, ctx).readAllowed;
+}
+
+/** Mapa rota autenticada → módulo comercial (gate de rota, pré-piloto §4.2). */
+export const ROUTE_FEATURE_MODULES: Record<string, string> = {
+  "/dashboard": "relatorios",
+  "/pdv": "pdv",
+  "/operacao": "operacoes",
+  "/pedidos-online": "nexacommerce",
+  "/produtos": "estoque",
+  "/compras": "compras",
+  "/vendas": "pdv",
+  "/clientes": "crm",
+  "/caixa": "caixa",
+  "/financeiro": "financeiro",
+  "/relatorios": "relatorios",
+  "/integracoes": "nexa_connect",
+  "/fiscal": "nexa_fiscal",
+};

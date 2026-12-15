@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { FeatureGate } from "@/components/FeatureGate";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -39,7 +40,11 @@ import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/clientes")({
   head: () => ({ meta: [{ title: "Clientes & Fidelização — NexaPDV" }] }),
-  component: CustomersCrmPage,
+  component: () => (
+    <FeatureGate module="crm">
+      <CustomersCrmPage />
+    </FeatureGate>
+  ),
 });
 
 type CrmTab = "clientes" | "ranking" | "fiado" | "cupons" | "privacidade";

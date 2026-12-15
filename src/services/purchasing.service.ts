@@ -1,4 +1,5 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import { assertFeatureAccess } from "@/lib/feature-guard";
 import {
   remainingToReceive,
   validatePurchaseReturn,
@@ -222,6 +223,7 @@ export async function createPurchaseOrder(params: {
   notes?: string;
   items: Array<{ product_id: string; product_name: string; quantity: number; unit_cost: number }>;
 }): Promise<PurchaseOrderTxResult> {
+  await assertFeatureAccess("compras");
   if (!params.items.length) throw new Error("Adicione pelo menos 1 produto ao pedido.");
 
   const { data, error } = await supabase.rpc("create_purchase_order_tx", {
@@ -243,6 +245,7 @@ export async function createPurchaseOrder(params: {
 
 /** Aprova o pedido (draft → ordered), autorizando a aquisição. */
 export async function approvePurchaseOrder(orderId: string): Promise<PurchaseOrderTxResult> {
+  await assertFeatureAccess("compras");
   const { data, error } = await supabase.rpc("approve_purchase_order_tx", {
     p_purchase_order_id: orderId,
   });
@@ -286,6 +289,7 @@ export async function receivePurchaseOrder(params: {
   due_date?: string | null;
   divergence_justification?: string;
 }): Promise<ReceivePurchaseResult> {
+  await assertFeatureAccess("compras");
   const items = params.order.items || [];
   const lines =
     params.items ??
@@ -326,6 +330,7 @@ export async function registerPurchaseReturn(params: {
   reason: string;
   returnKey: string;
 }): Promise<PurchaseReturnResult> {
+  await assertFeatureAccess("compras");
   validatePurchaseReturn(params.item, params.returnQty, params.reason);
 
   const { data, error } = await supabase.rpc("register_purchase_return_tx", {

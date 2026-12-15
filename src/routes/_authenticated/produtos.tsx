@@ -1,4 +1,5 @@
 import { parseProductCsv, type ImportPreview } from "@/lib/import-validation";
+import { FeatureGate } from "@/components/FeatureGate";
 import { parseMoneyInput } from "@/lib/money";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -63,7 +64,11 @@ import {
 
 export const Route = createFileRoute("/_authenticated/produtos")({
   head: () => ({ meta: [{ title: "Produtos & Estoque 2.0 — NexaPDV" }] }),
-  component: ProdutosPage20,
+  component: () => (
+    <FeatureGate module="estoque">
+      <ProdutosPage20 />
+    </FeatureGate>
+  ),
 });
 
 const num = (v: string) => parseMoneyInput(v);

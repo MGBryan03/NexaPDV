@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { FeatureGate } from "@/components/FeatureGate";
 import { useEffect, useMemo, useState } from "react";
 import { Bike, CheckCircle2, ChefHat, PackageCheck, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -35,7 +36,11 @@ import { brl, errMsg } from "@/utils/format";
 
 export const Route = createFileRoute("/_authenticated/operacao")({
   head: () => ({ meta: [{ title: "Operação do Segmento — NexaPDV" }] }),
-  component: SegmentOperationPage,
+  component: () => (
+    <FeatureGate module="operacoes">
+      <SegmentOperationPage />
+    </FeatureGate>
+  ),
 });
 
 const STATUS_LABELS: Record<SegmentOrderStatus, string> = {

@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { assertFeatureAccess } from "@/lib/feature-guard";
 import type { PaymentSplitItem } from "@/repositories/payments.repository";
 
 export interface CheckoutSaleV2Input {
@@ -42,6 +43,7 @@ export interface CheckoutSaleV2Result {
 }
 
 export async function checkoutSaleV2(input: CheckoutSaleV2Input): Promise<CheckoutSaleV2Result> {
+  await assertFeatureAccess("pdv", { allowOfflineQueue: true });
   const safePayments = Array.isArray(input.payments) ? input.payments : [];
   const safeItems = Array.isArray(input.items) ? input.items : [];
   const operationId = input.client_operation_id?.trim();
