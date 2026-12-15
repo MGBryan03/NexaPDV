@@ -490,12 +490,70 @@ function NexaCommercialSitePage() {
       </section>
 
       {/* Página de Status do Serviço */}
+      <section id="beneficios" className="max-w-6xl mx-auto px-4 py-10 space-y-6">
+        <div className="text-center space-y-2">
+          <Badge variant="outline">Solu??o Completa para o Com?rcio</Badge>
+          <h2 className="text-2xl font-bold">Benef?cios pr?ticos para o dia a dia do seu estabelecimento</h2>
+          <p className="text-xs text-muted-foreground max-w-2xl mx-auto">
+            Valores apresentados como refer?ncia preliminar. M?dulos como emiss?o fiscal (NFC-e/NF-e),
+            pagamentos autom?ticos e e-commerce White Label s?o disponibilizados somente ap?s homologa??o.
+          </p>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+          {[
+            { area: "PDV", benefit: "Agilidade no atendimento e fechamento de caixa sem filas." },
+            { area: "Estoque", benefit: "Controle de mercadorias, entradas, sa?das e alertas de reposi??o." },
+            { area: "Financeiro", benefit: "Visibilidade clara sobre receitas, despesas e contas a pagar/receber." },
+            { area: "Compras", benefit: "Controle de fornecedores e entrada organizada de mercadorias." },
+            { area: "CRM", benefit: "Relacionamento com clientes, hist?rico de compras e credi?rio." },
+            { area: "Relat?rios", benefit: "Informa??es consolidadas para tomada de decis?o segura." },
+            { area: "E-commerce", benefit: "Vendas pela internet (m?dulo em homologa??o / sob consulta)." },
+            { area: "Integra??es", benefit: "Redu??o de trabalho manual com importa??o validada e pedidos externos." },
+            { area: "Offline homologado", benefit: "Continuidade operacional dentro dos limites autorizados." },
+          ].map((item) => (
+            <div key={item.area} className="rounded-xl border bg-card p-4 space-y-1">
+              <div className="font-bold text-sm text-primary">{item.area}</div>
+              <p className="text-muted-foreground">{item.benefit}</p>
+            </div>
+          ))}
+        </div>
+
+        <div id="contato-comercial" className="rounded-xl border bg-card p-5 grid gap-4 md:grid-cols-2 text-xs">
+          <div className="space-y-2">
+            <h3 className="font-bold text-sm">Atendimento, Demonstra??o e Or?amento</h3>
+            <p className="text-muted-foreground">
+              Solicite uma apresenta??o guiada no ambiente demonstrativo (dados simulados) ou pe?a um
+              or?amento personalizado conforme a quantidade de caixas e usu?rios da sua loja.
+            </p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Link to="/auth">
+                <Button size="sm">Acessar Demonstra??o / Entrar</Button>
+              </Link>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => toast.info("Entre em contato pelo canal comercial oficial para solicitar seu or?amento.")}
+              >
+                Solicitar Or?amento
+              </Button>
+            </div>
+          </div>
+          <div className="space-y-1.5 border-t md:border-t-0 md:border-l pt-3 md:pt-0 md:pl-5">
+            <h3 className="font-bold text-sm">Pol?tica de Suporte T?cnico</h3>
+            <p className="text-muted-foreground">? Atendimento padr?o: Segunda a sexta, das 08h ?s 18h (Bras?lia).</p>
+            <p className="text-muted-foreground">? Plant?o cr?tico (caixa parado - P1): S?bados, das 08h ?s 14h.</p>
+            <p className="text-muted-foreground">? Canais: Central de Chamados no sistema e WhatsApp comercial.</p>
+          </div>
+        </div>
+      </section>
+
       <section id="status" className="max-w-5xl mx-auto px-4 py-8">
         <div className="rounded-xl border bg-card p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-sm">Status dos Serviços NexaPDV</h3>
             <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/30">
-              Todos os sistemas operacionais (99,98% uptime)
+              Infraestrutura Monitorada ? Suporte Seg-Sex 08h-18h
             </Badge>
           </div>
           <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-4 text-xs">

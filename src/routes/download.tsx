@@ -77,7 +77,7 @@ function DownloadDesktopPage() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl border bg-card p-5 space-y-2">
             <WifiOff className="h-5 w-5 text-primary" />
-            <h2 className="text-sm font-bold">100% Offline no Caixa</h2>
+            <h2 className="text-sm font-bold">Offline Homologado (Piloto)</h2>
             <p className="text-xs text-muted-foreground">
               Banco local embutido mantém vendas, mesas e estoque funcionando se a internet cair.
             </p>
@@ -86,7 +86,7 @@ function DownloadDesktopPage() {
             <Printer className="h-5 w-5 text-primary" />
             <h2 className="text-sm font-bold">Impressão Silenciosa</h2>
             <p className="text-xs text-muted-foreground">
-              Envia cupons e comandas direto para Elgin, Bematech, Epson ou Daruma sem pop-ups.
+              Emiss?o de comprovantes n?o fiscais em bobinas 58mm, 80mm ou A4 via driver Windows.
             </p>
           </div>
           <div className="rounded-2xl border bg-card p-5 space-y-2">
