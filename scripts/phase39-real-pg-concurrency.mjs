@@ -53,6 +53,12 @@ function check(scenario, condition, detail) {
 
 rmSync(DATA_DIR, { recursive: true, force: true });
 const server = new EmbeddedPostgres({
+  // CI (run #105): o install script do @embedded-postgres/<plataforma>
+  // nem sempre cria os symlinks native/lib/*.so no runner (npm ci com
+  // cache), e o script morria em ~2s com "Missing symlink" — antes o
+  // tee mascarava (run #104 "verde" em 2s), o pipefail expôs.
+  // autoRehydrateSymlinks recria os symlinks em runtime.
+  autoRehydrateSymlinks: true,
   databaseDir: DATA_DIR,
   user: "postgres",
   initdbFlags: ["-E", "UTF8", "--no-locale"],

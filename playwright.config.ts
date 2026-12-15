@@ -15,6 +15,32 @@ import { defineConfig, devices } from "@playwright/test";
 const baseURL = process.env.E2E_BASE_URL || "http://localhost:8181";
 const isCI = Boolean(process.env.CI);
 
+// CI sem variables de homologação (run #105): o job exporta
+// VITE_APP_ENV=staging com VITE_SUPABASE_* vazias (ou apontando para
+// dev/produção, que staging rejeita — Revisão 2 §5.1) e o app morre
+// no fail-fast de env, derrubando até as rotas públicas. Sem
+// homologação configurada, o servidor local do E2E sobe em
+// development (rotas públicas/viewports rodam de verdade); o fluxo
+// autenticado continua ignorado sem credencial e o gate de
+// aprovação comercial segue reprovando — nada é mascarado.
+const stagingRefsBloqueados = new Set([
+  "ynmigmkgvcdlzwhcoejn", // oficial de produção
+  "egfnckltqroptiefzacz", // desenvolvimento
+]);
+const stagingConfigurado =
+  Boolean(process.env.VITE_SUPABASE_URL?.trim()) &&
+  Boolean(process.env.VITE_SUPABASE_ANON_KEY?.trim()) &&
+  Boolean(process.env.VITE_SUPABASE_PROJECT_REF?.trim()) &&
+  !stagingRefsBloqueados.has((process.env.VITE_SUPABASE_PROJECT_REF ?? "").trim().toLowerCase());
+if (process.env.VITE_APP_ENV === "staging" && !stagingConfigurado) {
+  console.warn(
+    "[e2e] Variables de homologação ausentes/inválidas: servidor local em development. " +
+      "Configure VITE_SUPABASE_URL/ANON_KEY/PROJECT_REF (terceiro projeto isolado) " +
+      "e os secrets E2E_USER_EMAIL/E2E_USER_PASSWORD para o fluxo autenticado.",
+  );
+  process.env.VITE_APP_ENV = "development";
+}
+
 export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,

@@ -223,3 +223,39 @@ sozinhas a existência do backup).
   variables de homologação/produção, environment
   `commercial-approval` com required reviewers, required checks)
   documentado no cabeçalho do workflow.
+
+## Diagnóstico CI vermelho — 15/12/2026 (runs #104 e #105)
+
+- **Suíte completa:** falhou no run #104 (`47f4d2c`) e passou no #105
+  (`f9c0adb`, só workflow) e localmente (391/391, UTC/CI=true) —
+  flakiness a observar; nenhum teste removido/afrouxado.
+- **Build staging (job quality, #105):** variables de homologação
+  ausentes/inválidas no GitHub → fail-fast de env derruba o job e
+  pula migrations/audit. Correção em `docs/ci/ci-quality-gate.yml`:
+  staging só com homologação válida; senão `build:dev` + aviso.
+  **Miguel copia `docs/ci/` sobre `.github/workflows/`** (integração
+  sem permissão workflows) e configura as variables do terceiro
+  projeto isolado.
+- **Concorrência PostgreSQL (job database, #105):** morria em ~2s;
+  no #104 o `tee` mascarava ("verde" em 2s), o `pipefail` expôs.
+  Causa provável: symlinks `native/lib/*.so` do embedded-postgres
+  não criados no runner. Correção:
+  `autoRehydrateSymlinks: true` no script.
+- **Playwright (job e2e):** #104 rotas públicas passaram, gate
+  reprovou autenticado ignorado (sem secrets E2E — honesto). #105:
+  job passou a exportar `VITE_APP_ENV=staging` sem variables e o app
+  morreu no fail-fast. Correção em `playwright.config.ts`: sem
+  homologação válida, servidor local sobe em development; gate
+  autenticado segue reprovando até secrets configurados.
+- **Supabase Preview:** a integração GitHub do Supabase está ligada
+  ao projeto **oficial** (`ynmigmkgvcdlzwhcoejn`) e tenta aplicar as
+  migrations do repo nele (falha: `user_profiles.is_superadmin` não
+  existe no oficial — schema real diverge da baseline). **Não editar
+  a baseline para "passar"**: isso poderia fazer a integração avançar
+  sobre o banco oficial. Passo do Miguel: no painel do Supabase do
+  projeto oficial, desconectar/desativar a integração GitHub (ou
+  apontá-la para o projeto de desenvolvimento `egfn`), até a
+  migração do oficial ser feita com inventário + backup +
+  homologação. A correção de schema entra no plano de migração.
+- **Desktop Windows (tag v1.20.0):** falhou em "Typecheck + testes"
+  no runner Windows; instalador nem gerado. Observar no próximo run.

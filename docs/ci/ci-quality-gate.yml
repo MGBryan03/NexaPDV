@@ -80,13 +80,29 @@ jobs:
       - name: Gate — nenhum teste crítico ignorado
         run: |
           node -e "const r=require('./vitest-report.json'); const skipped=r.numPendingTests||0; console.log('skipped:',skipped); if(skipped>0){console.error('Teste ignorado bloqueia aprovação comercial (auditoria §5).');process.exit(1)}"
-      - name: Build (staging, env fail-fast)
+      # Diagnóstico CI 15/12 (runs #104/#105): sem as variables de
+      # homologação, o build staging morre no fail-fast de env e
+      # derruba o job inteiro (audit/migrations nem rodam). Com
+      # homologação válida: build staging de verdade. Sem ela: build
+      # de desenvolvimento (prova compilação) + aviso — a aprovação
+      # comercial continua bloqueada pelo gate do Playwright
+      # autenticado, nada é mascarado.
+      - name: Build (staging se homologação configurada; senão dev + aviso)
         env:
-          VITE_APP_ENV: staging
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           VITE_SUPABASE_PROJECT_REF: ${{ vars.VITE_SUPABASE_PROJECT_REF }}
-        run: npm run build
+        shell: bash
+        run: |
+          ref="$(echo "${VITE_SUPABASE_PROJECT_REF:-}" | tr '[:upper:]' '[:lower:]')"
+          if [ -n "${VITE_SUPABASE_URL:-}" ] && [ -n "${VITE_SUPABASE_ANON_KEY:-}" ] \
+             && [ -n "$ref" ] && [ "$ref" != "ynmigmkgvcdlzwhcoejn" ] \
+             && [ "$ref" != "egfnckltqroptiefzacz" ]; then
+            VITE_APP_ENV=staging npm run build
+          else
+            echo "::warning::Variables de homologacao ausentes/invalidas (terceiro projeto isolado). Build de desenvolvimento apenas; aprovacao comercial segue bloqueada ate configurar variables + secrets E2E."
+            npm run build:dev
+          fi
       - name: Ordenação das migrations
         run: ls -1 supabase/migrations/*.sql | sort -c
       - name: Auditoria de dependências (high/critical bloqueia)
