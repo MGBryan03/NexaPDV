@@ -495,6 +495,9 @@ beforeAll(async () => {
   const migration008 = files.filter((f) => f.startsWith("202612150008"));
   expect(migration008).toHaveLength(1);
   await db.exec(readFileSync(path.join(MIGRATIONS_DIR, migration008[0]), "utf8"));
+  const migration009 = files.filter((f) => f.startsWith("202612150009"));
+  expect(migration009).toHaveLength(1);
+  await db.exec(readFileSync(path.join(MIGRATIONS_DIR, migration009[0]), "utf8"));
 }, 180_000);
 
 afterAll(async () => {
