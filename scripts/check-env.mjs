@@ -6,7 +6,11 @@ if (appEnv === "production" || appEnv === "prod" || appEnv === "staging" || appE
   const key = (process.env.VITE_SUPABASE_ANON_KEY || "").trim();
   const problems = [];
   let parsed = null;
-  try { parsed = new URL(url); } catch { problems.push("VITE_SUPABASE_URL ausente ou inválida"); }
+  try {
+    parsed = new URL(url);
+  } catch {
+    problems.push("VITE_SUPABASE_URL ausente ou inválida");
+  }
   if (parsed && parsed.protocol !== "https:") problems.push("VITE_SUPABASE_URL deve ser https");
   if (parsed && (parsed.hostname === "supabase.co" || parsed.hostname.includes("SEU_PROJETO")))
     problems.push("VITE_SUPABASE_URL ainda é placeholder");
