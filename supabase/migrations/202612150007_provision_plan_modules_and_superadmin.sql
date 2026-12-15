@@ -650,9 +650,9 @@ BEGIN
 
   IF v_uid IS NOT NULL THEN
     IF to_regclass('public.platform_staff') IS NOT NULL THEN
-      INSERT INTO public.platform_staff (user_id, role, is_active)
+      INSERT INTO public.platform_staff (user_id, platform_role, active)
       VALUES (v_uid, 'nexa_admin', true)
-      ON CONFLICT (user_id) DO UPDATE SET role = 'nexa_admin', is_active = true;
+      ON CONFLICT (user_id) DO UPDATE SET platform_role = 'nexa_admin', active = true;
     END IF;
 
     UPDATE public.user_profiles
