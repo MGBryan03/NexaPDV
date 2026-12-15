@@ -1,0 +1,77 @@
+# Resposta à auditoria técnica v1.20.0 (15/12/2026)
+
+Execução autorizada por Miguel em 15/12/2026. Escopo executado aqui:
+Etapa A completa + §4.4/4.7 + melhorias de CI (§5) sem credencial física.
+Etapas B/C (físico/produção) preparadas/documentadas, **não executadas**:
+nenhuma publicação na Hostinger, nenhum piloto real.
+
+## Etapa A — correções pré-piloto (8/8)
+
+| # | Item | Estado | Evidência |
+|---|---|---|---|
+| 1 | Feature flags no backend | Feito | `company_feature_enabled` unificada (migration `202612150002`), `has_company_module` delega para ela; Edge Functions `nexapdv-api` (nexa_connect) e `nexapdv-fiscal` (nexa_fiscal) consultam a política; migrations `202612150001`+`202612150002` aplicadas no Supabase (54/54) |
+| 2 | Feature flags na interface | Feito | Layout autenticado (`route.tsx`) usa `featureAccess()` de `usePermissions` (canal, módulos, plano, licença, autorização offline); menu Fiscal some (negado p/ todos), Integrações exige nexa_connect, Pedidos Online exige nexacommerce |
+| 3 | Políticas de módulos/licenciamento padronizadas | Feito | Identificadores canônicos únicos + aliases do legado (`products→estoque`, `cash→caixa`, `integrations→nexa_connect`, `fiscal→nexa_fiscal`…) idênticos em TS (`MODULE_ALIASES`) e SQL (`normalize_module_id`); plano contratado e licença respeitados; desconhecido = negado (fail-closed); divergências TS×SQL eliminadas e testadas dos dois lados |
+| 4 | Offline só piloto autorizado | Feito | `companies.offline_authorized` (default false) + canal `pilot` + módulo `offline` habilitado + política do banco, tudo exigido em `nexapdv-offline-auth` (redeploy v8 ACTIVE, smoke 401 sem auth) |
+| 5 | Configuração indisponível bloqueia offline | Feito | Fail-closed: erro/ausência em licença, empresa ou flag = 403 sem nova autorização; autorização existente válida e venda pendente preservadas no terminal |
+| 6 | Expurgo de empresa protegido | Feito | `purge_company_preview` (dry-run/contagens, só manutenção privilegiada) + `purge_company_guarded` (motivo + referência de backup + retenção verificada + total conferido idêntico ao preview); sem UI/botão no Super Admin (verificado: nenhuma chamada em `src/`); suspender/encerrar preservam dados e exportação, expurgar é definitivo e separado; teste SQL de isolamento/recusas |
+| 7 | Variáveis de ambiente validadas | Feito (§4.7) | `src/lib/env.ts` fail-fast em staging/produção (URL https não-placeholder + chave real), testes `audit-env-failfast.test.ts` |
+| 8 | Banco da versão antiga confirmado | Documentado | Ver seção "Bar do Naldo" abaixo — cenário confirmado por leitura; confirmação final do vínculo Hostinger×banco é do Miguel |
+
+## §4.4 — Roteiro Hostinger
+Build real confirmado: TanStack Start + Nitro/SSR, `.output/server/index.mjs`
+(runtime Node, inclui `/api/health`) + `.output/public/` — não é SPA em
+`dist/`. Roteiro corrigido (arquitetura, etapa 8 como app Node) e
+`npm run electron:build` (inexistente) trocado por `npm run desktop:dist`.
+Arquitetura não foi alterada para caber na hospedagem; confirmar se o plano
+Hostinger contratado suporta processo Node antes de publicar.
+
+## §4.5 — `dist-app/` versionado desatualizado
+Não é instalador atual e nenhum script/doc o trata como tal (verificado por
+busca). Separação código × distribuições: código-fonte/migrations/testes/docs
+no repo; distribuições geradas por `npm run desktop:dist` a partir do commit
+aprovado, fora do repo. Remoção do versionamento é do Miguel (snapshot não
+deleta): `git rm -r --cached dist-app` + commit dele.
+
+## §4.6 — Atualizações Electron
+Sem cadeia assinada (`verifyUpdateCodeSignature: false`), atualização
+automática irrestrita continua **não liberada**: distribuição controlada por
+canal, instalador gerado de commit específico e registrado (versão + commit
++ SHA-256 no roteiro de publicação). Assinatura de código = pendência do
+Miguel (certificado + feed).
+
+## §5 — CI
+Patch em `docs/ci/ci-quality-gate.yml` (integração sem permissão
+`workflows`; Miguel copia para `.github/workflows/`): suíte Vitest completa
+com relatório JSON em artifact, gate que falha com teste ignorado,
+dependências de concorrência fixadas no lockfile (`embedded-postgres`,
+`pg` em devDependencies — sem install dinâmico), artifacts de
+cobertura/banco/Playwright, build staging com env fail-fast e job de
+aprovação manual real via environment `commercial-approval` com required
+reviewers. Credenciais E2E de homologação: pendência do Miguel — sem elas o
+E2E autenticado é skipped e a aprovação comercial falha por desenho.
+
+## §6 — Documentação
+Índice em `docs/INDICE.md` separando permanente × histórico sem apagar
+relatórios. Reorganização física completa só com revisão do Miguel.
+
+## Bar do Naldo — cenário confirmado por leitura
+Frontend antigo na Hostinger (não publicado o novo) + banco Supabase
+`egfnckltqroptiefzacz` **atualizado**: migrations até `202612150002`
+aplicadas (54/54), incluindo as corretivas `202612140007/8` e as de flags.
+Ou seja: cenário "frontend antigo × banco atualizado" da auditoria §7.
+Riscos de compatibilidade a verificar antes do piloto: frontend antigo
+contra schema/RPCs novos (permissões normalizadas em `202612140007`,
+vocabulário de módulos, `release_channel`/`offline_authorized` novos com
+defaults seguros `stable`/`false` — empresa atual não ganha offline nem
+experimental). Nenhum dado foi apagado nesta execução (75 empresas intactas).
+Confirmação final de qual banco o frontend da Hostinger aponta: Miguel.
+
+## Classificação atualizada
+**Candidato avançado à homologação comercial — Etapa A concluída.**
+Bloqueios pré-piloto da auditoria resolvidos no código/banco/edges.
+Continua **não aprovado para produção ampla** e publicação não executada:
+faltam Etapa B (homologação real/física: Windows limpo, impressora/leitor,
+E2E autenticado, backup/restore verdadeiros, build no ambiente escolhido) e
+Etapa C (publicação controlada com autorização do estabelecimento piloto).
+Fiscal e Pix automático seguem bloqueados para venda até homologar.

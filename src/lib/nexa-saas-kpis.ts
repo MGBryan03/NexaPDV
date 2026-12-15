@@ -38,7 +38,9 @@ export function computeNexaSaasKpis(input: NexaSaasInput): NexaSaasKpiSummary {
 
   const baseCustomers = active + Math.max(0, input.canceledCustomersInMonth);
   const churnRatePercent =
-    baseCustomers > 0 ? round2((Math.max(0, input.canceledCustomersInMonth) / baseCustomers) * 100) : 0;
+    baseCustomers > 0
+      ? round2((Math.max(0, input.canceledCustomersInMonth) / baseCustomers) * 100)
+      : 0;
 
   const costPerCustomer =
     active > 0 ? round2(Math.max(0, input.monthlyInfraAndSupportCost) / active) : 0;

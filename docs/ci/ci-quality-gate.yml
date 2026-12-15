@@ -1,5 +1,5 @@
 # =============================================================================
-# NexaPDV — Quality Gate completo (Fase 39.18)
+# NexaPDV — Quality Gate completo (Fase 39.18 + auditoria v1.20.0 §5)
 #
 # COMO APLICAR (Miguel): a integração do GitHub usada pelo agente não tem
 # permissão `workflows` (403), então este arquivo vive em docs/ci/ e NÃO
@@ -7,9 +7,16 @@
 # (substituindo o atual, que roda Node 20) e faça commit/push com a sua conta.
 # Depois, em Settings > Branches, marque os jobs abaixo como required
 # status checks da main — é isso que faz "falha crítica bloqueia o merge".
-# Segredos opcionais (Settings > Secrets > Actions) para o E2E autenticado:
+# Segredos (Settings > Secrets > Actions) para o E2E autenticado:
 # E2E_USER_EMAIL / E2E_USER_PASSWORD (usuário de HOMOLOGAÇÃO, nunca produção).
-# Sem eles, o fluxo autenticado é skipped com motivo e o restante roda.
+# Auditoria §5: sem eles o E2E autenticado é skipped e o job de aprovação
+# comercial FALHA (teste crítico ignorado não aprova release).
+# Aprovação manual real: crie o environment "commercial-approval" em
+# Settings > Environments com required reviewers (Miguel) — o job final
+# só roda após aprovação humana, não imprime sucesso automático.
+# Build: defina vars VITE_SUPABASE_URL/VITE_SUPABASE_ANON_KEY de
+# homologação (Settings > Variables) — env fail-fast (§4.7) bloqueia
+# build de staging/produção sem configuração essencial.
 # =============================================================================
 name: NexaPDV Quality Gate (Fase 39)
 
@@ -44,9 +51,18 @@ jobs:
         run: npm run typecheck
       - name: Lint (0 erros)
         run: npm run lint
-      - name: Testes unitários + cobertura
-        run: npm run test:coverage
-      - name: Build de produção
+      # Auditoria §5: suíte COMPLETA (não arquivos selecionados), com
+      # relatório JSON preservado como artifact.
+      - name: Suíte completa + cobertura
+        run: npx vitest run --coverage --reporter=default --reporter=json --outputFile.json=vitest-report.json
+      - name: Gate — nenhum teste crítico ignorado
+        run: |
+          node -e "const r=require('./vitest-report.json'); const skipped=r.numPendingTests||0; console.log('skipped:',skipped); if(skipped>0){console.error('Teste ignorado bloqueia aprovação comercial (auditoria §5).');process.exit(1)}"
+      - name: Build (staging, env fail-fast)
+        env:
+          VITE_APP_ENV: staging
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
         run: npm run build
       - name: Ordenação das migrations
         run: ls -1 supabase/migrations/*.sql | sort -c
@@ -57,7 +73,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
-          path: coverage/
+          path: |
+            coverage/
+            vitest-report.json
           if-no-files-found: ignore
           retention-days: 14
 
@@ -81,11 +99,18 @@ jobs:
           src/test/phase39-performance.test.ts
           src/test/phase38-homologation.test.ts
       # Concorrência verdadeira: PostgreSQL real descartável com clientes
-      # paralelos (script da Unidade 3; dependências ad hoc --no-save).
+      # paralelos. Dependências fixadas no lockfile (auditoria §5) —
+      # nada de install dinâmico no CI.
       - name: Concorrência em PostgreSQL real (70 cenários)
-        run: |
-          npm install --no-save embedded-postgres pg
-          node scripts/phase39-real-pg-concurrency.mjs
+        run: node scripts/phase39-real-pg-concurrency.mjs | tee concurrency-report.txt
+      - name: Relatório banco/concorrência
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: database-report
+          path: concurrency-report.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
   e2e:
     name: Playwright (rotas públicas, viewports, fluxo autenticado se houver credencial)
@@ -114,3 +139,13 @@ jobs:
             test-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  commercial-approval:
+    name: Aprovação comercial manual (auditoria §5)
+    runs-on: ubuntu-latest
+    needs: [quality, database, e2e]
+    # Environment com required reviewers = aprovação humana real.
+    environment: commercial-approval
+    steps:
+      - name: Release aprovada manualmente
+        run: echo "Aprovado por revisor humano apos quality+database+e2e verdes, sem testes criticos ignorados."

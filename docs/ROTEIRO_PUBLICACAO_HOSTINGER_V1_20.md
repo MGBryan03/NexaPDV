@@ -1,5 +1,7 @@
-﻿# Roteiro Oficial de Publicação Controlada na Hostinger — NexaERP / NexaPDV v1.20.0 (Etapa 40.18)
+# Roteiro Oficial de Publicação Controlada na Hostinger — NexaERP / NexaPDV v1.20.0 (Etapa 40.18)
 **Regra de Governança:** É estritamente proibido publicar alterações recém-escritas diretamente na Hostinger sem passar pela sequência completa de 12 etapas e pela aprovação da versão candidata.  
+**Arquitetura real do build (auditoria v1.20.0 §4.4):** TanStack Start + Nitro/SSR. `npm run build` gera `.output/` com runtime Node (`.output/server/index.mjs`, incluindo `/api/health`) + assets em `.output/public/` — **não é uma SPA estática em `dist/`**. Publicar exige hospedagem com processo Node.js compatível (confirmar o plano Hostinger contratado antes); hospedagem apenas estática não executa SSR nem `/api/health`. Não mudar a arquitetura para caber na hospedagem antiga.
+
 **Janela recomendada:** Horário de loja fechada ou menor movimento (ex.: entre **22:30 e 06:00** ou domingo fora do expediente), com aviso prévio ao estabelecimento.
 
 ---
@@ -29,14 +31,14 @@
 - [ ] Confirmar que flags de módulos não homologados (`fiscal`, pagamentos automáticos sem PSP homologado, offline irrestrito) permanecem bloqueadas por padrão.
 
 ### 6. Gerar build estável
-- [ ] Executar `npm run build` limpo a partir do commit aprovado e registrar checksum SHA-256 dos artefatos de `dist/`.
+- [ ] Executar `npm run build` limpo a partir do commit aprovado (com `VITE_APP_ENV=production` e Supabase de produção — env fail-fast §4.7) e registrar checksum SHA-256 dos artefatos de `.output/`.
 
 ### 7. Gerar instalador homologado
-- [ ] Empacotar o instalador desktop Windows (`npm run electron:build`) a partir da mesma tag `v1.20.0`, registrar o hash SHA-256 de `NexaPDV-Setup-1.20.0.exe` e validar assinatura/integridade antes de disponibilizar na rota `/download`.
+- [ ] Empacotar o instalador desktop Windows (`npm run desktop:dist`) a partir da mesma tag `v1.20.0`, registrar o hash SHA-256 de `NexaPDV-Setup-1.20.0.exe` e validar assinatura/integridade antes de disponibilizar na rota `/download`.
 
 ### 8. Aplicar atualização controlada
 - [ ] Dentro da janela de menor impacto, aplicar as migrations no banco de produção.
-- [ ] Publicar o conteúdo gerado de `dist/` na Hostinger (substituindo arquivos antigos de forma limpa, preservando `.htaccess` / regras de roteamento SPA).
+- [ ] Publicar `.output/` na Hostinger como aplicação Node.js (comando de start do runtime Nitro, ex.: `node .output/server/index.mjs`, conforme o plano), servindo `.output/public/` como assets. Não publicar como SPA estática nem preservar regras `.htaccess` de SPA.
 
 ### 9. Verificar autenticação e licenças
 - [ ] Realizar login com conta **Super Admin** e validar MFA/auditoria.

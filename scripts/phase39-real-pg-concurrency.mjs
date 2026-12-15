@@ -14,8 +14,8 @@
  * NUNCA aponta para produção: o banco é criado local, em diretório
  * temporário, e destruído ao final. Não há parâmetro de host/URL.
  *
- * Dependências ad hoc (não entram no package.json nem no CI):
- *   npm install --no-save embedded-postgres pg
+ * Dependências fixadas em devDependencies/lockfile (auditoria v1.20.0 §5):
+ *   npm ci (embedded-postgres + pg já versionados)
  * Uso (Postgres não roda como root; rode como usuário comum):
  *   node scripts/phase39-real-pg-concurrency.mjs
  * Variáveis: PHASE39_N (repetições, padrão 10), PHASE39_PORT (55439),

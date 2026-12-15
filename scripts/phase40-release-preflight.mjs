@@ -30,7 +30,10 @@ if (missing.length > 0) {
 console.log(`OK: Todos os ${requiredDocs.length} artefatos de governanca presentes.`);
 
 const migrationsDir = path.resolve("supabase/migrations");
-const migrations = fs.readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort();
+const migrations = fs
+  .readdirSync(migrationsDir)
+  .filter((f) => f.endsWith(".sql"))
+  .sort();
 console.log(`OK: ${migrations.length} migrations SQL ordenadas em supabase/migrations.`);
 
 if (dirty) {
