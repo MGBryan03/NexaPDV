@@ -254,8 +254,8 @@ function NexaCommercialSitePage() {
           <Zap className="h-5 w-5 text-emerald-500" />
           <h3 className="font-bold text-sm">Frente de Caixa Ultra-Rápido</h3>
           <p className="text-xs text-muted-foreground">
-            Atalhos de teclado, leitor de código de barras, balança, venda suspensa, pagamentos
-            divididos e impressão térmica 58mm/80mm.
+            Atalhos de teclado, leitor HID, etiquetas de balança, venda suspensa, pagamentos
+            divididos e impressão térmica 58mm/80mm (sujeito à homologação do hardware).
           </p>
         </div>
         <div className="rounded-xl border bg-card p-5 space-y-2">

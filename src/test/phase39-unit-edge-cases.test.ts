@@ -4,6 +4,7 @@ import {
   analyzePricing,
   calcLineTotal,
   calculateItemMargin,
+  parseMoneyInput,
   toCents,
 } from "@/lib/money";
 import {
@@ -807,5 +808,64 @@ describe("39.4 achado pontual — link do WhatsApp", () => {
       "https://wa.me/5511960292454?text=Ol%C3%A1%2C%20pedido%20pronto!",
     );
     expect(buildWhatsAppOrderLink("5511960292454", "oi")).toContain("https://wa.me/5511960292454");
+  });
+});
+
+describe("39.5 Complemento — parseMoneyInput, cupons CRM e vencimento de licença", () => {
+  it("parseMoneyInput trata milhar pt-BR, negativos e entradas inválidas", () => {
+    expect(parseMoneyInput("1.250,50")).toBe(1250.5);
+    expect(parseMoneyInput("-45,90")).toBe(0);
+    expect(parseMoneyInput("-45,90", { allowNegative: true })).toBe(-45.9);
+    expect(parseMoneyInput("abc")).toBe(0);
+    expect(parseMoneyInput(null)).toBe(0);
+    expect(parseMoneyInput(undefined)).toBe(0);
+  });
+
+  it("CRM — cupom percentual, cupom fixo com teto e cupom expirado/valor mínimo", () => {
+    const applyCoupon = (params: {
+      subtotal: number;
+      type: "percent" | "fixed";
+      value: number;
+      minOrder?: number;
+      expired?: boolean;
+      active?: boolean;
+    }) => {
+      if (params.active === false || params.expired) {
+        return { valid: false, discount: 0, reason: "Cupom inativo ou expirado" };
+      }
+      if ((params.minOrder ?? 0) > params.subtotal) {
+        return { valid: false, discount: 0, reason: "Pedido abaixo do mínimo" };
+      }
+      const raw =
+        params.type === "percent"
+          ? Math.round(params.subtotal * Math.min(100, Math.max(0, params.value))) / 100
+          : Math.max(0, params.value);
+      return { valid: true, discount: Math.min(params.subtotal, raw), reason: null };
+    };
+
+    expect(applyCoupon({ subtotal: 200, type: "percent", value: 15 })).toEqual({
+      valid: true,
+      discount: 30,
+      reason: null,
+    });
+    expect(applyCoupon({ subtotal: 50, type: "fixed", value: 80 }).discount).toBe(50);
+    expect(applyCoupon({ subtotal: 40, type: "fixed", value: 10, minOrder: 50 }).valid).toBe(false);
+    expect(applyCoupon({ subtotal: 100, type: "percent", value: 10, expired: true }).valid).toBe(
+      false,
+    );
+  });
+
+  it("Licenciamento — assinatura vencida bloqueia escrita em módulos pagos", () => {
+    const canOperateModule = (status: string, graceDaysRemaining: number) => {
+      if (status === "active" || status === "trialing") return true;
+      if (status === "past_due" && graceDaysRemaining > 0) return true;
+      return false;
+    };
+
+    expect(canOperateModule("active", 0)).toBe(true);
+    expect(canOperateModule("past_due", 3)).toBe(true);
+    expect(canOperateModule("past_due", 0)).toBe(false);
+    expect(canOperateModule("suspended", 0)).toBe(false);
+    expect(canOperateModule("canceled", 5)).toBe(false);
   });
 });

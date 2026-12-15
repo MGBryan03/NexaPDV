@@ -36,7 +36,7 @@ export async function fetchCompanyInvites(): Promise<CompanyInvite[]> {
     .order("created_at", { ascending: false });
 
   if (error) throw error;
-  return (data || []) as unknown as CompanyInvite[];
+  return (data || []).map((row) => ({ ...row, status: row.status as CompanyInvite["status"] }));
 }
 
 export async function upsertCompanyRoleRpc(

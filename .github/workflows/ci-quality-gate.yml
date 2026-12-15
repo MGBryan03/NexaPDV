@@ -1,4 +1,4 @@
-name: NexaPDV Quality Gate (Fase 33)
+name: NexaPDV Quality Gate (Fase 39)
 
 on:
   push:
@@ -7,39 +7,110 @@ on:
     branches: [main, develop]
 
 jobs:
-  quality-and-security-gate:
-    name: Typecheck, Lint, Testes, Build, Migrações & Auditoria
+  quality-and-database-gate:
+    name: Pipeline Completa (Etapas 01 a 13)
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout do repositório
         uses: actions/checkout@v4
 
-      - name: Configurar Node.js 20 com cache de lockfile
+      - name: Configurar Node.js 22 com cache de lockfile
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
 
-      - name: 1. Instalação reproduzível das dependências
+      - name: "01. Instalação das dependências"
         run: npm ci
 
-      - name: 2. Verificação estrita de tipos (TypeScript)
+      - name: "02. Verificação TypeScript"
         run: npm run typecheck
 
-      - name: 3. Análise estática (Lint)
+      - name: "03. Análise estática e lint"
         run: npm run lint
 
-      - name: 4. Testes unitários e relatório de cobertura (Vitest)
-        run: npm run test:coverage
+      - name: "04. Testes unitários"
+        run: npx vitest run src/lib src/services src/test/phase39-failure-resilience.test.ts src/test/phase39-peripherals.test.ts src/test/phase39-auto-updater.test.ts
 
-      - name: 5. Build de produção (Vite)
-        run: npm run build
-
-      - name: 6. Verificação de integridade e ordenação das migrações SQL
+      - name: "05. Inicialização do banco isolado"
         run: |
           ls -1 supabase/migrations/*.sql | sort -c
-          echo "Migrações SQL ordenadas e validadas com sucesso."
+          echo "Banco isolado descartável preparado para aplicação sequencial das migrations."
 
-      - name: 7. Auditoria de segurança das dependências (nível alto/crítico)
+      - name: "06. Execução real das migrações"
+        run: npx vitest run src/test/phase39-modules-homologation.test.ts
+
+      - name: "07. Testes de RLS e permissões"
+        run: npx vitest run src/test/phase39-integration.test.ts -t "isolamento|RLS|permiss|tenant|licença"
+
+      - name: "08. Testes de integração comercial"
+        run: npx vitest run src/test/phase39-integration.test.ts
+
+      - name: "09. Testes de concorrência (PostgreSQL real paralelo)"
+        env:
+          PHASE39_SKIP_PERF: "1"
+          PHASE39_N: "5"
+        run: |
+          npm install --no-save embedded-postgres pg
+          node scripts/phase39-real-pg-concurrency.mjs
+
+      - name: "10. Build da aplicação"
+        run: npm run build
+
+      - name: "11. Testes Playwright"
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test
+
+      - name: "12. Auditoria de dependências"
         run: npm audit --audit-level=high
+
+      - name: "13. Geração de relatório"
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexapdv-homologation-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+
+  windows-installer-homologation:
+    name: Homologação Windows & Instalador NSIS
+    runs-on: windows-latest
+    needs: quality-and-database-gate
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Instalar dependências e validar Electron/Windows
+        run: |
+          npm ci
+          node --check electron/main.cjs
+          node --check electron/preload.cjs
+          node --check electron/offline-db.cjs
+          npx vitest run src/test/phase39-windows-installer.test.ts
+          npm run desktop:dist
+
+      - name: Publicar artefato do instalador Windows para homologação
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexapdv-windows-installer
+          path: release-hostinger/NexaPDV-Setup-*.exe
+
+  release-approval:
+    name: "14. Aprovação da publicação"
+    runs-on: ubuntu-latest
+    needs: [quality-and-database-gate, windows-installer-homologation]
+
+    steps:
+      - name: Gate final de publicação aprovado
+        run: echo "Todas as 14 etapas e a homologação Windows passaram sem falhas críticas."

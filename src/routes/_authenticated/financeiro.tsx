@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { parseMoneyInput } from "@/lib/money";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import FinancialManagement from "@/pages/FinancialManagement";
 import { useState } from "react";
@@ -22,11 +23,11 @@ import { ADVANCED_PAYMENT_LABELS } from "@/services/payments.service";
 import { brl, dateTime, errMsg } from "@/utils/format";
 
 export const Route = createFileRoute("/_authenticated/financeiro")({
-  head: () => ({ meta: [{ title: "Financeiro & Conciliação — NexaPDV" }] }),
+  head: () => ({ meta: [{ title: "Financeiro & ConciliaÃ§Ã£o â€” NexaPDV" }] }),
   component: FinanceiroPage,
 });
 
-const parseMoney = (v: string) => Math.max(0, Number(v.replace(",", ".")) || 0);
+const parseMoney = (v: string) => parseMoneyInput(v);
 
 function FinanceiroPage() {
   const qc = useQueryClient();
@@ -61,7 +62,7 @@ function FinanceiroPage() {
     try {
       await togglePaymentReconciled(id, !current);
       qc.invalidateQueries({ queryKey: ["sale-payments"] });
-      toast.success(!current ? "Lançamento conciliado!" : "Conciliação desmarcada.");
+      toast.success(!current ? "LanÃ§amento conciliado!" : "ConciliaÃ§Ã£o desmarcada.");
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -71,7 +72,7 @@ function FinanceiroPage() {
     e.preventDefault();
     const val = parseMoney(gcAmount);
     if (!gcCode.trim() || val <= 0)
-      return void toast.error("Informe o código e o valor do vale-presente.");
+      return void toast.error("Informe o cÃ³digo e o valor do vale-presente.");
     try {
       await createGiftCard({ code: gcCode, initial_balance: val, customer_name: gcCustomer });
       setGcCode("");
@@ -96,7 +97,7 @@ function FinanceiroPage() {
       setCcName("");
       setCcAmount("");
       qc.invalidateQueries({ queryKey: ["customer-credits"] });
-      toast.success("Crédito adicionado ao cliente!");
+      toast.success("CrÃ©dito adicionado ao cliente!");
     } catch (err) {
       toast.error(errMsg(err));
     }
@@ -107,18 +108,18 @@ function FinanceiroPage() {
       <Tabs defaultValue="erp" className="w-full">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b pb-4">
           <div>
-            <h1 className="text-3xl font-bold uppercase tracking-tight">Módulo Financeiro</h1>
+            <h1 className="text-3xl font-bold uppercase tracking-tight">MÃ³dulo Financeiro</h1>
             <p className="text-sm text-muted-foreground">
-              Gestão financeira completa, fluxo de caixa, DRE e conciliação de vendas PDV.
+              GestÃ£o financeira completa, fluxo de caixa, DRE e conciliaÃ§Ã£o de vendas PDV.
             </p>
           </div>
 
           <TabsList className="h-11">
             <TabsTrigger value="erp" className="px-4 font-semibold">
-              Gestão Financeira (ERP)
+              GestÃ£o Financeira (ERP)
             </TabsTrigger>
             <TabsTrigger value="pdv-conciliacao" className="px-4 font-semibold">
-              Conciliação PDV, Taxas & Vales
+              ConciliaÃ§Ã£o PDV, Taxas & Vales
             </TabsTrigger>
           </TabsList>
         </div>
@@ -139,14 +140,14 @@ function FinanceiroPage() {
               </div>
             </div>
             <div className="rounded-xl border bg-card p-4">
-              <div className="text-xs uppercase text-muted-foreground">Líquido a Receber</div>
+              <div className="text-xs uppercase text-muted-foreground">LÃ­quido a Receber</div>
               <div className="font-display text-2xl font-bold text-emerald-400">
                 {brl(totalLiquido)}
               </div>
             </div>
             <div className="rounded-xl border bg-card p-4">
               <div className="text-xs uppercase text-muted-foreground">
-                Pendentes de Conciliação
+                Pendentes de ConciliaÃ§Ã£o
               </div>
               <div className="font-display text-2xl font-bold text-primary">
                 {pendentesConciliacao}
@@ -157,16 +158,16 @@ function FinanceiroPage() {
           <Tabs defaultValue="reconciliation">
             <TabsList>
               <TabsTrigger value="reconciliation" className="gap-1.5">
-                <CreditCard className="h-4 w-4" /> Conciliação ({payments.length})
+                <CreditCard className="h-4 w-4" /> ConciliaÃ§Ã£o ({payments.length})
               </TabsTrigger>
               <TabsTrigger value="fees" className="gap-1.5">
-                <Percent className="h-4 w-4" /> Taxas de Cartão
+                <Percent className="h-4 w-4" /> Taxas de CartÃ£o
               </TabsTrigger>
               <TabsTrigger value="giftcards" className="gap-1.5">
                 <Gift className="h-4 w-4" /> Vales-Presente ({giftCards.length})
               </TabsTrigger>
               <TabsTrigger value="credits" className="gap-1.5">
-                <Wallet className="h-4 w-4" /> Crédito de Clientes ({credits.length})
+                <Wallet className="h-4 w-4" /> CrÃ©dito de Clientes ({credits.length})
               </TabsTrigger>
             </TabsList>
 
@@ -179,8 +180,8 @@ function FinanceiroPage() {
                       <th>Modalidade</th>
                       <th className="text-right">Bruto</th>
                       <th className="text-right">Taxa</th>
-                      <th className="text-right">Líquido</th>
-                      <th className="text-right">Conciliação</th>
+                      <th className="text-right">LÃ­quido</th>
+                      <th className="text-right">ConciliaÃ§Ã£o</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -202,7 +203,7 @@ function FinanceiroPage() {
                         <td className="text-right font-mono text-xs text-amber-400">
                           {p.card_fee_amount > 0
                             ? `-${brl(p.card_fee_amount)} (${p.card_fee_percent}%)`
-                            : "—"}
+                            : "â€”"}
                         </td>
                         <td className="text-right font-mono font-semibold text-emerald-400">
                           {brl(p.net_amount)}
@@ -287,7 +288,7 @@ function FinanceiroPage() {
                 className="flex flex-wrap gap-2 rounded-xl border bg-card p-4"
               >
                 <Input
-                  placeholder="Código (ex: VALE-100)"
+                  placeholder="CÃ³digo (ex: VALE-100)"
                   value={gcCode}
                   onChange={(e) => setGcCode(e.target.value)}
                   className="w-44 uppercase"
@@ -352,14 +353,14 @@ function FinanceiroPage() {
                   className="flex-1 min-w-[180px]"
                 />
                 <Input
-                  placeholder="Crédito a adicionar (R$)"
+                  placeholder="CrÃ©dito a adicionar (R$)"
                   inputMode="decimal"
                   value={ccAmount}
                   onChange={(e) => setCcAmount(e.target.value)}
                   className="w-40"
                 />
                 <Button type="submit">
-                  <Plus className="h-4 w-4 mr-1" /> Adicionar Crédito
+                  <Plus className="h-4 w-4 mr-1" /> Adicionar CrÃ©dito
                 </Button>
               </form>
 

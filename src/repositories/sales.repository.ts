@@ -95,13 +95,18 @@ export async function fetchCompanySales(): Promise<Sale[]> {
     .order("created_at", { ascending: false });
 
   if (error) throw error;
-  return (data || []) as unknown as Sale[];
+  return (data || []).map((row) => ({
+    ...row,
+    status: row.status as Sale["status"],
+    payment_method: row.payment_method as Sale["payment_method"],
+    sale_refunds: (row.sale_refunds || []) as Sale["sale_refunds"],
+  }));
 }
 
 /**
- * Fluxo único de reversão (38.15): cancelamento, devolução e estorno
+ * Fluxo Ãºnico de reversÃ£o (38.15): cancelamento, devoluÃ§Ã£o e estorno
  * financeiro passam por reverse_sale_tx, que autoriza pelo modo do cargo,
- * calcula o valor proporcional ao pago e aplica os efeitos do método.
+ * calcula o valor proporcional ao pago e aplica os efeitos do mÃ©todo.
  */
 export async function executeSaleReversalRpc(params: {
   saleId: string;

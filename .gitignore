@@ -49,3 +49,4 @@ backups/*.dump
 # Playwright
 test-results/
 playwright-report/
+coverage/

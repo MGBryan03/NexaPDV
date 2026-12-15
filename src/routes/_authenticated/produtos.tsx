@@ -1,3 +1,4 @@
+import { parseMoneyInput } from "@/lib/money";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
@@ -64,7 +65,7 @@ export const Route = createFileRoute("/_authenticated/produtos")({
   component: ProdutosPage20,
 });
 
-const num = (v: string) => Math.max(0, Number(v.replace(",", ".")) || 0);
+const num = (v: string) => parseMoneyInput(v);
 
 function ProdutosPage20() {
   const qc = useQueryClient();

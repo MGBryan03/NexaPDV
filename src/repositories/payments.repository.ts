@@ -196,7 +196,12 @@ export async function fetchSalePayments(limit = 100): Promise<SalePaymentRecord[
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw error;
-  return (data || []) as unknown as SalePaymentRecord[];
+  return (data || []).map((row) => ({
+    ...row,
+    payment_method: (row.payment_method ?? row.method ?? "dinheiro") as AdvancedPaymentMethod,
+    method: (row.method ?? null) as AdvancedPaymentMethod | null,
+    status: (row.status ?? "manual_registered") as SalePaymentRecord["status"],
+  }));
 }
 
 export async function togglePaymentReconciled(id: string, reconciled: boolean): Promise<void> {

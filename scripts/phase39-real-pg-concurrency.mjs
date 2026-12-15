@@ -25,6 +25,7 @@
  * Exit code != 0 se qualquer cenário divergir do esperado.
  */
 import { readFileSync, readdirSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import EmbeddedPostgres from "embedded-postgres";
@@ -32,7 +33,7 @@ import pg from "pg";
 
 const N = Number(process.env.PHASE39_N || 10);
 const PORT = Number(process.env.PHASE39_PORT || 55439);
-const DATA_DIR = process.env.PHASE39_DIR || "/tmp/nexapdv-phase39-pg";
+const DATA_DIR = process.env.PHASE39_DIR || path.join(os.tmpdir(), "nexapdv-phase39-pg");
 const SKIP_PERF = process.env.PHASE39_SKIP_PERF === "1";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -54,6 +55,7 @@ rmSync(DATA_DIR, { recursive: true, force: true });
 const server = new EmbeddedPostgres({
   databaseDir: DATA_DIR,
   user: "postgres",
+  initdbFlags: ["-E", "UTF8", "--no-locale"],
   password: "phase39-local-only",
   port: PORT,
   persistent: false,
@@ -72,6 +74,7 @@ const baseConfig = {
   host: "127.0.0.1",
   port: PORT,
   user: "postgres",
+  initdbFlags: ["-E", "UTF8", "--no-locale"],
   password: "phase39-local-only",
   database: "nexa39",
 };

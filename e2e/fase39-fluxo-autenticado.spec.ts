@@ -1,20 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
 
-/**
- * Fase 39.7/39.8 — Fluxo autenticado ponta a ponta (estruturado, com skip claro).
- *
- * Só roda com credencial de HOMOLOGAÇÃO definida no ambiente:
- *   E2E_USER_EMAIL=... E2E_USER_PASSWORD=... npm run test:e2e
- * Sem as variáveis, todos os testes são SKIPPED com o motivo — nunca inventar
- * credencial nem apontar para produção com dados reais de cliente.
- *
- * Fluxo: login → navegação por todos os módulos → abrir caixa (se fechado) →
- * cadastrar produto de teste com sufixo único → vender no PDV → conferir que o
- * produto aparece em /produtos (estoque) e a venda em /vendas.
- * Passos que dependem do estado da conta (caixa já aberto, produto já
- * existente) são condicionais à UI presente, para o spec ser reexecutável.
- */
-
 const EMAIL = process.env.E2E_USER_EMAIL || "";
 const PASSWORD = process.env.E2E_USER_PASSWORD || "";
 const SKIP_REASON =
@@ -44,11 +29,10 @@ async function login(page: Page) {
   await page.fill("#email", EMAIL);
   await page.fill("#pw", PASSWORD);
   await page.getByRole("button", { name: "Acessar Sistema" }).click();
-  // Login válido sai de /auth (dashboard/onboarding conforme a conta).
   await expect(page).not.toHaveURL(/\/auth$/, { timeout: 20_000 });
 }
 
-test.describe("Fase 39.7 — fluxo autenticado (requer credencial de homologação)", () => {
+test.describe("Fase 39.7 — fluxo autenticado completo (efeitos comerciais reais)", () => {
   test.beforeEach(() => {
     test.skip(!EMAIL || !PASSWORD, SKIP_REASON);
   });
@@ -64,45 +48,100 @@ test.describe("Fase 39.7 — fluxo autenticado (requer credencial de homologaç�
     }
   });
 
-  test("abrir caixa → produto → venda no PDV → estoque/vendas refletem", async ({ page }) => {
+  test("abrir caixa → cadastrar produto (estoque 10) → vender 2 un no PDV → estoque resultante = 8", async ({
+    page,
+  }) => {
     test.setTimeout(240_000);
-    const suffix = `E2E39-${Date.now()}`;
+    const stamp = Date.now();
+    const sku = `E2E-${stamp}`;
+    const productName = `Produto Homologacao ${stamp}`;
+
     await login(page);
 
-    // 1) Caixa: abre o turno se a tela de abertura estiver presente.
+    // 1) Abrir caixa se ainda não houver sessão aberta
     await page.goto("/caixa");
     const openButton = page.getByRole("button", { name: /Abrir Caixa no Terminal/i });
-    if (await openButton.isVisible().catch(() => false)) {
+    if (await openButton.isVisible({ timeout: 4_000 }).catch(() => false)) {
       await openButton.click();
       await expect(openButton).toBeHidden({ timeout: 15_000 });
     }
 
-    // 2) Produto de teste com nome único.
+    // 2) Cadastrar produto real com estoque inicial = 10 e preço = 12,50
     await page.goto("/produtos");
     await page
       .getByRole("button", { name: /Novo Produto/i })
       .first()
       .click();
-    const nameInput = page.locator("input").filter({ hasNot: page.locator("[type='hidden']") });
-    await expect(nameInput.first()).toBeVisible();
-    // O formulário completo (preço/estoque) é preenchido pelos campos rotulados
-    // quando presentes; o nome único é o marcador de verificação.
-    const labeled = page.getByLabel(/nome/i).first();
-    if (await labeled.isVisible().catch(() => false)) {
-      await labeled.fill(`Produto ${suffix}`);
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+
+    const formInputs = dialog.locator("form input:not([type='checkbox']):not([type='hidden'])");
+    await formInputs.nth(0).fill(productName);
+    await dialog.getByPlaceholder("Ex: BEB-001").fill(sku);
+
+    const decimalInputs = dialog.locator("form input[inputmode='decimal']");
+    const decCount = await decimalInputs.count();
+    // Quando canViewCosts é true: [0]=custo, [1]=preço, [2]=estoque inicial
+    // Quando false: [0]=preço, [1]=estoque inicial
+    if (decCount >= 5) {
+      await decimalInputs.nth(0).fill("6,00");
+      await decimalInputs.nth(1).fill("12,50");
+      await decimalInputs.nth(2).fill("10");
+    } else {
+      await decimalInputs.nth(0).fill("12,50");
+      await decimalInputs.nth(1).fill("10");
     }
 
-    // 3) PDV carrega e aceita busca do produto (efeito mínimo verificável sem
-    //    assumir o layout completo de finalização da conta de homologação).
-    await page.goto("/pdv");
-    await expect(page.locator("body")).not.toContainText("Application error");
-    await expect(page.getByRole("button", { name: /Finalizar/i }).first()).toBeVisible();
+    await dialog.locator("form button[type='submit']").click();
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
 
-    // 4) Estoque/vendas: telas respondem e listam sem erro após a operação.
+    // Confirmar produto listado com estoque inicial 10
+    const searchProd = page.getByPlaceholder(/Buscar por nome, SKU/i);
+    await searchProd.fill(sku);
+    const productRow = page
+      .locator("tr, [data-testid='product-card']")
+      .filter({ hasText: sku })
+      .first();
+    await expect(productRow).toBeVisible({ timeout: 15_000 });
+    await expect(productRow).toContainText("10");
+
+    // 3) Realizar venda de 2 unidades no PDV e confirmar operação
+    await page.goto("/pdv");
+    const pdvSearch = page.getByPlaceholder(/Código de barras, SKU ou nome/i);
+    await pdvSearch.fill(sku);
+    const catalogItem = page
+      .locator("button, [role='button']")
+      .filter({ hasText: productName })
+      .first();
+    await expect(catalogItem).toBeVisible({ timeout: 15_000 });
+    await catalogItem.click();
+    await catalogItem.click();
+
+    // Total esperado: 2 x R$ 12,50 = R$ 25,00
+    await expect(page.locator("body")).toContainText("25,00");
+
+    await page
+      .getByRole("button", { name: /Finalizar/i })
+      .first()
+      .click();
+    const confirmSaleBtn = page.getByRole("button", { name: /Confirmar Venda/i });
+    await expect(confirmSaleBtn).toBeVisible({ timeout: 10_000 });
+    await confirmSaleBtn.click();
+    await expect(confirmSaleBtn).toBeHidden({ timeout: 20_000 });
+
+    // 4) Consultar estoque resultante em /produtos (10 - 2 = 8) e venda em /vendas
     await page.goto("/produtos");
-    await expect(page.locator("body")).not.toContainText("Application error");
+    await page.getByPlaceholder(/Buscar por nome, SKU/i).fill(sku);
+    const updatedRow = page
+      .locator("tr, [data-testid='product-card']")
+      .filter({ hasText: sku })
+      .first();
+    await expect(updatedRow).toBeVisible({ timeout: 15_000 });
+    await expect(updatedRow).toContainText("8");
+
     await page.goto("/vendas");
-    await expect(page.locator("body")).not.toContainText("Application error");
+    await expect(page.locator("body")).toContainText("25,00", { timeout: 15_000 });
   });
 
   test("39.13 autenticado: /pdv sem overflow horizontal nos 4 viewports", async ({ page }) => {
