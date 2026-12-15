@@ -16,7 +16,7 @@ describe("FASE 35 — Homologação Ponta a Ponta & Prontidão Comercial", () =>
     localStorage.clear();
   });
 
-  it("1. Valida matriz dos 6 planos comerciais e preservação de mensalidades contratadas", () => {
+  it("1. Valida matriz dos 8 planos comerciais e preservação de mensalidades contratadas", () => {
     const codes = COMMERCIAL_PLAN_TEMPLATES.map((p) => p.code);
     expect(codes).toEqual([
       "essencial",
@@ -25,6 +25,8 @@ describe("FASE 35 — Homologação Ponta a Ponta & Prontidão Comercial", () =>
       "enterprise",
       "commerce",
       "omnichannel",
+      "business_360",
+      "enterprise_integrado",
     ]);
 
     // Cliente legado com preço contratado menor não sofre reajuste automático

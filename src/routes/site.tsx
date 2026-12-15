@@ -104,13 +104,12 @@ const COMMERCIAL_PLANS: CommercialPlan[] = [
     priceLabel: "R$ 349,90",
     priceSuffix: "/mês, a partir de",
     setupFeeLabel: "Implantação: a partir de R$ 1.800,00",
-    idealFor:
-      "Ideal para empresas maiores. Integrações personalizadas e serviços fiscais sob orçamento.",
+    idealFor: "Ideal para empresas maiores, com integrações personalizadas sob orçamento.",
     features: [
       "Tudo do plano Business",
       "Múltiplas filiais",
       "Terminais adicionais conforme contrato",
-      "Funcionamento offline",
+      "Modo offline em piloto acompanhado (homologação)",
       "Aplicativo desktop avançado",
       "Acesso à API",
       "Integração com e-commerce",
@@ -270,8 +269,8 @@ function NexaCommercialSitePage() {
           <Activity className="h-5 w-5 text-emerald-500" />
           <h3 className="font-bold text-sm">Multi-empresa & App Windows</h3>
           <p className="text-xs text-muted-foreground">
-            Acesse pelo navegador ou instale o executável nativo no Windows com suporte a operação
-            offline no plano Enterprise.
+            Acesse pelo navegador ou instale o executável nativo no Windows, com operação
+            acompanhada em piloto conforme homologação.
           </p>
         </div>
       </section>

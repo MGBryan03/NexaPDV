@@ -402,7 +402,15 @@ export async function processPaymentWebhookEvent(params: {
 }
 
 export interface CommercialPlanTemplate {
-  code: "essencial" | "pro" | "business" | "enterprise" | "commerce" | "omnichannel";
+  code:
+    | "essencial"
+    | "pro"
+    | "business"
+    | "enterprise"
+    | "commerce"
+    | "omnichannel"
+    | "business_360"
+    | "enterprise_integrado";
   name: string;
   monthlyPrice: number;
   setupFee: number;
@@ -416,6 +424,13 @@ export interface CommercialPlanTemplate {
   modules: string[];
 }
 
+/**
+ * Fase 40.8 — Tabela preliminar de planos (considerar custos/impostos antes
+ * de definitivos). Nenhum plano inclui fiscal nem offline como promessa
+ * comercial enquanto não homologados (ver src/lib/commercial-catalog.ts).
+ * O acordo vigente do cliente atual (R$ 400 + R$ 100/mês) é preservado por
+ * resolveEffectiveContractPrice e só muda com renegociação autorizada.
+ */
 export const COMMERCIAL_PLAN_TEMPLATES: CommercialPlanTemplate[] = [
   {
     code: "essencial",
@@ -450,7 +465,6 @@ export const COMMERCIAL_PLAN_TEMPLATES: CommercialPlanTemplate[] = [
       "permissions",
       "dashboard",
       "reports_advanced",
-      "offline_desktop",
     ],
   },
   {
@@ -463,18 +477,9 @@ export const COMMERCIAL_PLAN_TEMPLATES: CommercialPlanTemplate[] = [
     maxBranches: 3,
     trialDays: 14,
     supportLevel: "Suporte prioritário + Onboarding",
-    fiscalIncluded: true,
+    fiscalIncluded: false,
     ecommerceIncluded: false,
-    modules: [
-      "pdv",
-      "financial_erp",
-      "purchasing",
-      "suppliers",
-      "crm_credit",
-      "loyalty",
-      "fiscal_nfce_nfe",
-      "offline_desktop",
-    ],
+    modules: ["pdv", "financial_erp", "purchasing", "suppliers", "crm_credit", "loyalty"],
   },
   {
     code: "enterprise",
@@ -486,15 +491,15 @@ export const COMMERCIAL_PLAN_TEMPLATES: CommercialPlanTemplate[] = [
     maxBranches: 99,
     trialDays: 14,
     supportLevel: "Gerente de conta + SLA contratual",
-    fiscalIncluded: true,
+    fiscalIncluded: false,
     ecommerceIncluded: true,
-    modules: ["all_modules", "multi_branch", "api_webhooks", "offline_desktop", "fiscal_nfce_nfe"],
+    modules: ["all_modules", "multi_branch", "api_webhooks"],
   },
   {
     code: "commerce",
     name: "NexaCommerce",
-    monthlyPrice: 139.9,
-    setupFee: 500.0,
+    monthlyPrice: 149.9,
+    setupFee: 1200.0,
     maxUsers: 5,
     maxRegisters: 1,
     maxBranches: 1,
@@ -507,14 +512,14 @@ export const COMMERCIAL_PLAN_TEMPLATES: CommercialPlanTemplate[] = [
   {
     code: "omnichannel",
     name: "Nexa Omnichannel",
-    monthlyPrice: 289.9,
-    setupFee: 1200.0,
+    monthlyPrice: 349.9,
+    setupFee: 2490.0,
     maxUsers: 20,
     maxRegisters: 8,
     maxBranches: 5,
     trialDays: 14,
     supportLevel: "Implantação assistida + SLA estendido",
-    fiscalIncluded: true,
+    fiscalIncluded: false,
     ecommerceIncluded: true,
     modules: [
       "pdv",
@@ -522,10 +527,46 @@ export const COMMERCIAL_PLAN_TEMPLATES: CommercialPlanTemplate[] = [
       "ecommerce_storefront",
       "online_orders",
       "crm_credit",
-      "fiscal_nfce_nfe",
-      "offline_desktop",
       "integrations",
     ],
+  },
+  {
+    code: "business_360",
+    name: "Nexa Business 360",
+    monthlyPrice: 499.9,
+    setupFee: 3990.0,
+    maxUsers: 30,
+    maxRegisters: 10,
+    maxBranches: 5,
+    trialDays: 14,
+    supportLevel: "Implantação assistida + suporte prioritário",
+    fiscalIncluded: false,
+    ecommerceIncluded: true,
+    modules: [
+      "pdv",
+      "financial_erp",
+      "purchasing",
+      "suppliers",
+      "crm_credit",
+      "loyalty",
+      "ecommerce_storefront",
+      "online_orders",
+      "integrations",
+    ],
+  },
+  {
+    code: "enterprise_integrado",
+    name: "Nexa Enterprise Integrado",
+    monthlyPrice: 799.9,
+    setupFee: 6000.0,
+    maxUsers: 999,
+    maxRegisters: 99,
+    maxBranches: 99,
+    trialDays: 14,
+    supportLevel: "Gerente de conta + SLA contratual",
+    fiscalIncluded: false,
+    ecommerceIncluded: true,
+    modules: ["all_modules", "multi_branch", "api_webhooks", "integrations"],
   },
 ];
 

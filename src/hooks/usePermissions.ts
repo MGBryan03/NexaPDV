@@ -123,7 +123,9 @@ export function usePermissions() {
     // Contexto de Plano & SuperAdmin
     isSuperadmin,
     planCode,
-    fiscalIncluded: isSuperadmin || hasMinPlan("business") || Boolean(planContext?.fiscalIncluded),
+    // Fase 40.3: fiscal não homologado não é liberado por plano; só flag
+    // explícita da empresa (e a emissão segue bloqueada no backend).
+    fiscalIncluded: Boolean(planContext?.fiscalIncluded),
     hasMinPlan,
     hasPlanPro: hasMinPlan("pro"),
     hasPlanBusiness: hasMinPlan("business"),
