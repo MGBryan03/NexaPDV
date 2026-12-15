@@ -141,28 +141,87 @@ export function canAdvertise(module: CommercialModule): boolean {
 export interface FeatureAccessContext {
   channel: ReleaseChannel;
   enabledModules: string[];
+  /** Módulos do plano contratado (allowed_modules); undefined = plano não consultado. */
+  planModules?: string[];
+  /** Licença permite operações de escrita; false (suspensa/vencida) bloqueia tudo. */
+  licenseCanWrite?: boolean;
+  /** Autorização offline explícita da empresa (companies.offline_authorized). */
+  offlineAuthorized?: boolean;
   isSuperadmin?: boolean;
 }
 
 /**
- * 40.3 — Regra de feature flag por empresa/canal. Espelhada no banco por
- * public.company_feature_enabled (migration 202612150001), para a restrição
- * valer na UI e no backend.
+ * Auditoria v1.20.0 §4.1 — identificadores canônicos únicos.
+ * O licenciamento histórico usa ids em inglês (products/sales/cash/...);
+ * o catálogo comercial usa ids em português. Toda comparação passa por
+ * esta normalização, no front e no banco (company_feature_enabled).
+ */
+export const MODULE_ALIASES: Record<string, string> = {
+  products: "estoque",
+  sales: "pdv",
+  customers: "crm",
+  cash: "caixa",
+  finance: "financeiro",
+  reports: "relatorios",
+  purchases: "compras",
+  integrations: "nexa_connect",
+  api: "nexa_connect",
+  omnichannel: "nexa_connect",
+  fiscal: "nexa_fiscal",
+  segment_ops: "operacoes",
+  commerce: "nexacommerce",
+  payments: "nexa_payments",
+  desktop: "nexa_desktop",
+  admin: "nexa_admin",
+};
+
+export function normalizeModuleId(raw: string): string {
+  const id = String(raw || "")
+    .trim()
+    .toLowerCase();
+  return MODULE_ALIASES[id] ?? id;
+}
+
+function normalizedSet(modules: string[] | undefined): Set<string> {
+  return new Set((modules ?? []).map(normalizeModuleId));
+}
+
+/**
+ * Política ÚNICA de feature flags (auditoria §4.1), espelhada no banco por
+ * public.company_feature_enabled (migrations 202612150001/2):
+ * - fiscal: ninguém, nenhum canal;
+ * - módulo desconhecido: negado (fail-closed);
+ * - licença sem escrita (suspensa/vencida): negado;
+ * - disponível: liberado se o plano contratado inclui o módulo
+ *   (planModules undefined = plano não consultado, núcleo liberado);
+ * - parcial: flag da empresa ou canal pilot, respeitando o plano
+ *   quando o módulo é controlado por plano (nexa_connect);
+ * - piloto: canal pilot E flag explícita; offline exige ainda
+ *   autorização offline explícita (offlineAuthorized);
+ * - desabilitado/aguardando homologação: negado.
  */
 export function resolveFeatureAccess(feature: string, ctx: FeatureAccessContext): boolean {
-  // Fiscal não homologado: ninguém, em nenhum canal, nem superadmin via flag.
-  if (feature === "nexa_fiscal" || feature === "fiscal") return false;
+  const id = normalizeModuleId(feature);
+  if (id === "nexa_fiscal") return false;
+  if (ctx.licenseCanWrite === false) return false;
 
-  const module = COMMERCIAL_MODULES.find((m) => m.id === feature);
-  if (!module) return ctx.enabledModules.includes(feature);
+  const module = COMMERCIAL_MODULES.find((m) => m.id === id);
+  if (!module) return false;
+
+  const enabled = normalizedSet(ctx.enabledModules);
+  const plan = ctx.planModules === undefined ? null : normalizedSet(ctx.planModules);
+  const planAllows = plan === null || plan.has(id);
 
   switch (module.status) {
     case "disponivel":
-      return true;
+      return planAllows;
     case "parcial":
-      return ctx.enabledModules.includes(feature) || ctx.channel === "pilot";
+      if (id === "nexa_connect" && !planAllows) return false;
+      return enabled.has(id) || ctx.channel === "pilot";
     case "piloto":
-      return ctx.channel === "pilot" && ctx.enabledModules.includes(feature);
+      if (ctx.channel !== "pilot" || !enabled.has(id)) return false;
+      if (id === "offline") return ctx.offlineAuthorized === true;
+      return true;
     case "desabilitado":
     case "aguardando_homologacao":
       return false;

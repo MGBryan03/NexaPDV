@@ -28,9 +28,13 @@ describe("Fase 40.2/40.3 — inventário comercial e feature flags", () => {
         false,
       );
       expect(resolveFeatureAccess(feature, { channel: "pilot", enabledModules: [] })).toBe(false);
-      expect(resolveFeatureAccess(feature, { channel: "pilot", enabledModules: [feature] })).toBe(
-        true,
-      );
+      expect(
+        resolveFeatureAccess(feature, {
+          channel: "pilot",
+          enabledModules: [feature],
+          offlineAuthorized: true,
+        }),
+      ).toBe(true);
     }
   });
 
@@ -60,5 +64,51 @@ describe("Fase 40.8 — planos preliminares sem promessa não homologada", () =>
       expect(plan.modules).not.toContain("fiscal_nfce_nfe");
       expect(plan.modules).not.toContain("offline_desktop");
     }
+  });
+});
+
+describe("Auditoria v1.20.0 §4.1 — política única front/banco", () => {
+  it("offline piloto sem autorização explícita é negado", () => {
+    expect(resolveFeatureAccess("offline", { channel: "pilot", enabledModules: ["offline"] })).toBe(
+      false,
+    );
+  });
+
+  it("módulo desconhecido é negado (fail-closed), mesmo piloto com flag", () => {
+    expect(
+      resolveFeatureAccess("modulo_inventado", {
+        channel: "pilot",
+        enabledModules: ["modulo_inventado"],
+      }),
+    ).toBe(false);
+  });
+
+  it("aliases do licenciamento histórico normalizam para o catálogo", () => {
+    const ctx = { channel: "stable" as const, enabledModules: ["cash", "finance"] };
+    expect(resolveFeatureAccess("caixa", ctx)).toBe(true);
+    expect(resolveFeatureAccess("cash", ctx)).toBe(true);
+    expect(resolveFeatureAccess("fiscal", ctx)).toBe(false);
+  });
+
+  it("plano contratado é respeitado no núcleo e no Nexa Connect", () => {
+    const semConnect = {
+      channel: "pilot" as const,
+      enabledModules: ["nexa_connect"],
+      planModules: ["pdv", "products", "cash"],
+    };
+    expect(resolveFeatureAccess("nexa_connect", semConnect)).toBe(false);
+    expect(resolveFeatureAccess("integrations", semConnect)).toBe(false);
+    expect(resolveFeatureAccess("estoque", semConnect)).toBe(true);
+    expect(resolveFeatureAccess("financeiro", semConnect)).toBe(false);
+  });
+
+  it("licença suspensa (sem escrita) bloqueia qualquer módulo", () => {
+    expect(
+      resolveFeatureAccess("pdv", {
+        channel: "pilot",
+        enabledModules: ["pdv"],
+        licenseCanWrite: false,
+      }),
+    ).toBe(false);
   });
 });

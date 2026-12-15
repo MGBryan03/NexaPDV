@@ -665,3 +665,65 @@ describe("39.10 — falhas simuladas (testável neste ambiente)", { timeout: 120
     expect(treated).toBeTruthy();
   });
 });
+
+describe("Auditoria v1.20.0 §4.1/4.2/4.3 — flags unificadas e purge protegido (SQL)", () => {
+  const feature = async (company: string, f: string) =>
+    (await one(`SELECT public.company_feature_enabled('${company}', '${f}') AS v`)).v as boolean;
+
+  it("política SQL espelha o front: núcleo, fiscal, desconhecido, desktop", async () => {
+    await asService();
+    expect(await feature(COMPANY_A, "pdv")).toBe(true);
+    expect(await feature(COMPANY_A, "cash")).toBe(true); // alias legado
+    expect(await feature(COMPANY_A, "fiscal")).toBe(false);
+    expect(await feature(COMPANY_A, "nexa_fiscal")).toBe(false);
+    expect(await feature(COMPANY_A, "modulo_inventado")).toBe(false);
+    expect(await feature(COMPANY_A, "nexa_desktop")).toBe(false);
+    // Plano essencial não inclui integrações: nexa_connect negado mesmo com flag.
+    await db.exec(
+      `UPDATE public.companies SET release_channel='pilot',
+         enabled_modules = enabled_modules || '["nexa_connect","offline","integracao_experimental"]'::jsonb
+       WHERE id='${COMPANY_A}'`,
+    );
+    expect(await feature(COMPANY_A, "nexa_connect")).toBe(false);
+    expect(await feature(COMPANY_A, "integracao_experimental")).toBe(true);
+    // Offline piloto + flag, mas sem autorização explícita: negado.
+    expect(await feature(COMPANY_A, "offline")).toBe(false);
+    await db.exec(`UPDATE public.companies SET offline_authorized=true WHERE id='${COMPANY_A}'`);
+    expect(await feature(COMPANY_A, "offline")).toBe(true);
+    // Stable nunca, mesmo autorizado.
+    await db.exec(`UPDATE public.companies SET release_channel='stable' WHERE id='${COMPANY_A}'`);
+    expect(await feature(COMPANY_A, "offline")).toBe(false);
+    expect(await feature(COMPANY_A, "integracao_experimental")).toBe(false);
+  });
+
+  it("purge preview conta sem apagar; guarded exige backup/retenção/total conferido", async () => {
+    await asService();
+    const preview = (await one(`SELECT public.purge_company_preview('${COMPANY_B}') AS v`))
+      .v as Row;
+    const total = Number(preview.total_rows_with_company_id);
+    expect(total).toBeGreaterThan(0);
+    // Nada foi apagado pelo preview.
+    expect(
+      num((await one(`SELECT count(*) AS n FROM public.companies WHERE id='${COMPANY_B}'`)).n),
+    ).toBe(1);
+    await expect(
+      db.query(`SELECT public.purge_company_guarded('${COMPANY_B}', 'teste', '', true, ${total})`),
+    ).rejects.toThrow(/backup/);
+    await expect(
+      db.query(
+        `SELECT public.purge_company_guarded('${COMPANY_B}', 'teste', 'bkp-1', false, ${total})`,
+      ),
+    ).rejects.toThrow(/reten/);
+    await expect(
+      db.query(
+        `SELECT public.purge_company_guarded('${COMPANY_B}', 'teste', 'bkp-1', true, ${total + 1})`,
+      ),
+    ).rejects.toThrow(/difere/);
+    // Empresa B intacta após tentativas recusadas; empresa A também.
+    expect(
+      num(
+        (await one(`SELECT count(*) AS n FROM public.products WHERE company_id='${COMPANY_B}'`)).n,
+      ),
+    ).toBeGreaterThan(0);
+  });
+});
