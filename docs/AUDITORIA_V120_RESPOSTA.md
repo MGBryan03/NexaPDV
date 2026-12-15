@@ -259,3 +259,10 @@ sozinhas a existência do backup).
   homologação. A correção de schema entra no plano de migração.
 - **Desktop Windows (tag v1.20.0):** falhou em "Typecheck + testes"
   no runner Windows; instalador nem gerado. Observar no próximo run.
+- **Run seguinte (`0997c73`):** Playwright E2E passou (gate segue
+  reprovando sem secrets E2E — honesto); concorrência ainda morreu
+  em ~2s (symlinks não eram a causa, ou não só) → script ganhou modo
+  Postgres externo (`PHASE39_PG_HOST`) e o workflow em `docs/ci/`
+  usa service container `postgres:16`. Suíte completa falhou de novo
+  nesse run (passou no #105 e local 391/391) — flakiness real a
+  caçar com o log do job (exige login no GitHub).

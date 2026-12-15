@@ -51,38 +51,41 @@ function check(scenario, condition, detail) {
   else results.failures.push(`${scenario}: ${detail}`);
 }
 
-rmSync(DATA_DIR, { recursive: true, force: true });
-const server = new EmbeddedPostgres({
-  // CI (run #105): o install script do @embedded-postgres/<plataforma>
-  // nem sempre cria os symlinks native/lib/*.so no runner (npm ci com
-  // cache), e o script morria em ~2s com "Missing symlink" — antes o
-  // tee mascarava (run #104 "verde" em 2s), o pipefail expôs.
-  // autoRehydrateSymlinks recria os symlinks em runtime.
-  autoRehydrateSymlinks: true,
-  databaseDir: DATA_DIR,
-  user: "postgres",
-  initdbFlags: ["-E", "UTF8", "--no-locale"],
-  password: "phase39-local-only",
-  port: PORT,
-  persistent: false,
-});
-// Sem isto, uma falha no meio deixa o Postgres filho órfão segurando a porta.
-process.on("unhandledRejection", async (error) => {
-  console.error(error);
-  await server.stop().catch(() => {});
-  process.exit(1);
-});
-await server.initialise();
-await server.start();
-await server.createDatabase("nexa39");
+// CI (runs #104/#105): o embedded-postgres morre em ~2s no runner
+// (antes o tee mascarava; o pipefail expôs; autoRehydrateSymlinks
+// não bastou). No CI usa-se o Postgres do service container do
+// GitHub Actions (PHASE39_PG_HOST definido); local, embedded.
+// Banco sempre descartável/de teste — nunca produção.
+const EXTERNAL_HOST = process.env.PHASE39_PG_HOST || "";
+let server = null;
+if (!EXTERNAL_HOST) {
+  rmSync(DATA_DIR, { recursive: true, force: true });
+  server = new EmbeddedPostgres({
+    autoRehydrateSymlinks: true,
+    databaseDir: DATA_DIR,
+    user: "postgres",
+    initdbFlags: ["-E", "UTF8", "--no-locale"],
+    password: "phase39-local-only",
+    port: PORT,
+    persistent: false,
+  });
+  // Sem isto, uma falha no meio deixa o Postgres filho órfão segurando a porta.
+  process.on("unhandledRejection", async (error) => {
+    console.error(error);
+    await server.stop().catch(() => {});
+    process.exit(1);
+  });
+  await server.initialise();
+  await server.start();
+  await server.createDatabase("nexa39");
+}
 
 const baseConfig = {
-  host: "127.0.0.1",
-  port: PORT,
-  user: "postgres",
-  initdbFlags: ["-E", "UTF8", "--no-locale"],
-  password: "phase39-local-only",
-  database: "nexa39",
+  host: EXTERNAL_HOST || "127.0.0.1",
+  port: Number(process.env.PHASE39_PG_PORT || PORT),
+  user: process.env.PHASE39_PG_USER || "postgres",
+  password: process.env.PHASE39_PG_PASSWORD || "phase39-local-only",
+  database: process.env.PHASE39_PG_DATABASE || "nexa39",
 };
 async function connect(actor) {
   const client = new pg.Client(baseConfig);
@@ -558,8 +561,10 @@ if (!SKIP_PERF) {
 for (const client of [cashierA, cashierB, svcA, svcB, user, userB, service, admin]) {
   await client.end().catch(() => {});
 }
-await server.stop();
-rmSync(DATA_DIR, { recursive: true, force: true });
+if (server) {
+  await server.stop();
+  rmSync(DATA_DIR, { recursive: true, force: true });
+}
 
 console.log(`PHASE39_RESULT ${JSON.stringify(results)}`);
 if (results.failures.length > 0) {

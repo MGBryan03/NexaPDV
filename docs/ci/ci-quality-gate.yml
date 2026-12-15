@@ -121,6 +121,21 @@ jobs:
   database:
     name: Banco isolado, Migrations, RLS, Integração & Concorrência
     runs-on: ubuntu-latest
+    # Diagnóstico CI 15/12: embedded-postgres morre em ~2s no runner;
+    # concorrência usa Postgres real do service container (descartável).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: phase39-local-only
+          POSTGRES_DB: nexa39
+        ports:
+          - 55439:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nexa39"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -144,6 +159,12 @@ jobs:
       # teste de concorrência (exit code é o do node, não o do tee).
       - name: Concorrência em PostgreSQL real (70 cenários)
         shell: bash
+        env:
+          PHASE39_PG_HOST: 127.0.0.1
+          PHASE39_PG_PORT: "55439"
+          PHASE39_PG_USER: postgres
+          PHASE39_PG_PASSWORD: phase39-local-only
+          PHASE39_PG_DATABASE: nexa39
         run: |
           set -o pipefail
           node scripts/phase39-real-pg-concurrency.mjs | tee concurrency-report.txt
