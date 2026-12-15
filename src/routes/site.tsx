@@ -500,14 +500,16 @@ function NexaCommercialSitePage() {
           </div>
           <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-4 text-xs">
             {[
-              "API & Autenticação",
-              "Frente de Caixa Web",
-              "Banco de Dados & Backup",
-              "Emissão Fiscal (NFC-e / NF-e)",
+              { name: "API & Autenticação", status: "Online", online: true },
+              { name: "Frente de Caixa Web", status: "Online", online: true },
+              { name: "Banco de Dados & Backup", status: "Online", online: true },
+              { name: "Emissão Fiscal (NFC-e / NF-e)", status: "Em homologação", online: false },
             ].map((srv) => (
-              <div key={srv} className="rounded-lg border p-2.5 flex items-center justify-between">
-                <span>{srv}</span>
-                <span className="text-emerald-500 font-semibold">Online</span>
+              <div key={srv.name} className="rounded-lg border p-2.5 flex items-center justify-between">
+                <span>{srv.name}</span>
+                <span className={srv.online ? "text-emerald-500 font-semibold" : "text-amber-500 font-semibold"}>
+                  {srv.status}
+                </span>
               </div>
             ))}
           </div>
