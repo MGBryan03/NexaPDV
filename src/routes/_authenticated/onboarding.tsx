@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { parseProductCsv, type ImportIssue } from "@/lib/import-validation";
 
 export const Route = createFileRoute("/_authenticated/onboarding")({
   component: OnboardingWizardPage,
@@ -137,6 +138,7 @@ function OnboardingWizardPage() {
 
   // Etapa 2: Importação CSV
   const [parsedProducts, setParsedProducts] = useState<CsvProductRow[]>([]);
+  const [importIssues, setImportIssues] = useState<ImportIssue[]>([]);
   const [importingProducts, setImportingProducts] = useState(false);
 
   const qc = useQueryClient();
@@ -272,34 +274,28 @@ function OnboardingWizardPage() {
     const reader = new FileReader();
     reader.onload = (event) => {
       const text = String(event.target?.result || "");
-      const lines = text
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean);
-
-      if (lines.length < 2) {
+      // Fase 40.11: prévia validada (zeros do código de barras, duplicidades,
+      // preço pt-BR, custo ausente identificado) antes de confirmar.
+      const preview = parseProductCsv(text);
+      if (preview.rows.length === 0) {
         toast.error("O arquivo CSV precisa ter cabeçalho e pelo menos 1 produto.");
         return;
       }
-
-      const separator = lines[0].includes(";") ? ";" : ",";
-      const rows: CsvProductRow[] = [];
-
-      for (let i = 1; i < lines.length; i++) {
-        const cols = lines[i].split(separator).map((c) => c.trim());
-        const name = cols[0];
-        if (!name) continue;
-        rows.push({
-          name,
-          barcode: cols[1] || "",
-          price: Number(String(cols[2] || "0").replace(",", ".")) || 0,
-          cost: Number(String(cols[3] || "0").replace(",", ".")) || 0,
-          stock: Number(String(cols[4] || "0").replace(",", ".")) || 0,
-        });
+      setParsedProducts(
+        preview.rows.map((r) => ({
+          name: r.name,
+          barcode: r.barcode,
+          price: r.price,
+          cost: r.cost ?? 0,
+          stock: r.stock,
+        })),
+      );
+      setImportIssues(preview.issues);
+      if (preview.hasErrors) {
+        toast.error("A planilha tem erros de validação. Confira a prévia antes de importar.");
+      } else {
+        toast.success(`${preview.rows.length} produto(s) lido(s) da planilha!`);
       }
-
-      setParsedProducts(rows);
-      toast.success(`${rows.length} produto(s) lido(s) da planilha!`);
     };
     reader.readAsText(file, "UTF-8");
   }
@@ -529,6 +525,18 @@ function OnboardingWizardPage() {
             </div>
           )}
 
+          {importIssues.length > 0 && (
+            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs space-y-1">
+              <div className="font-semibold">Conferência da importação</div>
+              {importIssues.slice(0, 20).map((issue, idx) => (
+                <div key={idx}>
+                  Linha {issue.line} · {issue.field}: {issue.message}
+                  {issue.severity === "erro" ? " (bloqueia a importação)" : ""}
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <Button type="button" variant="ghost" onClick={() => setStep(3)}>
               Pular importação por enquanto
@@ -536,7 +544,11 @@ function OnboardingWizardPage() {
 
             <Button
               type="button"
-              disabled={parsedProducts.length === 0 || importingProducts}
+              disabled={
+                parsedProducts.length === 0 ||
+                importingProducts ||
+                importIssues.some((i) => i.severity === "erro")
+              }
               onClick={handleConfirmImport}
               className="gap-2"
             >
