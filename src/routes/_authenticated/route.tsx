@@ -1,8 +1,15 @@
-import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-router";
+﻿import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { OfflineSyncIndicator } from "@/components/OfflineSyncIndicator";
 import { DesktopStationPanel } from "@/components/DesktopStationPanel";
+import {
+  isDemoModeActive,
+  resetDemoEnvironment,
+  exitDemoEnvironment,
+  DEMO_ROLE_PRESETS,
+  type DemoRolePreset,
+} from "@/services/demo-environment.service";
 import {
   LogOut,
   LayoutDashboard,
@@ -64,6 +71,8 @@ function AuthenticatedLayout() {
   const navigate = useNavigate();
   const { theme, toggleTheme, sidebarCollapsed, toggleSidebar } = useUiPreferences();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [demoActive, setDemoActive] = useState(() => isDemoModeActive());
+  const [demoRole, setDemoRole] = useState<DemoRolePreset["slug"]>("admin");
 
   const {
     permissions,
@@ -694,6 +703,58 @@ function AuthenticatedLayout() {
           </div>
         </header>
 
+        {demoActive && (
+          <div className="bg-amber-500/15 border-b border-amber-500/40 px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold text-amber-300">
+              <span className="inline-block w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+              <span>AMBIENTE DEMONSTRATIVO (SIMULAÇÃO) — Dados fictícios; pagamentos reais, mensagens e emissão fiscal bloqueados.</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                aria-label="Cargo demonstrativo"
+                value={demoRole}
+                onChange={(e) => {
+                  const nextRole = e.target.value as DemoRolePreset["slug"];
+                  setDemoRole(nextRole);
+                  const found = DEMO_ROLE_PRESETS.find((r) => r.slug === nextRole);
+                  toast.info(`Perfil simulado: ${found?.label ?? nextRole}`);
+                }}
+                className="rounded border border-amber-500/40 bg-slate-900 px-2 py-1 text-amber-200"
+              >
+                {DEMO_ROLE_PRESETS.map((r) => (
+                  <option key={r.slug} value={r.slug}>
+                    Cargo: {r.label}
+                  </option>
+                ))}
+              </select>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs border-amber-500/40 text-amber-200 hover:bg-amber-500/20"
+                onClick={() => {
+                  resetDemoEnvironment();
+                  toast.success("Ambiente demonstrativo reiniciado com dados fictícios limpos.");
+                }}
+              >
+                Resetar Demo
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 text-xs text-amber-200 hover:bg-amber-500/20"
+                onClick={() => {
+                  exitDemoEnvironment();
+                  setDemoActive(false);
+                  toast.info("Modo demonstrativo desativado.");
+                }}
+              >
+                Sair
+              </Button>
+            </div>
+          </div>
+        )}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto nexa-animate-in">
           {isRouteAllowed ? (
             <Outlet />
@@ -865,3 +926,4 @@ function AuthenticatedLayout() {
     </div>
   );
 }
+

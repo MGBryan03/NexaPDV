@@ -42,3 +42,22 @@ UNION ALL SELECT 'registros_financeiros', count(*) FROM public.financial_entries
 -- 6) Registros órfãos prováveis (exemplos; expandir conforme o inventário)
 -- SELECT count(*) FROM public.sale_items si
 --  LEFT JOIN public.sales s ON s.id = si.sale_id WHERE s.id IS NULL;
+
+-- 7) Relacionamentos e chaves estrangeiras (Etapa 40.4)
+SELECT tc.table_name, kcu.column_name, ccu.table_name AS foreign_table, ccu.column_name AS foreign_column
+FROM information_schema.table_constraints AS tc
+JOIN information_schema.key_column_usage AS kcu ON tc.constraint_name = kcu.constraint_name
+JOIN information_schema.constraint_column_usage AS ccu ON ccu.constraint_name = tc.constraint_name
+WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public'
+ORDER BY tc.table_name, kcu.column_name;
+
+-- 8) Campos obrigatorios sem default (risco ao migrar registros antigos)
+SELECT table_name, column_name, data_type
+FROM information_schema.columns
+WHERE table_schema = 'public' AND is_nullable = 'NO' AND column_default IS NULL
+ORDER BY table_name, column_name;
+
+-- 9) Configuracoes da empresa e plano atual (preservar acordo vigente)
+SELECT id, name, plan, subscription_status, created_at
+FROM public.companies
+ORDER BY created_at;

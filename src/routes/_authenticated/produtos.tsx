@@ -1,3 +1,4 @@
+import { parseProductCsv, type ImportPreview } from "@/lib/import-validation";
 import { parseMoneyInput } from "@/lib/money";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -389,20 +390,11 @@ function ProdutosPage20() {
     }
   }
 
-  async function handleCsvUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const count = await importCatalogFromCsvText(text);
-      toast.success(`${count} produtos importados com sucesso!`);
-      refreshAll();
-    } catch (err) {
-      toast.error(errMsg(err));
-    } finally {
-      e.target.value = "";
-    }
-  }
+  const [importCsvText, setImportCsvText] = useState("");
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
+  const [importingCsv, setImportingCsv] = useState(false);
+  async function handleCsvUpload(e: React.ChangeEvent<HTMLInputElement>) { const file = e.target.files?.[0]; if (!file) return; try { const text = await file.text(); setImportCsvText(text); setImportPreview(parseProductCsv(text, { skus: products.map((x) => x.sku).filter((v): v is string => Boolean(v)), barcodes: products.map((x) => x.barcode).filter((v): v is string => Boolean(v)) })); } catch (err) { toast.error(errMsg(err)); } finally { e.target.value = ""; } }
+  async function handleConfirmCsvImport() { if (!importPreview || importPreview.hasErrors || !importCsvText) return; setImportingCsv(true); try { const count = await importCatalogFromCsvText(importCsvText); toast.success(`${count} produtos importados!`); setImportPreview(null); setImportCsvText(""); refreshAll(); } catch (err) { toast.error(errMsg(err)); } finally { setImportingCsv(false); } }
 
   async function handleApplyInventory() {
     if (!canMoveStock) {
@@ -1397,6 +1389,7 @@ function ProdutosPage20() {
           </form>
         </DialogContent>
       </Dialog>
+      <Dialog open={Boolean(importPreview)} onOpenChange={(o) => !o && setImportPreview(null)}><DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>Confer?ncia de Importa??o (CSV)</DialogTitle></DialogHeader>{importPreview && (<div className="space-y-3 text-xs"><div className="flex gap-2"><Badge variant="outline">{importPreview.rows.length} linha(s)</Badge><Badge variant={importPreview.hasErrors ? "destructive" : "default"}>{importPreview.issues.filter((i) => i.severity === "erro").length} erro(s)</Badge><Badge variant="secondary">{importPreview.issues.filter((i) => i.severity === "aviso").length} aviso(s)</Badge></div>{importPreview.issues.length > 0 && (<div className="rounded border p-2 max-h-36 overflow-y-auto space-y-1">{importPreview.issues.map((iss, i) => (<div key={i} className={iss.severity === "erro" ? "text-destructive font-medium" : "text-amber-500"}>Linha {iss.line} [{iss.field}]: {iss.message}</div>))}</div>)}<div className="rounded border overflow-x-auto"><table className="w-full text-left"><thead><tr className="border-b bg-muted/50"><th className="p-2">Linha</th><th className="p-2">SKU</th><th className="p-2">Barras</th><th className="p-2">Nome</th><th className="p-2">Pre?o</th><th className="p-2">Custo</th><th className="p-2">Estoque</th></tr></thead><tbody>{importPreview.rows.slice(0, 30).map((r) => (<tr key={r.line} className="border-b"><td className="p-2">{r.line}</td><td className="p-2 font-mono">{r.sku || "-"}</td><td className="p-2 font-mono">{r.barcode || "-"}</td><td className="p-2">{r.name}</td><td className="p-2">R$ {r.price.toFixed(2)}</td><td className="p-2">{r.cost !== null ? `R$ ${r.cost.toFixed(2)}` : "Ausente"}</td><td className="p-2">{r.stock} {r.unit}</td></tr>))}</tbody></table></div><DialogFooter><Button type="button" variant="outline" onClick={() => setImportPreview(null)}>Cancelar</Button><Button type="button" disabled={importPreview.hasErrors || !importPreview.rows.length || importingCsv} onClick={handleConfirmCsvImport}>{importingCsv ? "Importando..." : "Confirmar Importa??o"}</Button></DialogFooter></div>)}</DialogContent></Dialog>
     </div>
   );
 }

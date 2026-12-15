@@ -1,4 +1,4 @@
-export interface DemoProduct {
+﻿export interface DemoProduct {
   id: string;
   sku: string;
   barcode: string;
@@ -233,7 +233,63 @@ export function resetDemoEnvironment(): DemoWorkspaceState {
 export function assertNotDemoProductionBlocked(operationLabel: string): void {
   if (isDemoModeActive()) {
     throw new Error(
-      `Bloqueado no Ambiente Demonstrativo: "${operationLabel}" não pode se comunicar com serviços fiscais ou financeiros de produção.`,
+      `Bloqueado no Ambiente Demonstrativo: "${operationLabel}" não pode realizar cobranças reais, enviar comunicações a clientes reais ou emitir documentos fiscais de produção.`,
     );
   }
+}
+
+export interface DemoFinancialEntry {
+  id: string;
+  kind: "income" | "expense";
+  description: string;
+  category: string;
+  amount: number;
+  paid: boolean;
+  dueDate: string;
+  isDemo: true;
+}
+
+export interface DemoRolePreset {
+  slug: "admin" | "gerente" | "operador";
+  label: string;
+  permissionsSummary: string;
+}
+
+export interface DemoOnlineOrder {
+  id: string;
+  orderNumber: string;
+  channel: "whitelabel_store" | "delivery_simulado";
+  customerName: string;
+  itemsSummary: string;
+  total: number;
+  status: "novo" | "em_preparo" | "pronto";
+  isDemo: true;
+}
+
+export const DEMO_ROLE_PRESETS: DemoRolePreset[] = [
+  { slug: "admin", label: "Administrador (Acesso Total)", permissionsSummary: "Dashboard, Financeiro, Custos, Cargos e Configurações" },
+  { slug: "gerente", label: "Gerente de Loja", permissionsSummary: "Cancelamentos, Descontos até 20%, Estoque e Compras" },
+  { slug: "operador", label: "Operador de Caixa", permissionsSummary: "PDV, Abertura/Fechamento de Caixa e Consulta Rápida" },
+];
+
+export function getDemoSimulatedExtras() {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    activeRole: "admin" as DemoRolePreset["slug"],
+    financialEntries: [
+      { id: "demo-f1", kind: "income", description: "Faturamento PDV (Simulação)", category: "Vendas", amount: 1280.5, paid: true, dueDate: today, isDemo: true },
+      { id: "demo-f2", kind: "expense", description: "Fornecedor Café & Torrefação Demo", category: "Mercadorias", amount: 420.0, paid: true, dueDate: today, isDemo: true },
+      { id: "demo-f3", kind: "expense", description: "Energia & Internet Loja Modelo", category: "Despesas Fixas", amount: 290.0, paid: false, dueDate: today, isDemo: true },
+    ] satisfies DemoFinancialEntry[],
+    onlineOrders: [
+      { id: "demo-o1", orderNumber: "WEB-901", channel: "whitelabel_store", customerName: "Lucas Ferreira (Pedido Simulado)", itemsSummary: "2x Café Especial 500g", total: 49.8, status: "novo", isDemo: true },
+      { id: "demo-o2", orderNumber: "WEB-902", channel: "delivery_simulado", customerName: "Fernanda Costa (Pedido Simulado)", itemsSummary: "1x Sanduíche Natural + 1x Suco Laranja", total: 23.4, status: "em_preparo", isDemo: true },
+    ] satisfies DemoOnlineOrder[],
+    whiteLabelPreview: {
+      storeSlug: "nexa-market-demo",
+      storeTitle: "Nexa Market & Café — Loja Virtual (SIMULAÇÃO)",
+      primaryColor: "#10b981",
+      checkoutMode: "simulated_only",
+    },
+  };
 }
