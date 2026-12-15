@@ -544,6 +544,25 @@ Deno.serve(async (req) => {
       rateHeaders,
     );
   }
+  // Auditoria v1.20.0 4.1: política única de feature flags no backend.
+  const { data: connectEnabled, error: connectError } = await supabase.rpc(
+    "company_feature_enabled",
+    { p_company_id: companyId, p_feature: "nexa_connect" },
+  );
+  if (connectError || connectEnabled !== true) {
+    await auditReject({
+      companyId,
+      apiKeyId: apiKey.id,
+      status: 403,
+      code: "FEATURE_NEXA_CONNECT_DENIED",
+      meta: { reason: connectError?.message || "FEATURE_DESABILITADA" },
+    });
+    return json(
+      { error: "Módulo Nexa Connect não habilitado para esta empresa." },
+      403,
+      rateHeaders,
+    );
+  }
   // Identidade estável da integração (38.10): integration_id sobrevive à
   // rotação da chave; rotacionar a credencial não duplica pedidos nem
   // perde a chave de idempotência anterior.

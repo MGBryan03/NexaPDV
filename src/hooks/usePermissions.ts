@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchMyPermissions } from "@/repositories/team.repository";
 import { supabase } from "@/integrations/supabase/client";
 import { resolvePermissions } from "@/lib/permissions";
+import { resolveFeatureAccess, type ReleaseChannel } from "@/lib/commercial-catalog";
 
 export type PlanTier = "essencial" | "pro" | "business" | "enterprise";
 
@@ -46,6 +47,10 @@ export function usePermissions() {
           planCode: "essencial" as PlanTier,
           fiscalIncluded: false,
           enabledModules: [] as string[],
+          releaseChannel: "stable" as ReleaseChannel,
+          planModules: [] as string[],
+          licenseCanWrite: false,
+          offlineAuthorized: false,
         };
       }
 
@@ -62,13 +67,17 @@ export function usePermissions() {
           planCode: "essencial" as PlanTier,
           fiscalIncluded: false,
           enabledModules: [] as string[],
+          releaseChannel: "stable" as ReleaseChannel,
+          planModules: [] as string[],
+          licenseCanWrite: false,
+          offlineAuthorized: false,
         };
       }
 
-      const [{ data: comp }, { data: sub }] = await Promise.all([
+      const [{ data: comp }, { data: sub }, { data: licState }] = await Promise.all([
         supabase
           .from("companies")
-          .select("plan_code, fiscal_enabled, enabled_modules")
+          .select("plan_code, fiscal_enabled, enabled_modules, release_channel, offline_authorized")
           .eq("id", profile.company_id)
           .maybeSingle(),
         supabase
@@ -76,6 +85,7 @@ export function usePermissions() {
           .select("plan_code, status")
           .eq("company_id", profile.company_id)
           .maybeSingle(),
+        supabase.rpc("get_company_license_state", { _company_id: profile.company_id }),
       ]);
 
       // plan_code/fiscal_enabled ainda não constam nos tipos gerados de companies.
@@ -83,6 +93,8 @@ export function usePermissions() {
         plan_code?: string | null;
         fiscal_enabled?: boolean | null;
         enabled_modules?: unknown;
+        release_channel?: string | null;
+        offline_authorized?: boolean | null;
       } | null;
 
       const rawPlan = sub?.plan_code || companyPlan?.plan_code || "essencial";
@@ -92,15 +104,25 @@ export function usePermissions() {
         ? (companyPlan.enabled_modules as string[])
         : [];
 
-      const fiscalIncluded = Boolean(
-        companyPlan?.fiscal_enabled || enabledModules.includes("fiscal"),
-      );
+      // Auditoria v1.20.0 4.1: fiscal negado para todos os canais pela
+      // política única, mesmo com fiscal_enabled/plano declarando.
+      const fiscalIncluded = false;
+      const lic = licState as unknown as {
+        allowed_modules?: unknown;
+        can_write_operations?: boolean;
+      } | null;
 
       return {
         isSuperadmin,
         planCode,
         fiscalIncluded,
         enabledModules,
+        releaseChannel: (companyPlan?.release_channel === "pilot"
+          ? "pilot"
+          : "stable") as ReleaseChannel,
+        planModules: Array.isArray(lic?.allowed_modules) ? (lic.allowed_modules as string[]) : [],
+        licenseCanWrite: Boolean(lic?.can_write_operations),
+        offlineAuthorized: Boolean(companyPlan?.offline_authorized),
       };
     },
     staleTime: 1000 * 10,
@@ -125,7 +147,23 @@ export function usePermissions() {
     planCode,
     // Fase 40.3: fiscal não homologado não é liberado por plano; só flag
     // explícita da empresa (e a emissão segue bloqueada no backend).
-    fiscalIncluded: Boolean(planContext?.fiscalIncluded),
+    fiscalIncluded: false,
+    // Auditoria v1.20.0 4.1 — política única de feature flags no front,
+    // espelhada no banco por company_feature_enabled.
+    releaseChannel: planContext?.releaseChannel ?? ("stable" as ReleaseChannel),
+    enabledModules: planContext?.enabledModules ?? [],
+    planModules: planContext?.planModules ?? [],
+    licenseCanWrite: Boolean(planContext?.licenseCanWrite),
+    offlineAuthorized: Boolean(planContext?.offlineAuthorized),
+    featureAccess: (feature: string) =>
+      resolveFeatureAccess(feature, {
+        channel: planContext?.releaseChannel ?? "stable",
+        enabledModules: planContext?.enabledModules ?? [],
+        planModules: planContext?.planModules ?? [],
+        licenseCanWrite: Boolean(planContext?.licenseCanWrite),
+        offlineAuthorized: Boolean(planContext?.offlineAuthorized),
+        isSuperadmin,
+      }),
     hasMinPlan,
     hasPlanPro: hasMinPlan("pro"),
     hasPlanBusiness: hasMinPlan("business"),

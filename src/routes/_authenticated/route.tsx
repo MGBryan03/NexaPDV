@@ -86,7 +86,7 @@ function AuthenticatedLayout() {
     canConfigureCompany,
     isSuperadmin: isSuperadminHook,
     planCode,
-    fiscalIncluded,
+    featureAccess,
     hasPlanPro,
     hasPlanBusiness,
     hasPlanEnterprise,
@@ -330,7 +330,9 @@ function AuthenticatedLayout() {
       url: "/pedidos-online",
       shortcut: "Alt+E",
       icon: Globe,
-      visible: effectiveSuperadmin || canSell || canMoveStock,
+      visible:
+        (demoActive || featureAccess("nexacommerce")) &&
+        (effectiveSuperadmin || canSell || canMoveStock),
     },
     {
       title: "Produtos & Estoque",
@@ -405,14 +407,14 @@ function AuthenticatedLayout() {
       url: "/integracoes",
       shortcut: "Alt+I",
       icon: Plug,
-      visible: effectiveSuperadmin || (hasPlanEnterprise && canConfigureCompany),
+      visible: featureAccess("nexa_connect") && canConfigureCompany,
     },
     {
       title: "Módulo Fiscal",
       url: "/fiscal",
       shortcut: "Alt+F",
       icon: FileCheck2,
-      visible: effectiveSuperadmin || (hasPlanBusiness && fiscalIncluded && canConfigureCompany),
+      visible: featureAccess("nexa_fiscal") && canConfigureCompany,
     },
     {
       title: "Minha Assinatura",
@@ -707,7 +709,10 @@ function AuthenticatedLayout() {
           <div className="bg-amber-500/15 border-b border-amber-500/40 px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-semibold text-amber-300">
               <span className="inline-block w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-              <span>AMBIENTE DEMONSTRATIVO (SIMULAÇÃO) — Dados fictícios; pagamentos reais, mensagens e emissão fiscal bloqueados.</span>
+              <span>
+                AMBIENTE DEMONSTRATIVO (SIMULAÇÃO) — Dados fictícios; pagamentos reais, mensagens e
+                emissão fiscal bloqueados.
+              </span>
             </div>
             <div className="flex items-center gap-2">
               <select
@@ -926,4 +931,3 @@ function AuthenticatedLayout() {
     </div>
   );
 }
-

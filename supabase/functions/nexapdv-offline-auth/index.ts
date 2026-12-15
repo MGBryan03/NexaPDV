@@ -157,24 +157,61 @@ Deno.serve(async (req: Request) => {
   }
   const companyId = String(profile.company_id);
 
-  const { data: licenseState } = await supabase.rpc("get_company_license_state", {
-    _company_id: companyId,
-  });
-  if (!licenseState?.can_write_operations) {
+  const { data: licenseState, error: licenseError } = await supabase.rpc(
+    "get_company_license_state",
+    { _company_id: companyId },
+  );
+  // Auditoria v1.20.0 4.2 fail-closed: configuração indisponível bloqueia
+  // nova autorização (autorização existente válida e venda pendente são
+  // preservadas no terminal para reconciliação).
+  if (licenseError || !licenseState?.can_write_operations) {
     return json(
       { error: "Licença da empresa vencida ou suspensa. Autorização offline não concedida." },
       403,
     );
   }
 
-  const { data: comp } = await supabase
+  const { data: comp, error: compError } = await supabase
     .from("companies")
-    .select("offline_enabled, offline_max_hours, offline_max_sales")
+    .select(
+      "offline_enabled, offline_max_hours, offline_max_sales, release_channel, offline_authorized, enabled_modules",
+    )
     .eq("id", companyId)
     .maybeSingle();
 
-  if (comp?.offline_enabled === false) {
-    return json({ error: "Modo offline desabilitado para este estabelecimento." }, 403);
+  // 4.2: offline só para piloto autorizado — canal pilot + módulo offline
+  // habilitado + autorização explícita. offline_enabled (default true)
+  // sozinho não autoriza; erro/ausência de configuração bloqueia.
+  const enabledModules: string[] = Array.isArray(comp?.enabled_modules)
+    ? comp.enabled_modules.map((m: unknown) => String(m).toLowerCase())
+    : [];
+  if (
+    compError ||
+    !comp ||
+    comp.offline_enabled === false ||
+    comp.release_channel !== "pilot" ||
+    comp.offline_authorized !== true ||
+    !enabledModules.includes("offline")
+  ) {
+    logSecurityEvent("nexapdv-offline-auth", "offline_not_authorized", {
+      companyId,
+      channel: comp?.release_channel ?? null,
+    });
+    return json(
+      {
+        error:
+          "Modo offline restrito a empresas piloto autorizadas. Autorização não concedida para este estabelecimento.",
+      },
+      403,
+    );
+  }
+  // Política única também no banco (company_feature_enabled).
+  const { data: featureEnabled, error: featureError } = await supabase.rpc(
+    "company_feature_enabled",
+    { p_company_id: companyId, p_feature: "offline" },
+  );
+  if (featureError || featureEnabled !== true) {
+    return json({ error: "Modo offline não habilitado para este estabelecimento." }, 403);
   }
 
   let roleSlug = sanitizeString(profile.role || "operador", 48);

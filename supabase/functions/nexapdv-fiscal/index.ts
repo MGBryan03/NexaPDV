@@ -168,6 +168,26 @@ Deno.serve(async (req) => {
         403,
       );
     }
+    // Auditoria v1.20.0 4.1: fiscal não homologado negado para todos os
+    // canais pela política única (company_feature_enabled), mesmo se o
+    // plano um dia declarar fiscal_included. Consulta/exportação segue.
+    const { data: fiscalEnabled, error: fiscalFeatureError } = await supabase.rpc(
+      "company_feature_enabled",
+      { p_company_id: companyId, p_feature: "nexa_fiscal" },
+    );
+    if (fiscalFeatureError || fiscalEnabled !== true) {
+      logSecurityEvent("nexapdv-fiscal", "feature_fiscal_denied", {
+        userId: actorUserId,
+        companyId,
+      });
+      return json(
+        {
+          error:
+            "Módulo fiscal ainda não homologado e desabilitado para todos os canais. Emissão/cancelamento bloqueados.",
+        },
+        403,
+      );
+    }
     if (!licState?.fiscal_included) {
       logSecurityEvent("nexapdv-fiscal", "plan_missing_fiscal", {
         userId: actorUserId,
