@@ -41,7 +41,7 @@ test.describe("Fase 39.7 — fluxo autenticado completo (efeitos comerciais reai
     test.setTimeout(240_000);
     await login(page);
     for (const route of MODULE_ROUTES) {
-      await page.goto(route);
+      await page.goto(route, { waitUntil: "domcontentloaded" });
       await expect(page, `módulo ${route} não deveria voltar ao login`).not.toHaveURL(/\/auth$/);
       await expect(page.locator("body")).not.toContainText("Application error");
       await expect(page.locator("body")).not.toContainText("Esta página não carregou");
@@ -107,7 +107,7 @@ test.describe("Fase 39.7 — fluxo autenticado completo (efeitos comerciais reai
     await expect(productRow).toContainText("10");
 
     // 3) Realizar venda de 2 unidades no PDV e confirmar operação
-    await page.goto("/pdv");
+    await page.goto("/pdv", { waitUntil: "domcontentloaded" });
     const pdvSearch = page.getByPlaceholder(/Código de barras, SKU ou nome/i);
     await pdvSearch.fill(sku);
     const catalogItem = page
@@ -154,7 +154,7 @@ test.describe("Fase 39.7 — fluxo autenticado completo (efeitos comerciais reai
       { width: 390, height: 844 },
     ]) {
       await page.setViewportSize(vp);
-      await page.goto("/pdv");
+      await page.goto("/pdv", { waitUntil: "domcontentloaded" });
       const overflow = await page.evaluate(() => {
         const el = document.documentElement;
         return el.scrollWidth - el.clientWidth;

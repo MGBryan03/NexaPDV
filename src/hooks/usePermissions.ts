@@ -117,9 +117,20 @@ export function usePermissions() {
       const rawPlan = sub?.plan_code || companyPlan?.plan_code || "essencial";
       const planCode = normalizePlanTier(rawPlan);
 
-      const enabledModules = Array.isArray(companyPlan?.enabled_modules)
+      const rawEnabledModules = Array.isArray(companyPlan?.enabled_modules)
         ? (companyPlan.enabled_modules as string[])
         : [];
+      const licAllowed = Array.isArray(
+        (licState as { allowed_modules?: unknown } | null)?.allowed_modules,
+      )
+        ? ((licState as { allowed_modules?: unknown }).allowed_modules as string[]) || []
+        : [];
+      const enabledModules =
+        rawEnabledModules.length > 0
+          ? rawEnabledModules
+          : licAllowed.filter(
+              (m) => !["nexa_fiscal", "fiscal", "offline"].includes(String(m).toLowerCase()),
+            );
 
       // Auditoria v1.20.0 4.1: fiscal negado para todos os canais/empresas
       // pela política única, mesmo com fiscal_enabled/plano declarando.

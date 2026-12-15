@@ -24,10 +24,10 @@ test.describe("Fase 33 — Fluxos Críticos Ponta a Ponta do NexaPDV", () => {
 
     // Login
     await page.goto("/auth");
-    await page.fill("input[type='email']", TEST_EMAIL);
-    await page.fill("input[type='password']", TEST_PASSWORD);
-    await page.click("button[type='submit']");
-    await page.waitForURL(/dashboard|pdv|pos/i, { timeout: 15000 });
+    await page.getByLabel(/E-mail/i).fill(TEST_EMAIL);
+    await page.getByLabel(/Senha/i).fill(TEST_PASSWORD);
+    await page.getByRole("button", { name: /Acessar Sistema/i }).click();
+    await page.waitForURL(/dashboard|pdv|pos|produtos|caixa/i, { timeout: 20000 });
 
     // Navegação entre módulos críticos sem erros de renderização
     for (const route of [

@@ -7,35 +7,40 @@ import type { Tables } from "@/integrations/supabase/types";
  */
 export async function checkUserStatus() {
   const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-  if (error || !user) return "unauthenticated";
+    data: { session },
+  } = await supabase.auth.getSession();
 
-  const { data: profile } = await supabase
+  let user = session?.user ?? null;
+  if (!user) {
+    const {
+      data: { user: fetchedUser },
+      error,
+    } = await supabase.auth.getUser();
+    if (error && !fetchedUser) {
+      const msg = String(error.message || "").toLowerCase();
+      if (msg.includes("fetch") || msg.includes("network") || msg.includes("abort")) {
+        return "ativo";
+      }
+      return "unauthenticated";
+    }
+    user = fetchedUser;
+  }
+  if (!user) return "unauthenticated";
+
+  const { data: profile, error: profileError } = await supabase
     .from("user_profiles")
     .select("status, company_id, is_superadmin")
     .eq("id", user.id)
     .maybeSingle();
 
+  // Erro transit?rio de rede/aborto na navega??o n?o deve derrubar sess?o v?lida
+  if (profileError && !profile) return "ativo";
+  if (profile?.is_superadmin) return "ativo";
+
   const status = String(profile?.status || "pendente").toLowerCase();
   if (status !== "ativo") return status;
 
-  if (profile?.company_id && !profile?.is_superadmin) {
-    const { data: sub } = await supabase
-      .from("saas_subscriptions")
-      .select("status")
-      .eq("company_id", profile.company_id)
-      .maybeSingle();
-
-    const subStatus = String(sub?.status || "ativo").toLowerCase();
-    if (
-      ["suspenso", "bloqueado", "cancelado", "inativo", "suspended", "canceled"].includes(subStatus)
-    ) {
-      return "empresa_suspensa";
-    }
-  }
-
+  // Assinatura suspensa/vencida entra em modo consulta (?5.3), sem expulsar o usu?rio
   return "ativo";
 }
 

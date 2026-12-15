@@ -112,8 +112,13 @@ function AuthenticatedLayout() {
     let profileChannel: ReturnType<typeof supabase.channel> | null = null;
 
     async function enforceActiveSession(reason?: string) {
-      const status = await checkUserStatus();
+      let status = await checkUserStatus();
       if (!active) return;
+      if (status === "unauthenticated") {
+        await new Promise((res) => setTimeout(res, 350));
+        if (!active) return;
+        status = await checkUserStatus();
+      }
       if (status !== "ativo") {
         qc.clear();
         await supabase.auth.signOut();
@@ -158,8 +163,12 @@ function AuthenticatedLayout() {
 
     const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT") {
-        qc.clear();
-        window.location.href = "/auth";
+        void supabase.auth.getSession().then(({ data }) => {
+          if (!data.session && active) {
+            qc.clear();
+            window.location.href = "/auth";
+          }
+        });
       } else if (event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
         qc.invalidateQueries({ queryKey: ["my-permissions"] });
         qc.invalidateQueries({ queryKey: ["my-company-plan-context"] });
