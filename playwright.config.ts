@@ -52,6 +52,30 @@ export default defineConfig({
   reporter: isCI ? [["list"], ["html", { open: "never" }]] : "list",
   outputDir: "test-results",
   use: {
+    // Ambientes atrás de proxy (CI/VM): Chromium não lê HTTPS_PROXY
+    // sozinho; sem isto o login falha com ERR_TUNNEL_CONNECTION_FAILED
+    // e a sessão nunca sai de /auth.
+    ...(() => {
+      const raw = process.env.HTTPS_PROXY || process.env.https_proxy;
+      if (!raw) return {};
+      try {
+        const u = new URL(raw);
+        return {
+          proxy: {
+            server: `${u.protocol}//${u.host}`,
+            bypass: "localhost,127.0.0.1",
+            ...(u.username
+              ? {
+                  username: decodeURIComponent(u.username),
+                  password: decodeURIComponent(u.password),
+                }
+              : {}),
+          },
+        };
+      } catch {
+        return { proxy: { server: raw, bypass: "localhost,127.0.0.1" } };
+      }
+    })(),
     baseURL,
     trace: "on-first-retry",
     screenshot: "only-on-failure",

@@ -492,6 +492,9 @@ beforeAll(async () => {
   `);
 
   await db.exec(readFileSync(path.join(MIGRATIONS_DIR, migration007[0]), "utf8"));
+  const migration008 = files.filter((f) => f.startsWith("202612150008"));
+  expect(migration008).toHaveLength(1);
+  await db.exec(readFileSync(path.join(MIGRATIONS_DIR, migration008[0]), "utf8"));
 }, 180_000);
 
 afterAll(async () => {
@@ -695,5 +698,79 @@ describe("banco: provisionamento e cargos (migration 202612150007)", () => {
       `UPDATE public.saas_subscriptions SET status = 'active'
         WHERE company_id = '${LEGACY_COMPANY}'`,
     );
+  });
+});
+
+describe("banco: downgrade estrito e histórico (migration 202612150008)", () => {
+  it("enterprise→essencial bloqueia integrações, preserva segment_ops e grava histórico; essencial→pro libera", async () => {
+    await asService();
+    const created = await one(
+      `INSERT INTO public.companies (name, timezone)
+       VALUES ('Empresa Downgrade', 'America/Sao_Paulo') RETURNING id`,
+    );
+    const id = created.id as string;
+    await query(
+      `UPDATE public.companies
+          SET enabled_modules = enabled_modules || '["segment_ops"]'::jsonb
+        WHERE id = '${id}'`,
+    );
+    await query(
+      `INSERT INTO public.saas_subscriptions (company_id, plan_code, status)
+       VALUES ('${id}', 'enterprise', 'active')`,
+    );
+    expect(await modulesOf(id)).toContain("integrations");
+
+    await query(
+      `UPDATE public.saas_subscriptions SET plan_code = 'essencial' WHERE company_id = '${id}'`,
+    );
+    const mods = await modulesOf(id);
+    expect(mods).toEqual([...provisioned(ESSENCIAL), "segment_ops"].sort());
+    const row = await one(`
+      SELECT public.company_feature_enabled('${id}', 'nexa_connect') AS connect,
+             public.company_feature_enabled('${id}', 'operacoes') AS operacoes,
+             public.company_feature_enabled('${id}', 'pdv') AS pdv`);
+    expect(row).toMatchObject({ connect: false, operacoes: true, pdv: true });
+
+    const history = await query(
+      `SELECT old_plan_code, new_plan_code, source FROM public.company_plan_history
+        WHERE company_id = '${id}' ORDER BY created_at, old_plan_code NULLS FIRST`,
+    );
+    expect(history).toContainEqual(
+      expect.objectContaining({
+        old_plan_code: "enterprise",
+        new_plan_code: "essencial",
+        source: "subscription_change",
+      }),
+    );
+
+    await query(
+      `UPDATE public.saas_subscriptions SET plan_code = 'pro' WHERE company_id = '${id}'`,
+    );
+    expect(await modulesOf(id)).toEqual([...provisioned(PRO), "segment_ops"].sort());
+    const row2 = await one(
+      `SELECT public.company_feature_enabled('${id}', 'nexa_connect') AS connect`,
+    );
+    expect(row2.connect).toBe(true);
+  });
+
+  it("reconciliação conserta essencial inconsistente com módulos enterprise", async () => {
+    await asService();
+    const created = await one(
+      `INSERT INTO public.companies (name, timezone)
+       VALUES ('Empresa Inconsistente', 'America/Sao_Paulo') RETURNING id`,
+    );
+    const id = created.id as string;
+    await query(
+      `INSERT INTO public.saas_subscriptions (company_id, plan_code, status)
+       VALUES ('${id}', 'essencial', 'active')`,
+    );
+    // Estado legado quebrado (downgrade anterior à 007, sync só-union).
+    await query(
+      `UPDATE public.companies
+          SET enabled_modules = '["pdv","products","integrations","api","omnichannel","fiscal","segment_ops"]'::jsonb
+        WHERE id = '${id}'`,
+    );
+    await query(`SELECT public.sync_company_plan_modules('${id}', 'essencial', NULL)`);
+    expect(await modulesOf(id)).toEqual([...provisioned(ESSENCIAL), "segment_ops"].sort());
   });
 });

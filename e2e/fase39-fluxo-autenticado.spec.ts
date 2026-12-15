@@ -25,11 +25,37 @@ const MODULE_ROUTES = [
 ] as const;
 
 async function login(page: Page) {
-  await page.goto("/auth");
-  await page.fill("#email", EMAIL);
-  await page.fill("#pw", PASSWORD);
-  await page.getByRole("button", { name: "Acessar Sistema" }).click();
-  await expect(page).not.toHaveURL(/\/auth$/, { timeout: 20_000 });
+  // Login pode cair em /auth? se o clique acontecer antes da
+  // hidratação do React (submit nativo do form). A asserção antiga
+  // not.toHaveURL(/\/auth$/) passava nesse caso e o teste seguia
+  // deslogado até travar esperando botão de tela autenticada.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page.goto("/auth", { waitUntil: "domcontentloaded" });
+    await expect(page.locator("#email")).toBeVisible({ timeout: 15_000 });
+    // Espera a hidratação do React (form com props anexadas): antes
+    // disso o clique submete o form nativo e cai em /auth? sem logar.
+    await page
+      .waitForFunction(
+        () => {
+          const el = document.querySelector("form");
+          return Boolean(el && Object.keys(el).some((k) => k.startsWith("__reactProps")));
+        },
+        undefined,
+        { timeout: 30_000 },
+      )
+      .catch(() => undefined);
+    await page.fill("#email", EMAIL);
+    await page.fill("#pw", PASSWORD);
+    await page.getByRole("button", { name: "Acessar Sistema" }).click();
+    try {
+      await page.waitForURL((url) => !url.pathname.startsWith("/auth"), {
+        timeout: 15_000,
+      });
+      return;
+    } catch {
+      if (attempt === 2) throw new Error("Login não saiu de /auth após 3 tentativas.");
+    }
+  }
 }
 
 test.describe("Fase 39.7 — fluxo autenticado completo (efeitos comerciais reais)", () => {
@@ -58,20 +84,30 @@ test.describe("Fase 39.7 — fluxo autenticado completo (efeitos comerciais reai
 
     await login(page);
 
-    // 1) Abrir caixa se ainda não houver sessão aberta
+    // 1) Abrir caixa se ainda não houver sessão aberta. Esperar a
+    // tela resolver (hidratação + queries): isVisible com timeout
+    // curto retornava false com a tela ainda carregando e o teste
+    // seguia com caixa fechado até travar no PDV.
     await page.goto("/caixa");
     const openButton = page.getByRole("button", { name: /Abrir Caixa no Terminal/i });
-    if (await openButton.isVisible({ timeout: 4_000 }).catch(() => false)) {
+    const cashOpen = page.getByText("CAIXA ABERTO");
+    await expect(openButton.or(cashOpen).first()).toBeVisible({ timeout: 30_000 });
+    if (await openButton.isVisible().catch(() => false)) {
       await openButton.click();
-      await expect(openButton).toBeHidden({ timeout: 15_000 });
+      await expect(cashOpen).toBeVisible({ timeout: 30_000 });
     }
 
     // 2) Cadastrar produto real com estoque inicial = 10 e preço = 12,50
     await page.goto("/produtos");
-    await page
-      .getByRole("button", { name: /Novo Produto/i })
-      .first()
-      .click();
+    // O botão só monta depois que permissões/plano resolvem
+    // (canManageProducts) e o FeatureGate libera; esperar a tela
+    // pronta com asserção explícita em vez de clicar no escuro.
+    await expect(page.getByRole("heading", { name: /Produtos & Estoque/i })).toBeVisible({
+      timeout: 30_000,
+    });
+    const newProductButton = page.getByRole("button", { name: /Novo Produto/i }).first();
+    await expect(newProductButton).toBeVisible({ timeout: 30_000 });
+    await newProductButton.click();
 
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
@@ -109,6 +145,7 @@ test.describe("Fase 39.7 — fluxo autenticado completo (efeitos comerciais reai
     // 3) Realizar venda de 2 unidades no PDV e confirmar operação
     await page.goto("/pdv", { waitUntil: "domcontentloaded" });
     const pdvSearch = page.getByPlaceholder(/Código de barras, SKU ou nome/i);
+    await expect(pdvSearch).toBeVisible({ timeout: 30_000 });
     await pdvSearch.fill(sku);
     const catalogItem = page
       .locator("button, [role='button']")
@@ -127,8 +164,14 @@ test.describe("Fase 39.7 — fluxo autenticado completo (efeitos comerciais reai
       .click();
     const confirmSaleBtn = page.getByRole("button", { name: /Confirmar Venda/i });
     await expect(confirmSaleBtn).toBeVisible({ timeout: 10_000 });
+    await expect(confirmSaleBtn).toBeEnabled({ timeout: 15_000 });
     await confirmSaleBtn.click();
     await expect(confirmSaleBtn).toBeHidden({ timeout: 20_000 });
+    // Venda online confirmada no servidor (não fila offline): sem
+    // isto o modal fechar não prova baixa de estoque.
+    await expect(page.locator("body")).toContainText(/Venda #\d+ confirmada/, {
+      timeout: 15_000,
+    });
 
     // 4) Consultar estoque resultante em /produtos (10 - 2 = 8) e venda em /vendas
     await page.goto("/produtos");

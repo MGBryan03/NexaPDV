@@ -102,6 +102,7 @@ function AuthenticatedLayout() {
   useEffect(() => {
     let active = true;
     let profileChannel: ReturnType<typeof supabase.channel> | null = null;
+    let planChannel: ReturnType<typeof supabase.channel> | null = null;
 
     async function enforceActiveSession(reason?: string) {
       let status = await checkUserStatus();
@@ -149,6 +150,48 @@ function AuthenticatedLayout() {
           },
         )
         .subscribe();
+
+      // Downgrade/upgrade feito pelo superadmin (outra sessão) precisa
+      // refletir no menu/rotas desta sessão na hora, sem relogar:
+      // qualquer mudança na empresa/assinatura invalida o contexto de
+      // plano e a empresa atual (antes só o cache de 10s/foco, e o
+      // enabledModules em useState nunca era relido).
+      const { data: myProfile } = await supabase
+        .from("user_profiles")
+        .select("company_id")
+        .eq("id", user.id)
+        .maybeSingle();
+      if (active && myProfile?.company_id) {
+        const invalidatePlan = () => {
+          qc.invalidateQueries({ queryKey: ["my-company-plan-context"] });
+          qc.invalidateQueries({ queryKey: ["current-company"] });
+          qc.invalidateQueries({ queryKey: ["my-permissions"] });
+          qc.invalidateQueries({ queryKey: ["my-subscription-dashboard"] });
+        };
+        planChannel = supabase
+          .channel(`company-plan-${myProfile.company_id}`)
+          .on(
+            "postgres_changes",
+            {
+              event: "UPDATE",
+              schema: "public",
+              table: "companies",
+              filter: `id=eq.${myProfile.company_id}`,
+            },
+            invalidatePlan,
+          )
+          .on(
+            "postgres_changes",
+            {
+              event: "*",
+              schema: "public",
+              table: "saas_subscriptions",
+              filter: `company_id=eq.${myProfile.company_id}`,
+            },
+            invalidatePlan,
+          )
+          .subscribe();
+      }
     }
 
     initSessionGuard();
@@ -185,6 +228,7 @@ function AuthenticatedLayout() {
       document.removeEventListener("visibilitychange", onVisibility);
       authSub.subscription.unsubscribe();
       if (profileChannel) supabase.removeChannel(profileChannel);
+      if (planChannel) supabase.removeChannel(planChannel);
     };
   }, [qc]);
 
@@ -225,6 +269,8 @@ function AuthenticatedLayout() {
       }
       return comp;
     },
+    staleTime: 1000 * 10,
+    refetchOnWindowFocus: true,
   });
   async function handleSaveConfig() {
     if (!newName.trim()) return void toast.error("O nome não pode ficar vazio");

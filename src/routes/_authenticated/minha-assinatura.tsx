@@ -226,6 +226,8 @@ function MinhaAssinaturaPage() {
       });
       toast.success("Fatura gerada! Confira abaixo na lista de cobranças.");
       qc.invalidateQueries({ queryKey: ["my-subscription-dashboard"] });
+      qc.invalidateQueries({ queryKey: ["my-company-plan-context"] });
+      qc.invalidateQueries({ queryKey: ["current-company"] });
     } catch (e) {
       toast.error((e as Error).message);
     } finally {

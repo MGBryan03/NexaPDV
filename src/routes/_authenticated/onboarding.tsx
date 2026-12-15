@@ -216,12 +216,26 @@ function OnboardingWizardPage() {
     setSavingStore(true);
     try {
       const segDef = getSegmentDefinition(segment);
+      // enabled_modules é provisionado pelo plano (banco); o segmento
+      // só concede/remove segment_ops. Sobrescrever com defaultModules
+      // apagava módulos do plano (settings/team/integrations).
+      const { data: current } = await supabase
+        .from("companies")
+        .select("enabled_modules")
+        .eq("id", companyId)
+        .maybeSingle();
+      const currentModules = Array.isArray(current?.enabled_modules)
+        ? (current.enabled_modules as string[])
+        : [];
+      const nextModules = segDef.defaultModules.includes("segment_ops")
+        ? Array.from(new Set([...currentModules, "segment_ops"]))
+        : currentModules.filter((m) => m !== "segment_ops" && m !== "operacoes");
       const { error } = await supabase
         .from("companies")
         .update({
           name: storeName.trim(),
           business_segment: segDef.id,
-          enabled_modules: segDef.defaultModules,
+          enabled_modules: nextModules,
           phone: phone.trim(),
           pix_key: pixKey.trim(),
           address: address.trim(),
@@ -240,6 +254,8 @@ function OnboardingWizardPage() {
 
       markMilestonesDone([1, 2, 3, 8, 9]);
       qc.invalidateQueries({ queryKey: ["receipt-settings"] });
+      qc.invalidateQueries({ queryKey: ["current-company"] });
+      qc.invalidateQueries({ queryKey: ["my-company-plan-context"] });
       toast.success("Segmento, dados da loja, pagamentos e impressora configurados!");
       setStep(2);
     } catch (err) {

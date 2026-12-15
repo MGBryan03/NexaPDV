@@ -65,11 +65,23 @@ export async function updateCompanySegmentConfig(
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
 
+  // enabled_modules é do plano (banco); segmento só mexe em segment_ops.
+  const { data: current } = await supabase
+    .from("companies")
+    .select("enabled_modules")
+    .eq("id", companyId)
+    .maybeSingle();
+  const currentModules = Array.isArray(current?.enabled_modules)
+    ? (current.enabled_modules as string[])
+    : [];
+  const nextModules = enabledModules.includes("segment_ops")
+    ? Array.from(new Set([...currentModules, "segment_ops"]))
+    : currentModules.filter((m) => m !== "segment_ops" && m !== "operacoes");
   const { error } = await supabase
     .from("companies")
     .update({
       business_segment: segment,
-      enabled_modules: enabledModules,
+      enabled_modules: nextModules,
     })
     .eq("id", companyId);
 

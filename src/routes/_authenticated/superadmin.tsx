@@ -390,16 +390,34 @@ function SuperAdminPage() {
         contractAddress: editContractAddress,
       });
       const segDef = getSegmentDefinition(editSegment);
+      // enabled_modules é provisionado pelo plano no banco (downgrade
+      // remove, upgrade adiciona); segmento só concede/remove
+      // segment_ops, sem apagar módulos do plano.
+      const { data: compNow } = await supabase
+        .from("companies")
+        .select("enabled_modules")
+        .eq("id", selectedCompany.id)
+        .maybeSingle();
+      const currentModules = Array.isArray(compNow?.enabled_modules)
+        ? (compNow.enabled_modules as string[])
+        : [];
+      const nextModules = segDef.defaultModules.includes("segment_ops")
+        ? Array.from(new Set([...currentModules, "segment_ops"]))
+        : currentModules.filter((m) => m !== "segment_ops" && m !== "operacoes");
       const { error: segError } = await supabase
         .from("companies")
         .update({
           business_segment: segDef.id,
+          enabled_modules: nextModules,
         })
         .eq("id", selectedCompany.id);
 
       if (segError) throw new Error(segError.message);
       toast.success(`Licença de ${selectedCompany.name} atualizada e auditada!`);
       qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
+      qc.invalidateQueries({ queryKey: ["my-company-plan-context"] });
+      qc.invalidateQueries({ queryKey: ["current-company"] });
+      qc.invalidateQueries({ queryKey: ["my-subscription-dashboard"] });
       setSelectedCompany(null);
     } catch (e) {
       toast.error((e as Error).message);

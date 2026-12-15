@@ -50,7 +50,10 @@ export async function assertFeatureAccess(
     fn: string,
     args: Record<string, unknown>,
   ) => Promise<{ data: unknown; error: { message: string } | null }>;
-  const { data, error } = await rpc("company_feature_enabled", {
+  // .call(supabase): rpc usa this.rest internamente; chamar a função
+  // solta quebrava todo checkout com "Cannot read properties of
+  // undefined (reading 'rest')" e a venda nunca chegava ao servidor.
+  const { data, error } = await rpc.call(supabase, "company_feature_enabled", {
     p_company_id: companyId,
     p_feature: module,
   });

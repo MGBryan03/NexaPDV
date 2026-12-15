@@ -182,6 +182,9 @@ export function usePermissions() {
     },
     staleTime: 1000 * 10,
     refetchOnWindowFocus: true,
+    // Rede de segurança do realtime: troca de plano em outra sessão
+    // reflete em no máximo 30s mesmo se o canal cair.
+    refetchInterval: 1000 * 30,
   });
 
   const isSuperadmin = Boolean(planContext?.isSuperadmin);
