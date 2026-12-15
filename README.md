@@ -23,6 +23,14 @@ A plataforma é desenvolvida e mantida por **Miguel Bryan Silva de Oliveira**.
 
 ---
 
+## Release comercial (Fase 40)
+
+Candidata comercial com catálogo oficial de módulos, feature flags
+stable/pilot e planos preliminares em `docs/FASE40-UNIDADE1-CATALOGO-FLAGS-PLANOS.md`,
+`docs/FASE40-UNIDADE2-MIGRACAO-DEMO-IMPORTACAO.md` e
+`docs/FASE40-UNIDADE3-PILOTO-PUBLICACAO-PRONTIDAO.md`. Fiscal e pagamento
+automático não são anunciados até homologação.
+
 ## Objetivos
 
 - Simplificar as operações comerciais.

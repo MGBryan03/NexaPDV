@@ -1,3 +1,10 @@
+## Fase 40 — Release comercial (candidata)
+- Catálogo comercial oficial com status por módulo e feature flags stable/pilot (fiscal desabilitado para todos os canais até homologação).
+- Planos preliminares alinhados (Essencial a Enterprise Integrado), sem promessa de fiscal/offline não homologados; acordo vigente preservado.
+- Importação de produtos validada com prévia (duplicidades e conflitos bloqueiam, sem sobrescrever em silêncio).
+- Roteiros de migração Hostinger, recuperação, implantação, suporte, piloto e publicação preparados; produção não alterada sem autorização explícita.
+- Classificação de prontidão: aprovado para piloto acompanhado (docs/FASE40-UNIDADE3-PILOTO-PUBLICACAO-PRONTIDAO.md).
+
 ## — Infraestrutura, Governança, Segurança & Operação em Produção
 - **Separação de Ambientes:** Criação de `src/lib/env.ts` com isolamento explícito entre `development`, `staging` e `production`, aviso visual em ambientes não-produtivos e templates `.env.example`, `.env.staging.example` e `.env.production.example`.
 - **Fonte Oficial de Banco de Dados:** Consolidação do esquema completo (47 tabelas e 39 RPCs) em `supabase/migrations/202612040001_baseline_schema_v1_20.sql` e sincronização integral de `src/integrations/supabase/types.ts`.
