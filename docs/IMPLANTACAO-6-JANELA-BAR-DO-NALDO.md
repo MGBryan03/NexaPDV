@@ -49,7 +49,7 @@ passo indicado.
 
 | Quando | Passo |
 |---|---|
-| T−60 | Conferir pré-requisitos: backup validado + restore isolado OK, scripts incrementais homologados, build oficial gerado, `release:check` aprovado, deployment anterior guardado, lista das 8 empresas de teste conferida. Qualquer item falho = **adiar a janela**, avisar o cliente. |
+| T−60 | Conferir pré-requisitos: backup validado + restore isolado OK, scripts incrementais homologados, build oficial gerado, `release:check` aprovado, artefato/configuração do frontend legado preservados (sexta), lista das 8 empresas de teste conferida. Qualquer item falho = **adiar a janela**, avisar o cliente. |
 | T−30 | Avisar o estabelecimento (texto §Comunicação): início em 30 min, sistema indisponível durante a janela, nada a fazer do lado deles. |
 | T−10 | Última conferência: ninguém operando o PDV, caixa do dia fechado/conferido pelo cliente, anotações de saldos (estoque de itens-chave, caixa) para reconciliação. |
 | **T0** | Início. Registrar horário exato (`T_CUTOVER`) e congelar operação: ninguém vende no sistema até a liberação. |
@@ -58,7 +58,7 @@ passo indicado.
 | T+20 | Provisionar o Bar do Naldo exatamente no plano **Essencial (R$ 100/mês)** e criar a **conta superadmin oficial nova**; trocar todas as credenciais (decisão pendente de execução, ver abaixo). Conferir `platform_staff`: só UUIDs autorizados. |
 | T+30 | Publicar as 4 Edge Functions reais no oficial e configurar segredos por nome (item 4, §5); reconfigurar agendamento da outbox e conferir HTTP 200. |
 | T+35 | **Preservar o legado isolado** (4.1): conferir `legado_oficial` revogado de anon/authenticated/service_role e empresas de teste fora do modelo novo. **Não** rodar o passo 50 nem excluir nada no sábado. |
-| T+40 | Publicar o build oficial na Hostinger (Node/Nitro), domínio `nexapdv.tech`, HTTPS e `/api/health` 200 (item 4, §6). |
+| T+40 | Publicar o build oficial na Hostinger (Node/Nitro) e **só agora** apontar o DNS de `nexapdv.tech`/`www` para a VPS (nunca na sexta: o atalho do Naldo cairia no app novo contra o banco ainda legado; até aqui o domínio serve o sistema antigo), HTTPS, `www` redirecionando para o apex e `/api/health` 200 (item 4, §6; roteiro VPS §1/§5). |
 | T+45 | Smoke test do responsável: login superadmin, login do estabelecimento, plano Essencial conferido (sem Dashboard/relatórios/financeiro/CRM/compras/integrações), fiscal invisível ao cliente. |
 | T+55 | Checklist de validação pós-virada completo (abaixo), com venda de teste controlada. |
 | T+75 | **Ponto de decisão**: tudo verde → liberar para o cliente e monitorar. Falha crítica sem correção homologada → rollback (abaixo), sem insistir na janela. |
@@ -98,8 +98,14 @@ Com usuário real do estabelecimento (não só superadmin):
 Critério: falha crítica de login, caixa, venda, estoque ou dados
 históricos sem correção homologada dentro da janela.
 
-1. Voltar o frontend ao deployment anterior na Hostinger
-   imediatamente (item 4, §7).
+1. Frontend: o symlink de releases só alterna **entre releases
+   novas**. Voltar ao sistema antigo exige o par junto, operação
+   congelada: banco legado restaurado funcionalmente (item 4
+   abaixo) **e** frontend legado republicado do artefato/
+   configuração preservados na sexta, com o DNS de volta ao destino
+   registrado na sexta se ele mudou — nunca frontend legado contra
+   banco novo nem frontend novo contra banco legado (item 4, §7;
+   roteiro VPS §6).
 2. Banco: script corretivo homologado sobre cópia isolada,
    **preservando transações novas** criadas após a virada — nunca
    restaurar o backup pré-virada por cima apagando operação
@@ -188,9 +194,18 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
       fora do git) e lista de UUIDs de teste conferida.
 - [ ] 3. Integração GitHub → Supabase oficial desativada no painel.
 - [ ] 4. SSH da VPS funcionando e snapshot pré-instalação criado.
-- [ ] 5. DNS/TTL de `nexapdv.tech` conferidos.
-- [ ] 6. Node 22 + Caddy + firewall + systemd no ensaio; health 200.
-- [ ] 7. Build de ensaio com `release:check` verde; hash registrado.
+- [ ] 5. DNS atual de `nexapdv.tech`/`www` registrado (destino do
+      rollback), TTL baixado para 300s e registro novo só preparado:
+      **não apontar para a VPS na sexta** (só no T+40 de sábado);
+      backup do artefato/configuração do frontend legado preservado.
+- [ ] 6. Node 22 + Caddy + firewall + systemd no ensaio oficial
+      acessado pelo túnel SSH (`127.0.0.1:3000`, sem DNS público):
+      health 200, `/auth`, faixa de dev ausente — não prova login
+      contra o banco oficial ainda legado.
+- [ ] 7. Build oficial de ensaio com `release:check` verde e hash
+      registrado + ensaio autenticado separado contra homologação/
+      dev isolado (nunca o oficial legado), com variáveis/artefatos
+      separados e proibição de misturar os dois.
 - [ ] 8. Backup recente + restore de prova + harness da cópia
       (incl. rollback funcional) verdes.
 - [ ] 9. Superadmin oficial novo e troca de credenciais preparados;
@@ -218,8 +233,10 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
       empresas de teste fora do modelo novo, nada excluído.
 - [ ] 23. Edge Functions publicadas; segredos oficiais por nome.
 - [ ] 24. Outbox agendada e HTTP 200 conferido.
-- [ ] 25. Deploy na VPS com artefato de hash conferido; restart OK.
-- [ ] 26. DNS/HTTPS no domínio; `/api/health` 200.
+- [ ] 25. Deploy na VPS com o artefato **oficial** de hash
+      conferido (nunca o de homologação); restart OK.
+- [ ] 26. DNS apontado para a VPS só agora (T+40); HTTPS no
+      domínio, `www` → apex, `/api/health` 200.
 - [ ] 27. Smoke login superadmin.
 - [ ] 28. Login do Naldo: menu só Essencial, fiscal invisível.
 - [ ] 29. Abertura de caixa + venda de teste controlada +

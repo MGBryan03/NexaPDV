@@ -85,26 +85,78 @@ Objetivo: sábado ser só execução, nenhuma descoberta.
       configurada (preferido) ou senha guardada fora do chat.
 - [ ] **Snapshot da VPS** criado no painel Hostinger (hPanel → VPS →
       Snapshots) **antes** de qualquer instalação. Anotar data/hora.
-- [ ] **DNS** conferido: `nexapdv.tech` (e `www`, se usado)
-      apontando para o IP da VPS ou pronto para apontar no sábado;
-      TTL baixo (300s) já na sexta para a troca propagar rápido.
-      Conferir com `dig +short nexapdv.tech`.
+- [ ] **DNS — sexta NÃO aponta para a VPS.** Conferência de Miguel:
+      registrar onde `nexapdv.tech` e `www.nexapdv.tech` apontam
+      **hoje** (tipo/valor/TTL atuais, via `dig nexapdv.tech` e
+      `dig www.nexapdv.tech`; anotar fora do git se preferir) — é o
+      destino do rollback de DNS. Na sexta só **baixar o TTL para
+      300s** e deixar o registro novo (apex + `www` → IP da VPS)
+      preparado, **sem publicar**. O apontamento só acontece no
+      **T+40 de sábado**, depois da migração (T+10–T+35): apontar na
+      sexta faria o atalho do Naldo abrir o app novo contra o banco
+      ainda legado, com login/fluxo quebrados em plena operação.
+      Até o T+40 o domínio continua servindo o sistema antigo.
 - [ ] **Recursos**: `free -h`, `df -h`, `nproc` registrados;
       decisão build fora/dentro da VPS tomada pelo critério acima.
 - [ ] **Integração GitHub → Supabase oficial desativada** no painel
       do projeto oficial (confirmar visualmente; a API não expõe o
       interruptor). Sem isso, **não** fazer push no sábado.
-- [ ] **Build de ensaio** com variáveis oficiais: `release:check`
-      verde + `npm run build` gerando `.output/`; registrar commit,
-      SHA-256 do artefato e tempo de build.
-- [ ] **Faixa de desenvolvimento ausente** no build de ensaio com
-      variáveis oficiais (`VITE_APP_ENV=production`): abrir o ensaio
-      e confirmar que não há faixa amarela de ambiente. Faixa
-      presente = build errado, não seguir para sábado com ele.
-- [ ] **Deploy de ensaio na VPS** (passos 2–4) com o site ainda
-      **não** apontado para o público (acesso por IP/hosts local):
-      `/api/health` 200 e `/auth` carregando. O sistema antigo do
-      Naldo continua no ar intocado até o T0.
+- [ ] **Backup do frontend legado atual** (antes de instalar ou
+      sobrescrever qualquer coisa): copiar os arquivos e a
+      configuração do site atual da Hostinger — onde quer que ele
+      esteja hoje, mesma VPS ou hospedagem atual (arquivos,
+      regras/`.htaccess` se houver, configuração do painel e nomes
+      das variáveis, versão/commit se existir) — para pasta com
+      timestamp no computador do Miguel e cópia em
+      `/srv/nexapdv/shared/legado-<AAAA-MM-DD-HHMM>/`; registrar
+      SHA-256 e o passo a passo de republicação. É esse artefato,
+      e não o snapshot da VPS (que só guarda o estado da VPS antes
+      da instalação), que permite voltar ao sistema antigo (§6).
+      Nenhum segredo real no git/chat.
+- [ ] **Build de ensaio oficial** com variáveis oficiais:
+      `release:check` verde + `npm run build` gerando `.output/`;
+      registrar commit, tempo de build e SHA-256 do artefato
+      nomeado `nexapdv-output-oficial-<commit>.tgz`.
+- [ ] **Deploy de ensaio oficial na VPS** (passos 2–4), acessado
+      **sem DNS público, pelo túnel SSH** (método padrão): no
+      computador do Miguel, `ssh -L 3000:127.0.0.1:3000
+      <usuario>@<IP_DA_VPS>` e, com o túnel aberto, abrir
+      `http://127.0.0.1:3000` no navegador e conferir
+      `curl -s http://127.0.0.1:3000/api/health` (200) e `/auth`
+      carregando. A porta 3000 continua só em loopback, sem abrir
+      no firewall. Alternativas apenas se Miguel tiver controle de
+      DNS e quiser: `curl --resolve nexapdv.tech:80:<IP_DA_VPS>
+      http://nexapdv.tech/api/health` (prova só o Caddy em HTTP; o
+      certificado HTTPS ainda não existe antes do DNS de sábado) ou
+      subdomínio de homologação apontado para a VPS (fica público:
+      restringir o acesso e remover depois). Nenhuma substitui o
+      túnel como prova padrão. O sistema antigo do Naldo continua
+      no ar intocado até o T+40.
+- [ ] **Faixa de desenvolvimento ausente** nesse ensaio oficial
+      (`VITE_APP_ENV=production`), vista pelo túnel: sem faixa
+      amarela de ambiente. Faixa presente = build errado, não
+      seguir para sábado com ele.
+- [ ] **O que o ensaio oficial de sexta prova / não prova.** Prova:
+      systemd sobe e reinicia, `/api/health` 200, `/auth` e assets
+      carregam, faixa ausente, hash do artefato oficial. **Não**
+      prova login nem fluxo: o banco oficial ainda está no schema
+      legado pré-migração, então login no ensaio oficial deve
+      falhar — é o esperado, não é defeito do build. Não tentar a
+      credencial do Naldo nem criar usuário no oficial na sexta.
+      Também não prova HTTPS/domínio (só no T+40).
+- [ ] **Ensaio autenticado de sexta, separado, contra
+      homologação/dev isolado** (nunca o oficial legado): build
+      próprio com as variáveis do projeto de homologação/dev,
+      rodando no computador do Miguel (padrão, fora da VPS), login
+      com usuário de teste desse projeto e fluxo básico conferido
+      (login, menu do plano, caixa/venda de teste/cancelamento com
+      dados de teste). Nesse build a faixa de dev/homologação
+      presente é o esperado. Variáveis, pasta e artefato
+      (`nexapdv-output-homologacao-<commit>.tgz`, hash próprio)
+      totalmente separados dos oficiais: **proibido** renomear,
+      reaproveitar ou subir o artefato de homologação como oficial
+      — sábado usa só o artefato oficial de hash conferido (ou
+      rebuild oficial se o commit mudar, repetindo os ensaios).
 - [ ] **Backup do oficial** mais recente validado (já feito na
       preparação) e plano do backup final do sábado (T+5 do item 6).
 - [ ] **Naldo avisado**: sábado cedo, sistema indisponível ~1h20,
@@ -169,26 +221,28 @@ a partir do commit aprovado:
 npm ci
 npm run release:check        # obrigatório; se falhar, parar
 npm run build                # gera .output/
-tar -czf nexapdv-output.tgz .output
-sha256sum nexapdv-output.tgz # registrar o hash
+tar -czf nexapdv-output-oficial-<commit>.tgz .output
+sha256sum nexapdv-output-oficial-<commit>.tgz # registrar o hash
 ```
 
 Envio e ativação na VPS (releases numeradas = rollback rápido):
 
 ```bash
 # No computador
-scp nexapdv-output.tgz <usuario>@<IP_DA_VPS>:/tmp/
+scp nexapdv-output-oficial-<commit>.tgz <usuario>@<IP_DA_VPS>:/tmp/
 
 # Na VPS
 sudo mkdir -p /srv/nexapdv/releases/<AAAA-MM-DD-HHMM>
-sudo tar -xzf /tmp/nexapdv-output.tgz -C /srv/nexapdv/releases/<AAAA-MM-DD-HHMM>
+sudo tar -xzf /tmp/nexapdv-output-oficial-<commit>.tgz -C /srv/nexapdv/releases/<AAAA-MM-DD-HHMM>
 sudo chown -R nexapdv:nexapdv /srv/nexapdv/releases/<AAAA-MM-DD-HHMM>
 sudo ln -sfn /srv/nexapdv/releases/<AAAA-MM-DD-HHMM> /srv/nexapdv/current
 ls /srv/nexapdv/current/.output/server/index.mjs   # precisa existir
 ```
 
-- [ ] Release anterior **nunca** apagada na janela (é o rollback).
-- [ ] Hash do artefato enviado confere com o registrado no build.
+- [ ] Release anterior **nunca** apagada na janela (rollback entre
+      releases novas, §6 — não volta ao sistema antigo).
+- [ ] Hash do artefato **oficial** enviado confere com o registrado
+      no build oficial; artefato de homologação nunca entra aqui.
 
 ## 4. Serviço systemd + Caddy · ~15 min (uma vez)
 
@@ -225,24 +279,55 @@ journalctl -u nexapdv -n 50 --no-pager     # logs do serviço
 ```
 
 `/etc/caddy/Caddyfile` (HTTPS automático via Let's Encrypt —
-exige DNS já apontando para a VPS e portas 80/443 abertas):
+exige DNS apontando para a VPS e portas 80/443 abertas, ou seja,
+só emite certificado a partir do T+40 de sábado). Domínio
+canônico = **apex**; `www` só redireciona para ele:
 
 ```
-nexapdv.tech, www.nexapdv.tech {
+www.nexapdv.tech {
+    redir https://nexapdv.tech{uri} permanent
+}
+
+nexapdv.tech {
     reverse_proxy 127.0.0.1:3000
     encode gzip
 }
 ```
 
+Na sexta: escrever o arquivo e validar a sintaxe
+(`sudo caddy validate --config /etc/caddy/Caddyfile`); a tentativa
+de emissão de certificado falhar antes do DNS de sábado é
+esperado — não perseguir esse erro, o ensaio de sexta é pelo túnel
+SSH (§1), sem passar pelo Caddy. No T+40, após apontar o DNS:
+
 ```bash
 sudo systemctl reload caddy
 curl -sI https://nexapdv.tech/api/health   # esperado: 200
+curl -sI https://www.nexapdv.tech/         # esperado: 308 -> apex
+```
+
+Backup versionado da configuração (sexta e antes de qualquer
+alteração): copiar `Caddyfile` e `nexapdv.service` para
+`/srv/nexapdv/shared/config/<AAAA-MM-DD-HHMM>/` e para o computador
+do Miguel, com SHA-256 registrado (nenhum segredo nesses arquivos;
+voltar = copiar de volta + `daemon-reload`/`reload caddy`).
+
+Limite do journal na KVM1 (`/etc/systemd/journald.conf.d/nexapdv.conf`,
+depois `sudo systemctl restart systemd-journald` e conferir
+`journalctl --disk-usage`):
+
+```ini
+[Journal]
+SystemMaxUse=500M
+MaxRetentionSec=14day
 ```
 
 - [ ] Node escuta **só** em `127.0.0.1:3000` (não exposto direto).
 - [ ] `systemctl restart nexapdv` volta sozinho e `/api/health`
       responde — testar no ensaio de sexta, não no sábado.
-- [ ] Certificado HTTPS válido no domínio (cadeado no navegador).
+- [ ] Certificado HTTPS válido no domínio (cadeado no navegador) —
+      só conferível no sábado, após o DNS do T+40; na sexta vale a
+      validação de sintaxe do `Caddyfile` e o ensaio pelo túnel.
 
 ## 5. Sequência da janela — sábado 19/12 cedo
 
@@ -259,7 +344,7 @@ T0 = início combinado com o bar fechado. Janela total ~80 min.
 | T+20 | Bar do Naldo provisionado no **Essencial**; superadmin oficial novo criado; credenciais trocadas; `platform_staff` conferido (só autorizados). |
 | T+30 | Edge Functions oficiais publicadas (`nexapdv-api`, `nexapdv-fiscal`, `nexapdv-offline-auth`, `nexapdv-outbox-processor`) + segredos por nome (IMPLANTACAO-4 §5); outbox agendada e HTTP 200 conferido. |
 | T+35 | Preservar o **legado isolado e revogado** (4.1); empresas de teste fora do modelo novo. **Não** excluir nada nem rodar o passo 50 no sábado. |
-| T+40 | **Deploy na VPS**: artefato final (passo 3), `systemctl restart nexapdv`, DNS já apontado, `https://nexapdv.tech/api/health` 200. |
+| T+40 | **Deploy na VPS + DNS só agora**: artefato oficial final (passo 3), `systemctl restart nexapdv` e **só neste momento** publicar o DNS de `nexapdv.tech` e `www` para a VPS (nunca na sexta — §1); aguardar a propagação (TTL 300s), `systemctl reload caddy` para emitir o certificado, `https://nexapdv.tech/api/health` 200 e `www` redirecionando para o apex. Até aqui o domínio servia o sistema antigo. |
 | T+45 | Smoke do responsável: login superadmin, login do Naldo, menu só Essencial (sem Dashboard/financeiro/CRM/compras/integrações/fiscal) e **faixa de desenvolvimento ausente em `nexapdv.tech`** (build com `VITE_APP_ENV=production`). |
 | T+55 | Checklist de validação do item 6 (caixa, venda de teste, cancelamento, estoque, histórico preservado). |
 | T+75 | **Decisão**: verde → liberar e monitorar; falha crítica → rollback (passo 6). |
@@ -273,18 +358,28 @@ Dispara rollback: login do estabelecimento impossível, venda não
 fecha, estoque/histórico divergente, `/api/health` fora do ar sem
 correção rápida, ou qualquer perda de dado detectada.
 
-1. **Frontend/VPS** (minutos): apontar o symlink para a release
-   anterior e reiniciar —
+1. **Frontend novo → release nova anterior** (minutos): apontar o
+   symlink para a release anterior e reiniciar —
    `sudo ln -sfn /srv/nexapdv/releases/<ANTERIOR> /srv/nexapdv/current && sudo systemctl restart nexapdv`.
-   Se o problema for a VPS inteira, restaurar o snapshot do painel
-   Hostinger (passo 1) — por isso ele é pré-requisito.
-2. **Banco**: rollback funcional completo homologado na cópia
-   (`90-rollback-copia.sql`). Cenário A (antes de novas operações):
-   restaurar o legado integral. Cenário B (após novas vendas):
-   preservar/reconciliar as transações novas antes de recuperar —
-   **nunca** restaurar o backup pré-virada por cima do oficial.
-3. **Edge Functions**: republicar a versão anterior das afetadas.
-4. Registrar horário, motivo, transações do período e
+   O symlink só alterna **entre releases novas**; ele **não** volta
+   ao sistema antigo, que não vive em `releases/`.
+2. **Voltar ao sistema antigo** exige o par junto, com a operação
+   congelada e o Naldo avisado: (a) banco legado restaurado
+   funcionalmente pelo rollback homologado (`90-rollback-copia.sql`;
+   cenário A antes de novas operações = legado integral, cenário B
+   após novas vendas = preservar/reconciliar as transações novas
+   antes — **nunca** restaurar o backup pré-virada por cima do
+   oficial); (b) frontend legado republicado a partir do artefato/
+   configuração preservados na sexta (§1), com o DNS de volta ao
+   destino registrado na sexta, se ele tiver mudado. Nunca liberar
+   frontend legado contra banco novo nem frontend novo contra banco
+   legado restaurado: troca-se o par e só então libera, conferindo
+   login e uma operação no sistema antigo.
+3. **Snapshot da VPS** só para desastre da VPS inteira: restaurar
+   apaga releases/configuração posteriores ao snapshot e **não**
+   substitui o backup do frontend legado nem o rollback do banco.
+4. **Edge Functions**: republicar a versão anterior das afetadas.
+5. Registrar horário, motivo, transações do período e
    reconciliação; comunicar o Naldo (textos no item 6).
 
 ## 7. Checklist final marcável
@@ -295,11 +390,16 @@ sábado 20, domingo 8, segunda 7) com campos de registro estão em
 sem duplicar aqui. Resumo VPS abaixo.
 
 **Sexta**
-- [ ] SSH, snapshot da VPS, DNS/TTL, recursos registrados
+- [ ] SSH, snapshot da VPS, recursos registrados; DNS atual
+      registrado e TTL em 300s, **sem apontar para a VPS**
+- [ ] Backup do frontend/configuração legados preservado + hash
 - [ ] Integração GitHub→oficial desativada (painel)
-- [ ] Node 22 + Caddy + firewall instalados; serviço no ar no ensaio
-- [ ] Build de ensaio + `release:check` verdes; hash registrado;
-      faixa de desenvolvimento ausente no ensaio (produção)
+- [ ] Node 22 + Caddy + firewall + limite do journal instalados;
+      backup versionado de `Caddyfile`/unit guardado
+- [ ] Ensaio oficial pelo túnel SSH: health 200, `/auth`, faixa
+      ausente (não prova login contra o banco legado)
+- [ ] Ensaio autenticado separado em homologação/dev isolado;
+      artefatos oficial × homologação sem mistura, hashes próprios
 - [ ] Naldo avisado da janela de sábado
 
 **Sábado**
@@ -309,8 +409,9 @@ sem duplicar aqui. Resumo VPS abaixo.
 - [ ] Essencial provisionado; superadmin novo; credenciais trocadas
 - [ ] Edge Functions + segredos; outbox HTTP 200
 - [ ] Legado isolado/revogado preservado (nada excluído no sábado)
-- [ ] Deploy VPS + HTTPS + `/api/health` 200; faixa de
-      desenvolvimento ausente em `nexapdv.tech`
+- [ ] Deploy VPS; DNS apontado só no T+40; HTTPS +
+      `/api/health` 200; `www` → apex; faixa de desenvolvimento
+      ausente em `nexapdv.tech`
 - [ ] Smoke + checklist de validação verdes
 - [ ] Naldo comunicado; monitoramento sábado/domingo combinado
 
@@ -318,6 +419,10 @@ sem duplicar aqui. Resumo VPS abaixo.
 
 - Acesso ao painel Hostinger (snapshot, DNS) e SSH da VPS
   (`<IP_DA_VPS>`, usuário/chave) — valores fora do git/chat.
+- Acesso à hospedagem atual para o backup do frontend legado e
+  registro de onde o domínio aponta hoje (rollback de DNS).
+- Usuário de teste do projeto de homologação/dev para o ensaio
+  autenticado de sexta (nunca credencial do oficial legado).
 - Valores das variáveis oficiais e segredos das Edge Functions
   (só nomes neste roteiro; valores direto no ambiente/painel).
 - Contato do Naldo e janela confirmada; credencial nova dele para
