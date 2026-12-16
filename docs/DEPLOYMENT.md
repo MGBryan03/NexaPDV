@@ -142,19 +142,25 @@ antes de tocar produção. Ordem obrigatória:
    venda, cancelamento, estoque, impressão e relatórios; módulos
    experimentais (fiscal real, Pix automático, offline) bloqueados;
    monitoramento da operação inicial.
-10. **Runner das 67 migrations (P6, fonte única).** A 67ª
-    (`202612160004_billing_single_pending_invoice`, cobrança/upgrade
-    de 16/12) entrou depois da homologação das 66: na sexta, rodar o
-    harness da cópia incluindo ela e só então atualizar
-    `EXPECTED_MIGRATIONS` (hoje 66) para 67 — sem harness verde com
-    as 67, não congelar o commit da janela. Como `postgres`
+10. **Runner das 68 migrations (P6, fonte única).** A 67ª
+    (`202612160004_billing_single_pending_invoice`) e a 68ª
+    (`202612160005_billing_rev8_permissions_webhook_locks`, Auditoria
+    Revisão 8 §5.2/§5.4/§5.5) entraram depois da homologação das 66.
+    Revisão 8 §5.1 tratada em 16/12: `EXPECTED_MIGRATIONS` atualizado
+    para 68 (não 67, porque §5.2/§5.4/§5.5 exigiram a migration 005;
+    migration já aplicada no dev não se reescreve) e harness completo
+    executado às 68 na cópia isolada — 42 PASS, reconciliação com
+    diferenças zero, concessão de comprovantes do Naldo ativa,
+    rollback funcional íntegro. Na sexta, repetir o harness com o
+    backup recente antes de congelar: sem harness verde com as 68 no
+    commit congelado, não congelar. Como `postgres`
    (conferir `select session_user, current_user;`), conexão do painel
    guardada fora do git (`DATABASE_URL`, nunca no repo/chat), um
    arquivo por invocação, em ordem, parando no primeiro erro — nunca
    `db push`, nunca pular arquivo, nunca continuar após erro:
 
    ```bash
-   ls supabase/migrations/*.sql | wc -l   # precisa ser exatamente 67
+   ls supabase/migrations/*.sql | wc -l   # precisa ser exatamente 68
    for f in supabase/migrations/*.sql; do
      echo "== $f"
      psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f" || exit 1
@@ -167,7 +173,7 @@ antes de tocar produção. Ordem obrigatória:
    entre comandos. As migrations em si não dependem desses
    parâmetros. **Validar na sexta** este mesmo runner (mesma ordem e
    flags, sem acrescentar flag nova no sábado) contra a cópia
-   isolada, registrando contagem 67, log por arquivo e duração; erro
+   isolada, registrando contagem 68, log por arquivo e duração; erro
    no sábado = parar com o legado ainda isolado e decidir rollback
    (§6), não improvisar correção na janela.
 11. **Rollback funcional completo** (`90-rollback-copia.sql`, testado
@@ -334,7 +340,7 @@ novo (ou o inverso) é proibido; libera-se só o par antigo completo.
 - [x] Exportar o esquema oficial — catálogo completo no backup lógico (fora do git)
 - [x] Realizar backup verdadeiro — lógico somente leitura 16/12/2026 com manifesto/checksums; repetir imediatamente antes da janela (sistema em uso) e sem hashes de senha
 - [x] Restaurar o backup em ambiente isolado — cópia descartável local (PGlite), contagens/somas conferidas
-- [x] Comparar os esquemas antigo e atualizado — legado 7 tabelas × 67 migrations
+- [x] Comparar os esquemas antigo e atualizado — legado 7 tabelas × 68 migrations
 - [x] Preparar migração incremental — `supabase/implantacao-oficial/` (Relatório Final v1.20: legado preservado isolado 7–14 dias, empresas de teste não importadas e exclusão só posterior com lista de UUIDs conferida; rollback funcional completo testado na cópia; backup sem contagens hardcoded; empresa real por UUID confirmado; Bar do Naldo no Essencial R$ 100/mês)
 - [x] Testar a migração sobre os dados isolados — harness da cópia verde, idempotente, rollback provado
 - [x] Reconciliar vendas, estoque, usuários e caixa — diferenças zero na cópia; repetir na janela com backup novo
@@ -375,12 +381,12 @@ restauração que o backup não sustenta.
   pendência sem registro.
 - **Histórico de migrations do oficial**: hoje 0 registradas
   (integração GitHub falhou sem aplicar). Pós-virada, registrar as
-  **67 migrations como aplicadas** no histórico do projeto
+  **68 migrations como aplicadas** no histórico do projeto
   (`supabase_migrations.schema_migrations`, via CLI `migration repair`
   ou registro equivalente conferido no painel) para nenhuma
   ferramenta tentar reaplicá-las; a aplicação em si continua sendo
   pelo runner do §4.10, nunca `db push` sobre o legado. Comandos
-  exatos de `migration repair` applied/reverted com a lista das 67
+  exatos de `migration repair` applied/reverted com a lista das 68
   gerada dos arquivos: §6 (R5).
 - **Auth no rollback**: senhas novas trocadas na janela **continuam
   valendo** (rollback de banco não restaura hashes antigos — o backup

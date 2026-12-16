@@ -340,10 +340,21 @@ Deno.serve(async (req) => {
   }
 
   // 1B. Webhook Autenticado de Cobranças SaaS
+  // Revisão 8 §5.4: cobrança automática DESABILITADA comercialmente até
+  // homologação específica. Só processa com as TRÊS travas ligadas:
+  // SAAS_BILLING_WEBHOOK_ENABLED=true (env, ausente = desligado),
+  // SAAS_BILLING_WEBHOOK_SECRET presente e webhook_active=true no
+  // banco (conferido dentro da RPC). Bar do Naldo usa cobrança manual.
   if (req.method === "POST" && path === "/v1/webhooks/saas-billing") {
     const failBucket = `webhook:saas:fail:${clientIp}`;
     const signatureHeader = sanitizeString(req.headers.get("x-webhook-signature"), 256);
     const saasSecret = Deno.env.get("SAAS_BILLING_WEBHOOK_SECRET");
+    const webhookEnabled = Deno.env.get("SAAS_BILLING_WEBHOOK_ENABLED") === "true";
+
+    if (!webhookEnabled) {
+      await auditReject({ status: 503, code: "SAAS_WEBHOOK_DISABLED" });
+      return json({ error: "Cobrança automática desabilitada até homologação específica." }, 503);
+    }
 
     if (!saasSecret || !signatureHeader) {
       const lock = registerFailedAttempt(failBucket);
@@ -397,42 +408,55 @@ Deno.serve(async (req) => {
       return json({ error: "Tipo de evento de assinatura não suportado." }, 400);
     }
 
-    // Baixa idempotente pela mesma RPC da fila manual do superadmin:
-    // fatura paga não estende de novo, ciclo/vencimento vêm da fatura
-    // e status gravado é o canônico (antes: current_period_end
-    // inexistente e "canceled" fora do CHECK, erros engolidos).
+    // Revisão 8 §5.4: a RPC registra o evento ANTES do processamento
+    // financeiro (idempotência pela unique; erro de inserção que não é
+    // duplicado propaga), confronta company_id do evento com a dona da
+    // fatura, ignora evento fora de ordem e nunca ativa fatura
+    // cancelada/substituída automaticamente (§5.3). Nada é inserido
+    // aqui depois — registro pós-processamento foi removido.
     const invoiceId = sanitizeString(body.invoice_id, 64);
     if (!isValidUuid(invoiceId)) {
       return json({ error: "invoice_id (UUID válido) é obrigatório para baixar a fatura." }, 400);
     }
+    const occurredAtRaw = sanitizeString(body.occurred_at || body.event_created_at, 64);
+    const occurredAt =
+      occurredAtRaw && !Number.isNaN(Date.parse(occurredAtRaw))
+        ? new Date(occurredAtRaw).toISOString()
+        : null;
     const { data: applied, error: applyErr } = await supabase.rpc("billing_webhook_apply_invoice", {
       _invoice_id: invoiceId,
       _event_type: eventType,
       _gateway_event_id: eventId,
+      _company_id: companyId,
+      _provider_code: sanitizeString(body.provider || "saas_gateway", 48),
+      _event_occurred_at: occurredAt,
+      _raw_payload: body,
     });
     if (applyErr) {
+      const disabled = applyErr.message.includes("WEBHOOK_DISABLED");
       await auditReject({
         companyId,
         eventId,
-        status: 422,
-        code: "SAAS_WEBHOOK_APPLY_FAILED",
+        status: disabled ? 503 : 422,
+        code: disabled ? "SAAS_WEBHOOK_DISABLED" : "SAAS_WEBHOOK_APPLY_FAILED",
         meta: { error: applyErr.message },
       });
-      return json({ error: applyErr.message }, 422);
+      return json({ error: applyErr.message }, disabled ? 503 : 422);
     }
-
-    const { error: dupErr } = await supabase.from("payment_webhook_events").insert({
-      scope: "saas_billing",
-      company_id: companyId,
-      provider_code: sanitizeString(body.provider || "saas_gateway", 48),
-      provider_event_id: eventId,
-      event_type: eventType,
-      signature_valid: true,
-      processing_status: "processed",
-      raw_payload: body,
-      processed_at: new Date().toISOString(),
-    });
-    if (dupErr) return json({ ok: true, idempotent_replay: true, applied }, 200);
+    if (applied && applied.ok === false) {
+      const statusMap: Record<string, number> = {
+        COMPANY_MISMATCH: 403,
+        INVOICE_NOT_FOUND: 404,
+        INVOICE_NOT_OPEN_MANUAL_RECONCILIATION: 409,
+      };
+      await auditReject({
+        companyId,
+        eventId,
+        status: statusMap[applied.code] || 422,
+        code: `SAAS_WEBHOOK_${applied.code || "REJECTED"}`,
+      });
+      return json(applied, statusMap[applied.code] || 422);
+    }
 
     return json({ ok: true, scope: "saas_billing", event_type: eventType, applied }, 200);
   }

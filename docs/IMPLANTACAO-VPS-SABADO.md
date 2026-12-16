@@ -392,7 +392,7 @@ T0 = início combinado com o bar fechado. Janela total ~80 min.
 | T−30 | Avisar o Naldo: começa em 30 min, sistema indisponível na janela. |
 | T0 | Congelar operação; registrar `T_CUTOVER`. Ninguém vende até liberar. |
 | T+5 | **Backup em duas execuções** (inventário → `--final`, IMPLANTACAO-6 §Backup B1–B3) + hash + cópia externa criptografada. Sem restore completo no sábado. |
-| T+15 | Passo 10 + 67 migrations pelo runner (DEPLOYMENT §4.10) + passos 20/30/40. Nunca `db push`. Erro = parar, não improvisar. |
+| T+15 | Passo 10 + 68 migrations pelo runner (DEPLOYMENT §4.10) + passos 20/30/40. Nunca `db push`. Erro = parar, não improvisar. |
 | T+25 | Bar do Naldo provisionado no **Essencial**; superadmin oficial novo criado (MFA testado); credenciais trocadas (chaves de API não rotacionam — DEPLOYMENT §6 R4); `platform_staff` conferido. |
 | T+35 | Edge Functions oficiais publicadas + segredos por nome (IMPLANTACAO-4 §5); os **dois** cron jobs agendados e HTTP 200 conferido. |
 | T+38 | Preservar o **legado isolado e revogado** (4.1); empresas de teste fora do modelo novo. **Não** excluir nada nem rodar o passo 50 no sábado. |

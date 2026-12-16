@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { getCurrentCompanyId } from "@/integrations/supabase/client";
 import { usePermissions } from "@/hooks/usePermissions";
+import { isOwnerSlug } from "@/lib/permissions";
 import {
   isLegacyPlanCode,
   planCyclePrice,
@@ -132,7 +133,11 @@ function MinhaAssinaturaPage() {
   // fatura pendente do plano já ativo é renovação, não "aguardando
   // aprovação para liberar"; só o card alvo de um upgrade pendente
   // aguarda. Superadmin vê o mesmo estado da empresa selecionada.
-  const { isSuperadmin } = usePermissions();
+  const { isSuperadmin, permissions } = usePermissions();
+  // Revisão 8 §5.2: gerente consulta; escrita comercial (gerar/cancelar
+  // fatura, cupom, comprovante, renovação) é só do proprietário ou do
+  // superadmin. O banco recusa de qualquer forma; a tela só reflete.
+  const canWriteBilling = isSuperadmin || isOwnerSlug(permissions?.role_slug);
 
   const daysRemaining = useMemo(() => {
     if (!sub?.expires_at) return null;
@@ -282,6 +287,7 @@ function MinhaAssinaturaPage() {
         <label className="flex items-center gap-2 text-xs cursor-pointer select-none">
           <input
             type="checkbox"
+            disabled={!canWriteBilling}
             checked={sub.auto_renew}
             onChange={async (e) => {
               await toggleAutoRenew(data.companyId, e.target.checked);
@@ -297,6 +303,12 @@ function MinhaAssinaturaPage() {
           Renovação automática
         </label>
       </div>
+      {!canWriteBilling && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-600 dark:text-amber-400">
+          Você está consultando a assinatura como gerente. Alterar plano, gerar ou cancelar fatura e
+          mudar a renovação automática são ações do proprietário da empresa.
+        </div>
+      )}
       {license?.divergence && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-300">
           {license.divergence}
@@ -361,12 +373,18 @@ function MinhaAssinaturaPage() {
           </div>
           <div className="flex gap-2">
             <Input
+              disabled={!canWriteBilling}
               value={couponInput}
               onChange={(e) => setCouponInput(e.target.value)}
               placeholder="Ex: BEMVINDO20 ou NEXA10"
               className="h-8 text-xs uppercase"
             />
-            <Button size="sm" variant="secondary" disabled={busy} onClick={handleApplyCoupon}>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy || !canWriteBilling}
+              onClick={handleApplyCoupon}
+            >
               Aplicar
             </Button>
           </div>
@@ -457,7 +475,7 @@ function MinhaAssinaturaPage() {
                     className="w-full mt-6"
                     size="sm"
                     variant={isCurrent ? "secondary" : "default"}
-                    disabled={busy || card.disabled}
+                    disabled={busy || card.disabled || !canWriteBilling}
                     onClick={() => handleSelectPlan(plan.code)}
                   >
                     {card.label}
@@ -600,6 +618,7 @@ function MinhaAssinaturaPage() {
                             </label>
                             <div className="flex flex-wrap gap-2">
                               <Input
+                                disabled={!canWriteBilling}
                                 value={noteDrafts[inv.id] ?? inv.customer_note ?? ""}
                                 onChange={(e) =>
                                   setNoteDrafts((prev) => ({ ...prev, [inv.id]: e.target.value }))
@@ -611,7 +630,7 @@ function MinhaAssinaturaPage() {
                                 type="button"
                                 size="sm"
                                 variant="secondary"
-                                disabled={busy}
+                                disabled={busy || !canWriteBilling}
                                 onClick={async () => {
                                   setBusy(true);
                                   try {
@@ -636,7 +655,7 @@ function MinhaAssinaturaPage() {
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                disabled={busy}
+                                disabled={busy || !canWriteBilling}
                                 onClick={async () => {
                                   setBusy(true);
                                   try {
