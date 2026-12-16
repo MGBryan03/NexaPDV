@@ -71,7 +71,12 @@ function UsuariosPage() {
     enabled: canManage,
   });
 
+  // Essencial: equipe básica = convidar/trocar apenas entre cargos
+  // PADRÃO. Cargo personalizado (criado num plano superior antes de
+  // um downgrade) não é atribuível fora do Pro+; o backend recusa
+  // convite/troca para cargo personalizado sem permissoes_avancadas.
   const assignableRoles = roles.filter((r) => {
+    if (!advancedPermissions && !r.is_system) return false;
     if (isOwner) return r.slug !== "proprietario";
     return r.slug !== "proprietario" && r.slug !== "gerente";
   });
@@ -163,9 +168,13 @@ function UsuariosPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-4xl font-bold uppercase">Equipe e Permissões</h1>
+          <h1 className="text-4xl font-bold uppercase">
+            {advancedPermissions ? "Equipe e Permissões" : "Equipe"}
+          </h1>
           <p className="text-sm text-muted-foreground">
-            Convide funcionários, defina cargos e controle sessões ativas.
+            {advancedPermissions
+              ? "Convide funcionários, defina cargos e controle sessões ativas."
+              : "Convide funcionários com cargos padrão e controle sessões ativas."}
           </p>
         </div>
         {isOwner && advancedPermissions && (
@@ -352,75 +361,80 @@ function UsuariosPage() {
         </table>
       </div>
 
-      {/* Matriz de Cargos Existentes */}
-      <div className="rounded-xl border bg-card p-4 space-y-3">
-        <h2 className="text-sm font-bold uppercase tracking-wider">
-          Cargos e Matriz de Permissões
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-          {roles.map((r) => (
-            <div
-              key={r.id}
-              className="rounded-lg border p-3 flex flex-col justify-between space-y-3 bg-muted/20"
-            >
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="font-bold">{r.name}</span>
-                  <Badge variant="outline" className="text-[10px]">
-                    {r.is_system ? "Padrão" : "Personalizado"}
-                  </Badge>
+      {/* Matriz de cargos: Pro+ (permissoes_avancadas). No Essencial a
+          tela é só equipe básica, sem matriz de permissões. */}
+      {advancedPermissions && (
+        <div className="rounded-xl border bg-card p-4 space-y-3">
+          <h2 className="text-sm font-bold uppercase tracking-wider">
+            Cargos e Matriz de Permissões
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+            {roles.map((r) => (
+              <div
+                key={r.id}
+                className="rounded-lg border p-3 flex flex-col justify-between space-y-3 bg-muted/20"
+              >
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold">{r.name}</span>
+                    <Badge variant="outline" className="text-[10px]">
+                      {r.is_system ? "Padrão" : "Personalizado"}
+                    </Badge>
+                  </div>
+                  <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+                    <li>Vendas PDV: {r.can_sell ? "✅" : "—"}</li>
+                    <li>
+                      Produtos / Estoque: {r.can_manage_products || r.can_move_stock ? "✅" : "—"}
+                    </li>
+                    <li>
+                      Custos / Lucros: {r.can_view_costs ? "✅" : "—"} /{" "}
+                      {r.can_view_profits ? "✅" : "—"}
+                    </li>
+                    <li>
+                      Desconto:{" "}
+                      {r.discount_mode === "unlimited" || r.discount_mode === "all"
+                        ? "Ilimitado"
+                        : r.discount_mode === "limited"
+                          ? `Até ${r.max_discount_percent}%`
+                          : "—"}
+                    </li>
+                    <li>
+                      Estorno:{" "}
+                      {r.cancel_sale_mode === "all" || r.cancel_sale_mode === "direct"
+                        ? "Direto"
+                        : r.cancel_sale_mode === "auth_required" || r.cancel_sale_mode === "pin"
+                          ? "Com PIN"
+                          : "—"}
+                    </li>
+                  </ul>
                 </div>
-                <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
-                  <li>Vendas PDV: {r.can_sell ? "✅" : "—"}</li>
-                  <li>
-                    Produtos / Estoque: {r.can_manage_products || r.can_move_stock ? "✅" : "—"}
-                  </li>
-                  <li>
-                    Custos / Lucros: {r.can_view_costs ? "✅" : "—"} /{" "}
-                    {r.can_view_profits ? "✅" : "—"}
-                  </li>
-                  <li>
-                    Desconto:{" "}
-                    {r.discount_mode === "unlimited" || r.discount_mode === "all"
-                      ? "Ilimitado"
-                      : r.discount_mode === "limited"
-                        ? `Até ${r.max_discount_percent}%`
-                        : "—"}
-                  </li>
-                  <li>
-                    Estorno:{" "}
-                    {r.cancel_sale_mode === "all" || r.cancel_sale_mode === "direct"
-                      ? "Direto"
-                      : r.cancel_sale_mode === "auth_required" || r.cancel_sale_mode === "pin"
-                        ? "Com PIN"
-                        : "—"}
-                  </li>
-                </ul>
+                {isOwner && advancedPermissions && r.slug !== "proprietario" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => {
+                      setEditingRole(r);
+                      setRoleModalOpen(true);
+                    }}
+                  >
+                    <Settings2 className="h-3.5 w-3.5 mr-1.5" /> Configurar Permissões
+                  </Button>
+                )}
               </div>
-              {isOwner && advancedPermissions && r.slug !== "proprietario" && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="w-full"
-                  onClick={() => {
-                    setEditingRole(r);
-                    setRoleModalOpen(true);
-                  }}
-                >
-                  <Settings2 className="h-3.5 w-3.5 mr-1.5" /> Configurar Permissões
-                </Button>
-              )}
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
-      <RoleEditorModal
-        open={roleModalOpen}
-        editingRole={editingRole}
-        onClose={() => setRoleModalOpen(false)}
-        onSuccess={refreshAll}
-      />
+      {advancedPermissions && (
+        <RoleEditorModal
+          open={roleModalOpen}
+          editingRole={editingRole}
+          onClose={() => setRoleModalOpen(false)}
+          onSuccess={refreshAll}
+        />
+      )}
     </div>
   );
 }

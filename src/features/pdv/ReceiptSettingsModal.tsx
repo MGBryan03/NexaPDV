@@ -21,6 +21,7 @@ import {
 } from "@/repositories/receipt.repository";
 import { isElectronPrintAvailable, listSystemPrinters } from "@/services/receipt.service";
 import { errMsg } from "@/utils/format";
+import { usePermissions } from "@/hooks/usePermissions";
 
 export function ReceiptSettingsModal({
   open,
@@ -32,6 +33,15 @@ export function ReceiptSettingsModal({
   onOpenSamplePreview?: (settings: ReceiptSettings) => void;
 }) {
   const qc = useQueryClient();
+  const { featureAccess } = usePermissions();
+  // Personalização de comprovantes (largura da bobina, rodapé,
+  // código de barras) é Pro+ — ou concessão individual documentada
+  // da empresa (Bar do Naldo no Essencial). Identidade básica
+  // (nome/contato/endereço/Pix), numeração e impressão automática
+  // são do comprovante básico de todos os planos. Impressora do
+  // sistema/impressão silenciosa são do desktop (Enterprise).
+  const receiptCustomization = featureAccess("personalizacao_comprovantes");
+  const desktopAccess = featureAccess("nexa_desktop");
   const { data: savedSettings } = useQuery({
     queryKey: ["receipt-settings"],
     queryFn: fetchReceiptSettings,
@@ -41,7 +51,7 @@ export function ReceiptSettingsModal({
   const [form, setForm] = useState<Omit<ReceiptSettings, "company_id">>(DEFAULT_RECEIPT_SETTINGS);
   const [printers, setPrinters] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-  const hasDesktopBridge = isElectronPrintAvailable();
+  const hasDesktopBridge = desktopAccess && isElectronPrintAvailable();
 
   useEffect(() => {
     if (!open) return;
@@ -62,10 +72,18 @@ export function ReceiptSettingsModal({
   async function handleSave() {
     setSaving(true);
     try {
+      const { paper_width, footer_message, show_barcode, logo_url, ...basic } = form;
       await saveReceiptSettings({
-        ...form,
+        ...basic,
+        ...(receiptCustomization
+          ? {
+              paper_width,
+              footer_message: footer_message.trim() || "Obrigado e volte sempre!",
+              show_barcode,
+              logo_url,
+            }
+          : {}),
         store_name: form.store_name.trim() || "SUA EMPRESA",
-        footer_message: form.footer_message.trim() || "Obrigado e volte sempre!",
         next_receipt_number: Math.max(1, Math.floor(Number(form.next_receipt_number) || 1)),
       });
       await qc.invalidateQueries({ queryKey: ["receipt-settings"] });
@@ -156,66 +174,74 @@ export function ReceiptSettingsModal({
             </div>
           </div>
 
-          {/* Preferência de Largura da Bobina Térmica (58mm POS-58mm ou 80mm) */}
-          <div className="space-y-2.5 rounded-xl border bg-muted/20 p-3.5">
-            <div className="flex items-center justify-between">
-              <div className="text-xs font-bold uppercase text-muted-foreground">
-                Modelo / Largura da Bobina Térmica
+          {/* Largura da bobina: personalização (Pro+/concessão). */}
+          {receiptCustomization && (
+            <div className="space-y-2.5 rounded-xl border bg-muted/20 p-3.5">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-bold uppercase text-muted-foreground">
+                  Modelo / Largura da Bobina Térmica
+                </div>
+                <Badge className="bg-primary/20 text-primary border-primary/30 text-[10px]">
+                  Padrão POS-58mm
+                </Badge>
               </div>
-              <Badge className="bg-primary/20 text-primary border-primary/30 text-[10px]">
-                Padrão POS-58mm
-              </Badge>
-            </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => updateField("paper_width", "58mm")}
-                className={`flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
-                  form.paper_width === "58mm"
-                    ? "border-primary bg-primary/15 text-foreground"
-                    : "border-border bg-background/50 text-muted-foreground hover:border-primary/50"
-                }`}
-              >
-                <div className="flex items-center gap-1.5 font-bold text-sm text-foreground">
-                  <span>58 mm (POS-58)</span>
-                  {form.paper_width === "58mm" && <CheckCircle2 className="h-4 w-4 text-primary" />}
-                </div>
-                <span className="text-[11px] text-muted-foreground mt-0.5">
-                  Mini impressoras térmicas USB/Bluetooth (48mm útil)
-                </span>
-              </button>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => updateField("paper_width", "58mm")}
+                  className={`flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
+                    form.paper_width === "58mm"
+                      ? "border-primary bg-primary/15 text-foreground"
+                      : "border-border bg-background/50 text-muted-foreground hover:border-primary/50"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 font-bold text-sm text-foreground">
+                    <span>58 mm (POS-58)</span>
+                    {form.paper_width === "58mm" && (
+                      <CheckCircle2 className="h-4 w-4 text-primary" />
+                    )}
+                  </div>
+                  <span className="text-[11px] text-muted-foreground mt-0.5">
+                    Mini impressoras térmicas USB/Bluetooth (48mm útil)
+                  </span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => updateField("paper_width", "80mm")}
-                className={`flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
-                  form.paper_width === "80mm"
-                    ? "border-primary bg-primary/15 text-foreground"
-                    : "border-border bg-background/50 text-muted-foreground hover:border-primary/50"
-                }`}
-              >
-                <div className="flex items-center gap-1.5 font-bold text-sm text-foreground">
-                  <span>80 mm (Padrão)</span>
-                  {form.paper_width === "80mm" && <CheckCircle2 className="h-4 w-4 text-primary" />}
-                </div>
-                <span className="text-[11px] text-muted-foreground mt-0.5">
-                  Impressoras térmicas de balcão largas (72mm útil)
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => updateField("paper_width", "80mm")}
+                  className={`flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
+                    form.paper_width === "80mm"
+                      ? "border-primary bg-primary/15 text-foreground"
+                      : "border-border bg-background/50 text-muted-foreground hover:border-primary/50"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 font-bold text-sm text-foreground">
+                    <span>80 mm (Padrão)</span>
+                    {form.paper_width === "80mm" && (
+                      <CheckCircle2 className="h-4 w-4 text-primary" />
+                    )}
+                  </div>
+                  <span className="text-[11px] text-muted-foreground mt-0.5">
+                    Impressoras térmicas de balcão largas (72mm útil)
+                  </span>
+                </button>
+              </div>
             </div>
-          </div>
-          {/* Rodapé, Numeração e Impressão Automática */}
+          )}
+          {/* Rodapé (personalização), numeração e impressão automática */}
           <div className="space-y-3 rounded-xl border bg-muted/20 p-3.5">
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <Label className="text-xs">Mensagem de Rodapé</Label>
-                <Input
-                  value={form.footer_message}
-                  onChange={(e) => updateField("footer_message", e.target.value)}
-                  placeholder="Obrigado e volte sempre!"
-                />
-              </div>
+              {receiptCustomization && (
+                <div className="space-y-1">
+                  <Label className="text-xs">Mensagem de Rodapé</Label>
+                  <Input
+                    value={form.footer_message}
+                    onChange={(e) => updateField("footer_message", e.target.value)}
+                    placeholder="Obrigado e volte sempre!"
+                  />
+                </div>
+              )}
 
               <div className="space-y-1">
                 <Label className="text-xs">Próximo Nº de Cupom</Label>
@@ -267,15 +293,17 @@ export function ReceiptSettingsModal({
                 <span>Imprimir automaticamente ao finalizar venda</span>
               </label>
 
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={form.show_barcode}
-                  onChange={(e) => updateField("show_barcode", e.target.checked)}
-                  className="accent-primary"
-                />
-                <span>Exibir código de barras no rodapé</span>
-              </label>
+              {receiptCustomization && (
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.show_barcode}
+                    onChange={(e) => updateField("show_barcode", e.target.checked)}
+                    className="accent-primary"
+                  />
+                  <span>Exibir código de barras no rodapé</span>
+                </label>
+              )}
 
               {hasDesktopBridge && (
                 <label className="flex items-center gap-2 cursor-pointer">

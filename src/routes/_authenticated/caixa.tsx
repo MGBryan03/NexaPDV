@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { openSessionQuery, sessionSummary } from "@/lib/data";
 import { usePermissions } from "@/hooks/usePermissions";
+import { planCatalogEntry } from "@/lib/commercial-catalog";
 import { Receipt, type ReceiptData } from "@/components/Receipt";
 import {
   closeCashSessionPro,
@@ -57,7 +58,13 @@ function CaixaProfissionalPage() {
     closeCashMode,
     canViewProfits,
     isLoading: loadingPerms,
+    planCode,
+    isSuperadmin,
   } = usePermissions();
+  // Terminais do card: Essencial 1, Pro até 3, Business até 5.
+  const maxRegisters = isSuperadmin
+    ? Number.POSITIVE_INFINITY
+    : (planCatalogEntry(planCode)?.maxRegisters ?? 1);
 
   const { data: sessionRaw, isLoading } = useQuery(openSessionQuery);
   const session = sessionRaw as unknown as ProfessionalCashSession | null;
@@ -305,7 +312,9 @@ function CaixaProfissionalPage() {
         <div>
           <h1 className="text-4xl font-bold uppercase">Controle de Caixa Profissional</h1>
           <p className="text-muted-foreground">
-            Operação multi-terminal simultânea, turnos, fechamento cego e auditoria gerencial.
+            {maxRegisters > 1
+              ? "Operação multi-terminal simultânea, turnos, fechamento cego e auditoria gerencial."
+              : "Abertura, sangria, suprimento e fechamento do seu terminal de caixa."}
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -596,26 +605,28 @@ function CaixaProfissionalPage() {
 
       {activeTab === "terminais" && (
         <div className="space-y-4">
-          <form
-            onSubmit={handleCreateTerminal}
-            className="flex flex-wrap gap-2 rounded-xl border bg-card p-4"
-          >
-            <Input
-              placeholder="Código (ex: PDV-03)"
-              value={newTermCode}
-              onChange={(e) => setNewTermCode(e.target.value)}
-              className="w-40 uppercase"
-            />
-            <Input
-              placeholder="Nome do Terminal (ex: Caixa 03 — Delivery)"
-              value={newTermName}
-              onChange={(e) => setNewTermName(e.target.value)}
-              className="flex-1 min-w-[220px]"
-            />
-            <Button type="submit">
-              <Plus className="h-4 w-4 mr-1" /> Novo Terminal
-            </Button>
-          </form>
+          {registers.length < maxRegisters && (
+            <form
+              onSubmit={handleCreateTerminal}
+              className="flex flex-wrap gap-2 rounded-xl border bg-card p-4"
+            >
+              <Input
+                placeholder="Código (ex: PDV-03)"
+                value={newTermCode}
+                onChange={(e) => setNewTermCode(e.target.value)}
+                className="w-40 uppercase"
+              />
+              <Input
+                placeholder="Nome do Terminal (ex: Caixa 03 — Delivery)"
+                value={newTermName}
+                onChange={(e) => setNewTermName(e.target.value)}
+                className="flex-1 min-w-[220px]"
+              />
+              <Button type="submit">
+                <Plus className="h-4 w-4 mr-1" /> Novo Terminal
+              </Button>
+            </form>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {registers.map((r) => {

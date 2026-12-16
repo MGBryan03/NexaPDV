@@ -19,8 +19,10 @@ import {
 } from "@/components/ui/dialog";
 import { brl } from "@/utils/format";
 import { offlineStatusLabel, summarizeOfflineQueue } from "@/lib/offline-rules";
+import { usePermissions } from "@/hooks/usePermissions";
 
 export function OfflineSyncIndicator() {
+  const { featureAccess, offlineAuthorized } = usePermissions();
   const [online, setOnline] = useState<boolean>(
     typeof navigator !== "undefined" ? navigator.onLine : true,
   );
@@ -104,6 +106,14 @@ export function OfflineSyncIndicator() {
   const summary = summarizeOfflineQueue(queue);
   const pendingCount = summary.pending + summary.syncing;
   const attentionCount = summary.attention;
+
+  // Offline é Enterprise em piloto autorizado: fora dele o motor/fila
+  // não aparece. Exceção: fila local com pendência/conflito continua
+  // visível para reconciliação, mesmo após downgrade.
+  const offlineAccess = featureAccess("offline") || offlineAuthorized;
+  if (!offlineAccess && pendingCount === 0 && attentionCount === 0) {
+    return null;
+  }
 
   return (
     <>

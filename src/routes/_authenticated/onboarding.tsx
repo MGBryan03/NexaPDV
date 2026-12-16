@@ -26,6 +26,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { parseProductCsv, type ImportIssue } from "@/lib/import-validation";
+import { onboardingStepsForAccess } from "@/lib/onboarding-steps";
+import { usePermissions } from "@/hooks/usePermissions";
 
 export const Route = createFileRoute("/_authenticated/onboarding")({
   component: OnboardingWizardPage,
@@ -39,90 +41,13 @@ interface CsvProductRow {
   stock: number;
 }
 
-interface OnboardingMilestone {
-  stepNumber: number;
-  title: string;
-  description: string;
-  routeTo?: "/minha-assinatura" | "/usuarios" | "/produtos" | "/integracoes" | "/suporte" | "/pdv";
-}
-
-const ONBOARDING_13_STEPS: OnboardingMilestone[] = [
-  {
-    stepNumber: 1,
-    title: "1. Cadastro do estabelecimento",
-    description: "Conta empresarial criada e isolada.",
-  },
-  {
-    stepNumber: 2,
-    title: "2. Seleção do segmento",
-    description: "Perfil operacional do ramo de atividade.",
-  },
-  {
-    stepNumber: 3,
-    title: "3. Configuração da empresa",
-    description: "Nome fantasia, endereço e contato no cupom.",
-  },
-  {
-    stepNumber: 4,
-    title: "4. Definição do plano",
-    description: "Licença comercial e limites ativos.",
-    routeTo: "/minha-assinatura",
-  },
-  {
-    stepNumber: 5,
-    title: "5. Cadastro de operadores",
-    description: "Usuários e permissões por cargo.",
-    routeTo: "/usuarios",
-  },
-  {
-    stepNumber: 6,
-    title: "6. Importação de produtos",
-    description: "Cadastro manual ou via planilha CSV.",
-    routeTo: "/produtos",
-  },
-  {
-    stepNumber: 7,
-    title: "7. Configuração de estoque inicial",
-    description: "Saldos iniciais e estoque mínimo.",
-    routeTo: "/produtos",
-  },
-  {
-    stepNumber: 8,
-    title: "8. Configuração de pagamentos",
-    description: "Chave PIX, dinheiro, cartão e crediário.",
-  },
-  {
-    stepNumber: 9,
-    title: "9. Configuração de impressoras",
-    description: "Bobina térmica 58mm ou 80mm e teste.",
-  },
-  {
-    stepNumber: 10,
-    title: "10. Instalação dos terminais",
-    description: "App Windows Desktop ou navegador PDV.",
-    routeTo: "/integracoes",
-  },
-  {
-    stepNumber: 11,
-    title: "11. Treinamento da equipe",
-    description: "Guia rápido de caixa, vendas e fechamento.",
-    routeTo: "/suporte",
-  },
-  {
-    stepNumber: 12,
-    title: "12. Venda de teste",
-    description: "Abertura de turno e venda piloto.",
-    routeTo: "/pdv",
-  },
-  {
-    stepNumber: 13,
-    title: "13. Liberação da operação",
-    description: "Estação homologada para vendas reais.",
-  },
-];
-
 function OnboardingWizardPage() {
   const navigate = useNavigate();
+  const { featureAccess } = usePermissions();
+  // Roteiro só com etapas do plano contratado/concessão, renumeradas.
+  const visibleSteps = onboardingStepsForAccess(featureAccess);
+  const receiptCustomization = featureAccess("personalizacao_comprovantes");
+  const segmentAccess = featureAccess("operacoes");
   const [companyId, setCompanyId] = useState<string>("");
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [savingStore, setSavingStore] = useState(false);
@@ -227,9 +152,12 @@ function OnboardingWizardPage() {
       const currentModules = Array.isArray(current?.enabled_modules)
         ? (current.enabled_modules as string[])
         : [];
-      const nextModules = segDef.defaultModules.includes("segment_ops")
-        ? Array.from(new Set([...currentModules, "segment_ops"]))
-        : currentModules.filter((m) => m !== "segment_ops" && m !== "operacoes");
+      // segment_ops é o módulo do segmento (Business+): fora do plano
+      // a escolha do ramo é só perfil, sem conceder o módulo.
+      const nextModules =
+        segmentAccess && segDef.defaultModules.includes("segment_ops")
+          ? Array.from(new Set([...currentModules, "segment_ops"]))
+          : currentModules.filter((m) => m !== "segment_ops" && m !== "operacoes");
       const { error } = await supabase
         .from("companies")
         .update({
@@ -249,7 +177,7 @@ function OnboardingWizardPage() {
         phone: phone.trim() || null,
         pix_key: pixKey.trim() || null,
         address: address.trim() || null,
-        paper_width: printerWidth,
+        ...(receiptCustomization ? { paper_width: printerWidth } : {}),
       });
 
       markMilestonesDone([1, 2, 3, 8, 9]);
@@ -354,12 +282,15 @@ function OnboardingWizardPage() {
             Assistente de Implantação Comercial — NexaPDV
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
-            Configure sua empresa, importe seu catálogo com segurança e valide todas as 13 etapas
-            antes de liberar o caixa.
+            Configure sua empresa, importe seu catálogo com segurança e valide todas as etapas do
+            seu plano antes de liberar o caixa.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="secondary">{completedMilestones.length}/13 etapas concluídas</Badge>
+          <Badge variant="secondary">
+            {visibleSteps.filter((st) => completedMilestones.includes(st.stepNumber)).length}/
+            {visibleSteps.length} etapas concluídas
+          </Badge>
           <Badge variant="outline">Passo {step} de 3</Badge>
         </div>
       </div>
@@ -449,17 +380,19 @@ function OnboardingWizardPage() {
               />
             </div>
 
-            <div className="space-y-1.5">
-              <Label>Largura da Impressora Térmica</Label>
-              <select
-                value={printerWidth}
-                onChange={(e) => setPrinterWidth(e.target.value as "58mm" | "80mm")}
-                className="w-full h-10 rounded-md border bg-background px-3 text-sm"
-              >
-                <option value="80mm">80mm (Padrão Balcão)</option>
-                <option value="58mm">58mm (Mini Impressora)</option>
-              </select>
-            </div>
+            {receiptCustomization && (
+              <div className="space-y-1.5">
+                <Label>Largura da Impressora Térmica</Label>
+                <select
+                  value={printerWidth}
+                  onChange={(e) => setPrinterWidth(e.target.value as "58mm" | "80mm")}
+                  className="w-full h-10 rounded-md border bg-background px-3 text-sm"
+                >
+                  <option value="80mm">80mm (Padrão Balcão)</option>
+                  <option value="58mm">58mm (Mini Impressora)</option>
+                </select>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <Label>Endereço Completo</Label>
@@ -582,8 +515,8 @@ function OnboardingWizardPage() {
           <CheckCircle2 className="h-10 w-10 text-emerald-500 mx-auto" />
           <h2 className="text-lg font-bold">Configuração Base Concluída!</h2>
           <p className="text-xs text-muted-foreground max-w-lg mx-auto">
-            Revise abaixo o roteiro completo de 13 etapas de implantação, realize uma venda de teste
-            no PDV e libere a operação comercial.
+            Revise abaixo o roteiro de implantação do seu plano, realize uma venda de teste no PDV e
+            libere a operação comercial.
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
@@ -614,13 +547,13 @@ function OnboardingWizardPage() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-bold">
             <ClipboardCheck className="h-4 w-4 text-emerald-500" />
-            Roteiro Oficial de Implantação (13 Etapas)
+            Roteiro Oficial de Implantação ({visibleSteps.length} Etapas)
           </div>
           <span className="text-[11px] text-muted-foreground">Clique para marcar/desmarcar</span>
         </div>
 
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
-          {ONBOARDING_13_STEPS.map((item) => {
+          {visibleSteps.map((item) => {
             const done = completedMilestones.includes(item.stepNumber);
             return (
               <div
@@ -637,7 +570,9 @@ function OnboardingWizardPage() {
                     className="mt-0.5 rounded border-input"
                   />
                   <div>
-                    <div className="font-semibold">{item.title}</div>
+                    <div className="font-semibold">
+                      {item.displayNumber}. {item.title}
+                    </div>
                     <div className="text-[11px] text-muted-foreground">{item.description}</div>
                   </div>
                 </label>

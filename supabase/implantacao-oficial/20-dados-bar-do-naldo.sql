@@ -1,6 +1,6 @@
 -- Implantacao oficial NexaPDV - passo 20: migrar os dados do Bar do Naldo.
 --
--- Pre-requisitos: passo 10 executado e as 64 migrations de
+-- Pre-requisitos: passo 10 executado e as 65 migrations de
 -- supabase/migrations aplicadas nesta ordem sobre o public vazio
 -- (testado na copia isolada; nunca aplicar as migrations sobre o legado
 -- sem o passo 10). Executar como postgres. Nenhum trigger e desabilitado:

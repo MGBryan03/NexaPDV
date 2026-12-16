@@ -27,8 +27,15 @@
 - **Plano do Bar do Naldo**: **Essencial, R$ 100/mês**, provisionado
   exatamente no Essencial na migração — nem acima, nem abaixo. Pelos
   cards dos planos (fonte da verdade): Essencial **sem** Dashboard,
-  relatórios, financeiro, CRM, compras e integrações. A validação
-  pós-virada confere que o Naldo acessa só o que o Essencial libera.
+  relatórios, financeiro, CRM/fiado, compras, integrações, cargos
+  personalizados, pagamentos divididos e e-commerce. **Exceção
+  combinada (16/12/2026)**: personalização de comprovantes (Pro+)
+  fica mantida **só para o Bar do Naldo** via concessão individual
+  documentada (`company_feature_concessions`, passo 30 com
+  `implantacao.empresa_real_uuid` confirmado — sem o parâmetro o
+  passo aborta), sem mudar o plano e sem liberar para todo
+  Essencial. A validação pós-virada confere que o Naldo acessa só o
+  Essencial + essa concessão.
 
 ## Bloqueios comerciais (valem antes, durante e depois)
 
@@ -47,23 +54,23 @@ Horários relativos a **T0** = início da janela combinada (ex.:
 decisão não mudam. Responsável único executa; cliente só valida no
 passo indicado.
 
-| Quando | Passo |
-|---|---|
-| T−60 | Conferir pré-requisitos: backup validado + restore isolado OK, scripts incrementais homologados, build oficial gerado, `release:check` aprovado, artefato/configuração do frontend legado preservados (sexta), lista das 8 empresas de teste conferida. Qualquer item falho = **adiar a janela**, avisar o cliente. |
-| T−30 | Avisar o estabelecimento (texto §Comunicação): início em 30 min, sistema indisponível durante a janela, nada a fazer do lado deles. |
-| T−10 | Última conferência: ninguém operando o PDV, caixa do dia fechado/conferido pelo cliente, anotações de saldos (estoque de itens-chave, caixa) para reconciliação. |
-| **T0** | Início. Registrar horário exato (`T_CUTOVER`) e congelar operação: ninguém vende no sistema até a liberação. |
-| T+5 | Backup final pré-virada do oficial (além do já validado) e conferência de tamanho/integridade. |
-| T+10 | Aplicar **somente os scripts incrementais homologados** no oficial. Nunca `db push`. Parar em qualquer erro: não improvisar script na hora. |
-| T+20 | Provisionar o Bar do Naldo exatamente no plano **Essencial (R$ 100/mês)** e criar a **conta superadmin oficial nova**; trocar todas as credenciais (decisão pendente de execução, ver abaixo). Conferir `platform_staff`: só UUIDs autorizados. |
-| T+30 | Publicar as 4 Edge Functions reais no oficial e configurar segredos por nome (item 4, §5); reconfigurar agendamento da outbox e conferir HTTP 200. |
-| T+35 | **Preservar o legado isolado** (4.1): conferir `legado_oficial` revogado de anon/authenticated/service_role e empresas de teste fora do modelo novo. **Não** rodar o passo 50 nem excluir nada no sábado. |
-| T+40 | Publicar o build oficial na Hostinger (Node/Nitro) e **só agora** apontar o DNS de `nexapdv.tech`/`www` para a VPS (nunca na sexta: o atalho do Naldo cairia no app novo contra o banco ainda legado; até aqui o domínio serve o sistema antigo), HTTPS, `www` redirecionando para o apex e `/api/health` 200 (item 4, §6; roteiro VPS §1/§5). |
-| T+45 | Smoke test do responsável: login superadmin, login do estabelecimento, plano Essencial conferido (sem Dashboard/relatórios/financeiro/CRM/compras/integrações), fiscal invisível ao cliente. |
-| T+55 | Checklist de validação pós-virada completo (abaixo), com venda de teste controlada. |
-| T+75 | **Ponto de decisão**: tudo verde → liberar para o cliente e monitorar. Falha crítica sem correção homologada → rollback (abaixo), sem insistir na janela. |
-| T+80 | Comunicar o cliente (texto de conclusão ou de rollback) e registrar versão/commit, `T_CUTOVER`, resultado e observações no DEPLOYMENT §7. |
-| T+80 → dia seguinte | Monitorar logs (`saas_system_logs`), erros de autenticação e a primeira operação real; acompanhar abertura de caixa do próximo turno. |
+| Quando              | Passo                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T−60                | Conferir pré-requisitos: backup validado + restore isolado OK, scripts incrementais homologados, build oficial gerado, `release:check` aprovado, artefato/configuração do frontend legado preservados (sexta), lista das 8 empresas de teste conferida. Qualquer item falho = **adiar a janela**, avisar o cliente.                                                                                                               |
+| T−30                | Avisar o estabelecimento (texto §Comunicação): início em 30 min, sistema indisponível durante a janela, nada a fazer do lado deles.                                                                                                                                                                                                                                                                                               |
+| T−10                | Última conferência: ninguém operando o PDV, caixa do dia fechado/conferido pelo cliente, anotações de saldos (estoque de itens-chave, caixa) para reconciliação.                                                                                                                                                                                                                                                                  |
+| **T0**              | Início. Registrar horário exato (`T_CUTOVER`) e congelar operação: ninguém vende no sistema até a liberação.                                                                                                                                                                                                                                                                                                                      |
+| T+5                 | Backup final pré-virada do oficial (além do já validado) e conferência de tamanho/integridade.                                                                                                                                                                                                                                                                                                                                    |
+| T+10                | Aplicar **somente os scripts incrementais homologados** no oficial. Nunca `db push`. Parar em qualquer erro: não improvisar script na hora.                                                                                                                                                                                                                                                                                       |
+| T+20                | Provisionar o Bar do Naldo exatamente no plano **Essencial (R$ 100/mês)** (passo 30 com `implantacao.empresa_real_uuid` confirmado na mesma sessão: confere módulos do Essencial e registra a concessão de personalização de comprovantes só desta empresa) e criar a **conta superadmin oficial nova**; trocar todas as credenciais (decisão pendente de execução, ver abaixo). Conferir `platform_staff`: só UUIDs autorizados. |
+| T+30                | Publicar as 4 Edge Functions reais no oficial e configurar segredos por nome (item 4, §5); reconfigurar agendamento da outbox e conferir HTTP 200.                                                                                                                                                                                                                                                                                |
+| T+35                | **Preservar o legado isolado** (4.1): conferir `legado_oficial` revogado de anon/authenticated/service_role e empresas de teste fora do modelo novo. **Não** rodar o passo 50 nem excluir nada no sábado.                                                                                                                                                                                                                         |
+| T+40                | Publicar o build oficial na Hostinger (Node/Nitro) e **só agora** apontar o DNS de `nexapdv.tech`/`www` para a VPS (nunca na sexta: o atalho do Naldo cairia no app novo contra o banco ainda legado; até aqui o domínio serve o sistema antigo), HTTPS, `www` redirecionando para o apex e `/api/health` 200 (item 4, §6; roteiro VPS §1/§5).                                                                                    |
+| T+45                | Smoke test do responsável: login superadmin, login do estabelecimento, plano Essencial conferido (sem Dashboard/relatórios/financeiro/CRM/compras/integrações), fiscal invisível ao cliente.                                                                                                                                                                                                                                      |
+| T+55                | Checklist de validação pós-virada completo (abaixo), com venda de teste controlada.                                                                                                                                                                                                                                                                                                                                               |
+| T+75                | **Ponto de decisão**: tudo verde → liberar para o cliente e monitorar. Falha crítica sem correção homologada → rollback (abaixo), sem insistir na janela.                                                                                                                                                                                                                                                                         |
+| T+80                | Comunicar o cliente (texto de conclusão ou de rollback) e registrar versão/commit, `T_CUTOVER`, resultado e observações no DEPLOYMENT §7.                                                                                                                                                                                                                                                                                         |
+| T+80 → dia seguinte | Monitorar logs (`saas_system_logs`), erros de autenticação e a primeira operação real; acompanhar abertura de caixa do próximo turno.                                                                                                                                                                                                                                                                                             |
 
 ## Checklist de validação pós-virada
 
@@ -79,6 +86,12 @@ Com usuário real do estabelecimento (não só superadmin):
       permissão/PIN exigidos e confere estorno de estoque/caixa.
 - [ ] **Estoque**: saldos conferem com as anotações de T−10,
       considerando a venda/cancelamento de teste.
+- [ ] **Comprovante personalizado**: login do Naldo abre Dados do
+      Cupom & Impressora com largura/rodapé/código de barras
+      editáveis (concessão combinada) e salva; nenhuma outra função
+      fora do Essencial aparece (sem fiado/pagamento parcial no
+      fechamento, sem matriz de permissões, sem preço online no
+      produto, roteiro de implantação sem instalação de terminais).
 - [ ] **Impressão**: comprovante imprime no equipamento do cliente
       (se o terminal já estiver homologado — item 5; sem homologação
       física, registrar como pendente, não como aprovado).
@@ -177,15 +190,15 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
 
 ### Registro da janela (preencher durante a execução)
 
-| Campo | Valor |
-|---|---|
-| Commit aprovado (CI verde) | |
-| Backup final (pasta com timestamp) | |
-| Inventário do congelamento | |
-| Responsável / horários (T0, liberação) | |
-| Resultado da reconciliação (passo 40) | |
-| Cenário de rollback, se houver (A/B) | |
-| Decisão final e comunicação ao Naldo | |
+| Campo                                  | Valor |
+| -------------------------------------- | ----- |
+| Commit aprovado (CI verde)             |       |
+| Backup final (pasta com timestamp)     |       |
+| Inventário do congelamento             |       |
+| Responsável / horários (T0, liberação) |       |
+| Resultado da reconciliação (passo 40)  |       |
+| Cenário de rollback, se houver (A/B)   |       |
+| Decisão final e comunicação ao Naldo   |       |
 
 ### Sexta 18/12/2026 — preparação (11)
 

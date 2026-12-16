@@ -75,7 +75,14 @@ const num = (v: string) => parseMoneyInput(v);
 
 function ProdutosPage20() {
   const qc = useQueryClient();
-  const { canManageProducts, canMoveStock, canViewCosts, featureReadAccess } = usePermissions();
+  const { canManageProducts, canMoveStock, canViewCosts, featureAccess, featureReadAccess } =
+    usePermissions();
+  // E-commerce (preço online/sincronização) é Enterprise; estoque
+  // ideal/reposição, variações e múltiplos códigos são estoque
+  // avançado (Pro+). Fora do plano os campos somem e o salvamento
+  // preserva o que já existia (downgrade não apaga dado).
+  const ecommerceAccess = featureAccess("nexacommerce");
+  const advancedStockAccess = featureAccess("estoque_avancado");
 
   const { data: rawProducts = [] } = useQuery(productsQuery);
   const products = rawProducts as unknown as Product20[];
@@ -296,10 +303,14 @@ function ProdutosPage20() {
         price: num(price),
         // Regra do canal online definida no ERP (38.9): vazio = preço
         // presencial; sync_online=false tira o produto da vitrine/API.
-        online_price: onlinePrice.trim() === "" ? null : num(onlinePrice),
-        sync_online: syncOnline,
+        online_price: ecommerceAccess
+          ? onlinePrice.trim() === ""
+            ? null
+            : num(onlinePrice)
+          : (editing?.online_price ?? null),
+        sync_online: ecommerceAccess ? syncOnline : (editing?.sync_online ?? false),
         min_stock: num(minStock),
-        ideal_stock: num(idealStock),
+        ideal_stock: advancedStockAccess ? num(idealStock) : (editing?.ideal_stock ?? 0),
         active,
       };
 
@@ -419,7 +430,9 @@ function ProdutosPage20() {
     if (!importPreview || importPreview.hasErrors || !importCsvText) return;
     setImportingCsv(true);
     try {
-      const count = await importCatalogFromCsvText(importCsvText);
+      const count = await importCatalogFromCsvText(importCsvText, {
+        advancedStock: advancedStockAccess,
+      });
       toast.success(`${count} produtos importados!`);
       setImportPreview(null);
       setImportCsvText("");
@@ -470,10 +483,13 @@ function ProdutosPage20() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-4xl font-bold uppercase">Produtos & Estoque 2.0</h1>
+          <h1 className="text-4xl font-bold uppercase">
+            {advancedStockAccess ? "Produtos & Estoque 2.0" : "Produtos & Estoque"}
+          </h1>
           <p className="text-muted-foreground">
-            Catálogo multi-segmento com SKU, variações, múltiplos códigos, lotes/validade,
-            inventário e reposição.
+            {advancedStockAccess
+              ? "Catálogo multi-segmento com SKU, variações, múltiplos códigos, lotes/validade, inventário e reposição."
+              : "Cadastro de produtos e controle básico de estoque."}
           </p>
         </div>
 
@@ -489,7 +505,7 @@ function ProdutosPage20() {
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => exportCatalogToCsv(products)}
+            onClick={() => exportCatalogToCsv(products, { includeIdealStock: advancedStockAccess })}
           >
             <Download className="h-4 w-4 mr-1.5" /> Exportar CSV/Excel
           </Button>
@@ -635,7 +651,7 @@ function ProdutosPage20() {
                               <Scale className="h-3 w-3" /> Peso ({p.unit})
                             </Badge>
                           )}
-                          {varCount > 0 && (
+                          {advancedStockAccess && varCount > 0 && (
                             <Badge variant="secondary" className="text-[10px]">
                               {varCount} var.
                             </Badge>
@@ -644,7 +660,7 @@ function ProdutosPage20() {
                         <div className="text-xs text-muted-foreground font-mono">
                           {p.sku ? `SKU: ${p.sku} · ` : ""}
                           {p.barcode || "Sem EAN"}
-                          {extraCount > 0 ? ` (+${extraCount} cód.)` : ""}
+                          {advancedStockAccess && extraCount > 0 ? ` (+${extraCount} cód.)` : ""}
                         </div>
                       </td>
                       <td className="text-xs">
@@ -1264,34 +1280,40 @@ function ProdutosPage20() {
                 />
               </div>
 
-              <div className="space-y-1">
-                <Label className="text-xs">Estoque Ideal (Reposição)</Label>
-                <Input
-                  inputMode="decimal"
-                  value={idealStock}
-                  onChange={(e) => setIdealStock(e.target.value)}
-                />
-              </div>
+              {advancedStockAccess && (
+                <div className="space-y-1">
+                  <Label className="text-xs">Estoque Ideal (Reposição)</Label>
+                  <Input
+                    inputMode="decimal"
+                    value={idealStock}
+                    onChange={(e) => setIdealStock(e.target.value)}
+                  />
+                </div>
+              )}
 
-              <div className="space-y-1">
-                <Label className="text-xs">Preço Online / E-commerce (R$)</Label>
-                <Input
-                  inputMode="decimal"
-                  placeholder="Vazio = preço presencial"
-                  value={onlinePrice}
-                  onChange={(e) => setOnlinePrice(e.target.value)}
-                />
-              </div>
+              {ecommerceAccess && (
+                <div className="space-y-1">
+                  <Label className="text-xs">Preço Online / E-commerce (R$)</Label>
+                  <Input
+                    inputMode="decimal"
+                    placeholder="Vazio = preço presencial"
+                    value={onlinePrice}
+                    onChange={(e) => setOnlinePrice(e.target.value)}
+                  />
+                </div>
+              )}
 
-              <div className="flex items-center justify-between rounded-lg border p-2.5">
-                <Label className="text-xs cursor-pointer">Sincronizar com e-commerce</Label>
-                <input
-                  type="checkbox"
-                  checked={syncOnline}
-                  onChange={(e) => setSyncOnline(e.target.checked)}
-                  className="h-4 w-4 accent-primary"
-                />
-              </div>
+              {ecommerceAccess && (
+                <div className="flex items-center justify-between rounded-lg border p-2.5">
+                  <Label className="text-xs cursor-pointer">Sincronizar com e-commerce</Label>
+                  <input
+                    type="checkbox"
+                    checked={syncOnline}
+                    onChange={(e) => setSyncOnline(e.target.checked)}
+                    className="h-4 w-4 accent-primary"
+                  />
+                </div>
+              )}
 
               <div className="flex items-center justify-between rounded-lg border p-2.5">
                 <Label className="text-xs cursor-pointer">Produto Ativo no PDV</Label>
@@ -1303,7 +1325,7 @@ function ProdutosPage20() {
                 />
               </div>
             </div>
-            {editing && (
+            {editing && advancedStockAccess && (
               <div className="space-y-4 border-t pt-4">
                 <div className="space-y-2">
                   <Label className="text-xs uppercase text-muted-foreground flex items-center gap-1.5">
@@ -1427,7 +1449,7 @@ function ProdutosPage20() {
       <Dialog open={Boolean(importPreview)} onOpenChange={(o) => !o && setImportPreview(null)}>
         <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Confer?ncia de Importa??o (CSV)</DialogTitle>
+            <DialogTitle>Conferência de Importação (CSV)</DialogTitle>
           </DialogHeader>
           {importPreview && (
             <div className="space-y-3 text-xs">
@@ -1462,7 +1484,7 @@ function ProdutosPage20() {
                       <th className="p-2">SKU</th>
                       <th className="p-2">Barras</th>
                       <th className="p-2">Nome</th>
-                      <th className="p-2">Pre?o</th>
+                      <th className="p-2">Preço</th>
                       <th className="p-2">Custo</th>
                       <th className="p-2">Estoque</th>
                     </tr>
@@ -1495,7 +1517,7 @@ function ProdutosPage20() {
                   disabled={importPreview.hasErrors || !importPreview.rows.length || importingCsv}
                   onClick={handleConfirmCsvImport}
                 >
-                  {importingCsv ? "Importando..." : "Confirmar Importa??o"}
+                  {importingCsv ? "Importando..." : "Confirmar Importação"}
                 </Button>
               </DialogFooter>
             </div>

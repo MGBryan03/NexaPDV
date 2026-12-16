@@ -1,7 +1,7 @@
 # Implantação oficial — migração incremental do legado (Bar do Naldo)
 
 Scripts da virada do Supabase oficial (`ynmigmkgvcdlzwhcoejn`, esquema
-legado de 7 tabelas) para o modelo atual (64 migrations), desenhados a
+legado de 7 tabelas) para o modelo atual (65 migrations), desenhados a
 partir do inventário somente leitura de 16/12/2026 e **testados sobre
 cópia isolada descartável** (PGlite local, sem projeto Supabase pago).
 Nada aqui foi aplicado no oficial. Procedimento geral: `docs/DEPLOYMENT.md` §4.
@@ -35,6 +35,10 @@ Decisões de Miguel (16/12/2026) + Relatório Final de Implantação v1.20
 - **Bar do Naldo no plano Essencial (R$ 100/mês)**: módulos `pdv, sales,
   products, cash, settings, team`. Sem dashboard/relatórios, financeiro,
   CRM, compras ou integrações. Histórico preservado e consultável.
+  **Exceção combinada (16/12/2026)**: personalização de comprovantes
+  (Pro+) fica mantida só para o Bar do Naldo via concessão individual
+  documentada (`company_feature_concessions`, passo 30, UUID
+  confirmado) — não libera para todo Essencial nem muda o plano.
 
 ## Ordem dos passos
 
@@ -44,9 +48,9 @@ Decisões de Miguel (16/12/2026) + Relatório Final de Implantação v1.20
 | 01 | `01-export-backup.py` | Somente leitura no oficial (helper RO); pasta nova `backup-<timestamp>/` fora do git; `--final` exige operações congeladas + `--expected-file` do inventário do congelamento (4.3) |
 | 02 | `02-restore-legado.mjs` | Cópia local: restore fiel do backup (prova) |
 | 10 | `10-renomear-legado.sql` | Exige `implantacao.empresa_real_uuid` confirmado (4.5); grava snapshot de rollback (4.2); isola as 7 tabelas + todas as funções legadas em `legado_oficial` revogado, remove os triggers legados de signup (restauráveis) |
-| — | `../migrations/*.sql` (64, em ordem) | Sobre o `public` vazio. Nunca sobre o legado sem o passo 10 |
+| — | `../migrations/*.sql` (65, em ordem) | Sobre o `public` vazio. Nunca sobre o legado sem o passo 10 |
 | 20 | `20-dados-bar-do-naldo.sql` | Migra empresa/licença Essencial/perfil/caixa/produtos/estoque/vendas/itens/pagamentos preservando IDs e datas |
-| 30 | `30-provisionamento-superadmin.sql` | Confere módulos do Essencial; registra `platform_staff` do superadmin novo (UUID via `implantacao.superadmin_user_id`) |
+| 30 | `30-provisionamento-superadmin.sql` | Exige `implantacao.empresa_real_uuid`; confere módulos do Essencial; concede personalização de comprovantes só ao Bar do Naldo (combinado no Essencial, `company_feature_concessions`); registra `platform_staff` do superadmin novo (UUID via `implantacao.superadmin_user_id`) |
 | 40 | `40-reconciliacao.sql` | Somente leitura: antes/depois, diferenças devem ser zero |
 | 50 | `50-finalizar-excluir-legado.sql` | **Posterior à janela** (7–14 dias após estabilidade, 4.1): derruba `legado_oficial`. Travas: confirmação + retenção atestada + lista exata de UUIDs de teste (4.5); sem qualquer uma, aborta |
 | 90 | `90-rollback-copia.sql` | Rollback funcional completo (4.2): tabelas, funções, trigger de cadastro, políticas, grants e RLS originais; exige cenário declarado (antes de novas operações × após reconciliar transações novas) |

@@ -30,7 +30,14 @@ export interface Product20 {
 
 export const PRODUCT_UNITS = ["UN", "KG", "G", "L", "ML", "CX", "PCT", "M", "PAR"];
 
-export function exportCatalogToCsv(products: Product20[]) {
+export function exportCatalogToCsv(
+  products: Product20[],
+  opts: { includeIdealStock?: boolean } = {},
+) {
+  // Estoque ideal/reposição é estoque avançado (Pro+): fora do plano
+  // a coluna nem sai na exportação. Preço online/sync de e-commerce
+  // (Enterprise) nunca foram exportados.
+  const includeIdealStock = opts.includeIdealStock === true;
   const headers = [
     "SKU",
     "Codigo_Barras",
@@ -45,7 +52,7 @@ export function exportCatalogToCsv(products: Product20[]) {
     "Preco_Venda",
     "Estoque_Atual",
     "Estoque_Minimo",
-    "Estoque_Ideal",
+    ...(includeIdealStock ? ["Estoque_Ideal"] : []),
     "Ativo",
   ];
 
@@ -63,7 +70,7 @@ export function exportCatalogToCsv(products: Product20[]) {
     String(p.price ?? 0).replace(".", ","),
     String(p.stock ?? 0).replace(".", ","),
     String(p.min_stock ?? 0).replace(".", ","),
-    String(p.ideal_stock ?? 0).replace(".", ","),
+    ...(includeIdealStock ? [String(p.ideal_stock ?? 0).replace(".", ",")] : []),
     p.active ? "SIM" : "NAO",
   ]);
 
@@ -77,7 +84,10 @@ export function exportCatalogToCsv(products: Product20[]) {
   URL.revokeObjectURL(url);
 }
 
-export async function importCatalogFromCsvText(text: string): Promise<number> {
+export async function importCatalogFromCsvText(
+  text: string,
+  opts: { advancedStock?: boolean } = {},
+): Promise<number> {
   const companyId = await getCurrentCompanyId();
   if (!companyId) throw new Error("Empresa não identificada.");
 
@@ -94,6 +104,9 @@ export async function importCatalogFromCsvText(text: string): Promise<number> {
     Math.max(0, Number((v || "0").replace(/"/g, "").replace(",", ".")) || 0);
   const cleanStr = (v?: string) => (v || "").replace(/^"|"$/g, "").trim();
 
+  const header = lines[0].split(sep).map((h) => cleanStr(h).toLowerCase());
+  const idealIdx = header.indexOf("estoque_ideal");
+  const activeIdx = header.indexOf("ativo");
   const records = lines.slice(1).map((line) => {
     const cols = line.split(sep);
     const unit = cleanStr(cols[6]).toUpperCase() || "UN";
@@ -115,8 +128,10 @@ export async function importCatalogFromCsvText(text: string): Promise<number> {
       opening_stock: parseNum(cols[11]),
       opening_reason: "Saldo inicial (importação CSV)",
       min_stock: parseNum(cols[12]),
-      ideal_stock: parseNum(cols[13]),
-      active: cleanStr(cols[14]).toUpperCase() !== "NAO",
+      // Sem estoque avançado (Pro+), estoque ideal da planilha é
+      // ignorado (não entra pela importação o que a tela não mostra).
+      ideal_stock: opts.advancedStock && idealIdx >= 0 ? parseNum(cols[idealIdx]) : 0,
+      active: cleanStr(cols[activeIdx >= 0 ? activeIdx : 14]).toUpperCase() !== "NAO",
     };
   });
 

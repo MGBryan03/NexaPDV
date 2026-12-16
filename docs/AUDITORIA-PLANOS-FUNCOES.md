@@ -20,7 +20,7 @@ exatamente com o card. Catálogo canônico único:
 | Estoque avançado / inventário / lotes / reposição              | —         | ✓     | ✓        | ✓                       |
 | Pagamentos divididos / divisão da conta                        | —         | ✓     | ✓        | ✓                       |
 | Cargos personalizados e permissões avançadas                   | —         | ✓     | ✓        | ✓                       |
-| Personalização de comprovantes                                 | —         | ✓     | ✓        | ✓                       |
+| Personalização de comprovantes                                 | —*        | ✓     | ✓        | ✓                       |
 | Financeiro completo / contas a pagar e receber / lucratividade | —         | —     | ✓        | ✓                       |
 | Compras e fornecedores                                         | —         | —     | ✓        | ✓                       |
 | CRM / fiado / fidelidade                                       | —         | —     | ✓        | ✓                       |
@@ -33,7 +33,11 @@ exatamente com o card. Catálogo canônico único:
 | Fiscal NFC-e/NF-e                                              | —         | —     | —        | — (bloqueado)*          |
 | Terminais de caixa                                             | 1         | até 3 | até 5    | adicionais por contrato |
 
-\* Não é promessa comercial liberada só pelo plano: offline exige
+\* Personalização de comprovantes no Essencial só por concessão
+individual documentada da empresa (`company_feature_concessions`,
+migration 202612160002; hoje: Bar do Naldo, combinado no plano
+atual) — nunca para todo Essencial e a empresa não se concede.
+Offline/desktop/fiscal não são promessa comercial liberada só pelo plano: offline exige
 canal pilot + autorização explícita da empresa; desktop aguarda
 homologação física Windows; fiscal não consta de nenhum card e segue
 bloqueado para todos (só o superadmin Nexa acessa a tela para teste;
@@ -96,3 +100,33 @@ do que a empresa já tinha; operação nova bloqueada.
   planos divergentes pré-auditoria corrigidos pela 202612150010,
   empresa nova, upgrade/downgrade ida e volta, concessões preservadas
   inativas fora do plano, cargos e superadmin.
+
+## Vazamentos do Essencial — 16/12/2026 (prints do Miguel)
+
+Subfunções dentro de telas do Essencial estavam abertas mesmo com a
+matriz acima correta no menu/rotas. Correção na migration
+`202612160002_plan_leaks_essencial_audit.sql` + front; testes em
+`src/test/plan-leaks-essencial.test.ts` (11 cenários, PGlite com
+todas as migrations + política do front).
+
+| Achado                                                                                                                                        | Plano correto                           | Onde vazava                                                                                     | Correção                                                                                                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pagamento parcial/saldo pendente (conta a receber), métodos fiado/vale-presente/crédito do cliente e dados do cliente no fechamento           | Business+ (CRM/financeiro)              | UI do PDV (só exigia PDV) e backend (checkout aceitava `allow_partial`/fiado em qualquer plano) | UI só com CRM; triggers em `sales`/`sale_payments`/`financial_entries`/`customer_ledger`/saldos de `customers` recusam operação nova fora do plano (baixa/estorno/reconciliação offline preservados)                                               |
+| Matriz de permissões visível e cargo personalizado atribuível                                                                                 | Pro+ (`permissoes_avancadas`)           | Tela Equipe (matriz sempre visível; convite/troca aceitavam cargo personalizado legado)         | Essencial vê só equipe básica (convite com cargos padrão); backend recusa convite/troca para cargo personalizado fora do Pro+                                                                                                                      |
+| Etapa "Instalação dos terminais" (e seleção do segmento) no roteiro                                                                           | Desktop Enterprise / segmento Business+ | Roteiro fixo de 13 etapas para todos                                                            | Roteiro filtrado pelo plano/concessão e renumerado (`src/lib/onboarding-steps.ts`); segmento fora do Business não concede `segment_ops`                                                                                                            |
+| Preço Online/E-commerce e Sincronizar com e-commerce no produto                                                                               | Enterprise                              | Formulário do produto e backend (gravável em qualquer plano)                                    | Campos só com e-commerce; backend recusa preço online/sync fora do Enterprise e produto básico nasce fora do canal                                                                                                                                 |
+| Personalização de comprovantes visível/editável no Essencial                                                                                  | Pro+ ou concessão individual            | Modal do cupom (backend já recusava) e onboarding (largura da bobina)                           | Campos só Pro+/concessão; concessão documentada por empresa (`company_feature_concessions`, só Nexa concede, com motivo) mantém a função combinada do Bar do Naldo sem liberar todo Essencial; passo 30 da implantação concede por UUID confirmado |
+| Estoque ideal/reposição, variações e múltiplos códigos no produto                                                                             | Pro+ (`estoque_avancado`)               | Formulário/listagem/exportação CSV e backend                                                    | Campos/seções/coluna só Pro+; importação ignora estoque ideal fora do plano; backend recusa                                                                                                                                                        |
+| Taxa de entrega/serviço no fechamento                                                                                                         | Business+ (segmento)                    | UI do PDV e backend                                                                             | Campos só com módulo do segmento; backend recusa taxa nova fora do plano                                                                                                                                                                           |
+| Novo Terminal no caixa e painel Desktop no Configurar Empresa                                                                                 | Limite do card / Enterprise             | UI (backend já limitava terminais)                                                              | Formulário some no limite do plano; painel desktop só com `nexa_desktop`                                                                                                                                                                           |
+| Indicador/motor offline para todos                                                                                                            | Enterprise piloto autorizado            | Header                                                                                          | Só com offline autorizado ou fila pendente para reconciliar                                                                                                                                                                                        |
+| INSERT direto em tabelas de módulo (fornecedores, vale-presente, cupons, contas bancárias, centros de custo, transferências, títulos manuais) | Business+                               | Backend (RLS de tenant apenas)                                                                  | Gates de INSERT por módulo, como os já existentes de clientes/compras/API                                                                                                                                                                          |
+| Empresa se concedendo subfunção do Pro via `enabled_modules`                                                                                  | Pro+                                    | Backend (`protect_company_commercial_fields`)                                                   | Subfunções saem da lista de auto-habilitação; quem provisiona é o plano ou a Nexa                                                                                                                                                                  |
+
+Já estava certo e foi confirmado sem refazer: menu e URL direta de
+Dashboard/relatórios, financeiro, CRM, compras, integrações/API
+(`/integracoes` bloqueia com "Módulo não autorizado"), pedidos
+online, operação do segmento e fiscal; abas de estoque avançado;
+pagamentos divididos/divisão da conta; criar/editar cargo
+personalizado e matriz; limites de terminais/usuários/filiais no
+backend; superadmin total e proprietário dentro do plano.

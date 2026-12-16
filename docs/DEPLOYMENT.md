@@ -196,7 +196,7 @@ antes de tocar produção. Ordem obrigatória:
 - [x] Exportar o esquema oficial — catálogo completo no backup lógico (fora do git)
 - [x] Realizar backup verdadeiro — lógico somente leitura 16/12/2026 com manifesto/checksums; repetir imediatamente antes da janela (sistema em uso) e sem hashes de senha
 - [x] Restaurar o backup em ambiente isolado — cópia descartável local (PGlite), contagens/somas conferidas
-- [x] Comparar os esquemas antigo e atualizado — legado 7 tabelas × 64 migrations
+- [x] Comparar os esquemas antigo e atualizado — legado 7 tabelas × 65 migrations
 - [x] Preparar migração incremental — `supabase/implantacao-oficial/` (Relatório Final v1.20: legado preservado isolado 7–14 dias, empresas de teste não importadas e exclusão só posterior com lista de UUIDs conferida; rollback funcional completo testado na cópia; backup sem contagens hardcoded; empresa real por UUID confirmado; Bar do Naldo no Essencial R$ 100/mês)
 - [x] Testar a migração sobre os dados isolados — harness da cópia verde, idempotente, rollback provado
 - [x] Reconciliar vendas, estoque, usuários e caixa — diferenças zero na cópia; repetir na janela com backup novo

@@ -187,6 +187,16 @@ const setRealUuid = (db) =>
     rec1.cargos.includes("proprietario") && rec1.cargos.length === 5,
   );
   check("platform_staff superadmin da copia", num(rec1.platform_staff_ativos) === 1);
+  const concessao = await db.query(
+    `select count(*)::int n from public.company_feature_concessions
+      where company_id = $1 and feature = 'personalizacao_comprovantes'
+        and revoked_at is null`,
+    [REAL_UUID],
+  );
+  check(
+    "concessao de comprovantes do Naldo ativa (Essencial, so esta empresa)",
+    concessao.rows[0].n === 1,
+  );
   check("sem politica permissiva no public novo", num(rec1.politicas_permissivas_public) === 0);
   check(
     "pagamentos historicos = vendas e soma confere",

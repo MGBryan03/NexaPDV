@@ -52,6 +52,7 @@ export function usePermissions() {
           planCode: "essencial" as PlanTier,
           fiscalIncluded: false,
           enabledModules: [] as string[],
+          concededFeatures: [] as string[],
           releaseChannel: "stable" as ReleaseChannel,
           planModules: [] as string[],
           licenseCanWrite: false,
@@ -83,6 +84,7 @@ export function usePermissions() {
           planCode: "essencial" as PlanTier,
           fiscalIncluded: isSuperadmin,
           enabledModules: [] as string[],
+          concededFeatures: [] as string[],
           releaseChannel: "stable" as ReleaseChannel,
           planModules: [] as string[],
           licenseCanWrite: false,
@@ -98,10 +100,38 @@ export function usePermissions() {
       // única). Selecionar coluna inexistente fazia o PostgREST errar,
       // comp vir null e a política negar tudo para não-superadmin com
       // "Empresa inativa" (bug 15/12/2026, Bar do Naldo enterprise).
+      // Concessões individuais documentadas (ex.: personalização de
+      // comprovantes do Bar do Naldo no Essencial). Tabela nova
+      // (202612160002): erro de leitura = sem concessão, nunca
+      // concessão presumida, e não vira erro de contexto de plano.
+      const concessionsQuery = (
+        supabase as unknown as {
+          from: (table: string) => {
+            select: (cols: string) => {
+              eq: (
+                col: string,
+                val: string,
+              ) => {
+                is: (
+                  col: string,
+                  val: null,
+                ) => Promise<{ data: { feature: string }[] | null; error: unknown }>;
+              };
+            };
+          };
+        }
+      )
+        .from("company_feature_concessions")
+        .select("feature")
+        .eq("company_id", profile.company_id)
+        .is("revoked_at", null)
+        .then((r) => r)
+        .catch(() => ({ data: null, error: null }));
       const [
         { data: comp, error: compError },
         { data: sub, error: subError },
         { data: licState, error: licError },
+        { data: concessions },
       ] = await Promise.all([
         supabase
           .from("companies")
@@ -114,6 +144,7 @@ export function usePermissions() {
           .eq("company_id", profile.company_id)
           .maybeSingle(),
         supabase.rpc("get_company_license_state", { _company_id: profile.company_id }),
+        concessionsQuery,
       ]);
 
       const companyPlan = comp as unknown as {
@@ -166,6 +197,9 @@ export function usePermissions() {
         planCode,
         fiscalIncluded,
         enabledModules,
+        concededFeatures: Array.isArray(concessions)
+          ? concessions.map((c) => String(c.feature))
+          : [],
         releaseChannel: (companyPlan?.release_channel === "pilot"
           ? "pilot"
           : "stable") as ReleaseChannel,
@@ -199,6 +233,7 @@ export function usePermissions() {
   const featureContext = () => ({
     channel: planContext?.releaseChannel ?? ("stable" as ReleaseChannel),
     enabledModules: planContext?.enabledModules ?? [],
+    concededFeatures: planContext?.concededFeatures ?? [],
     planModules: planContext?.planModules ?? [],
     licenseCanWrite: Boolean(planContext?.licenseCanWrite),
     offlineAuthorized: Boolean(planContext?.offlineAuthorized),
@@ -222,6 +257,7 @@ export function usePermissions() {
     // espelhada no banco por company_feature_enabled.
     releaseChannel: planContext?.releaseChannel ?? ("stable" as ReleaseChannel),
     enabledModules: planContext?.enabledModules ?? [],
+    concededFeatures: planContext?.concededFeatures ?? [],
     planModules: planContext?.planModules ?? [],
     licenseCanWrite: Boolean(planContext?.licenseCanWrite),
     offlineAuthorized: Boolean(planContext?.offlineAuthorized),

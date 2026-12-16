@@ -354,8 +354,8 @@ function AuthenticatedLayout() {
     enabledModules.some((m) => normalizeModuleId(m) === normalizeModuleId(mod));
 
   // Visibilidade = política única de módulos (plano + enabled_modules +
-  // licença) + matriz do cargo (src/lib/access-matrix.ts). Sem gate por
-  // tier: núcleo/financeiro/CRM/compras estão em todos os planos.
+  // licença) + matriz do cargo (src/lib/access-matrix.ts): cards dos
+  // planos decidem (Essencial sem dashboard/financeiro/CRM/compras).
   const menuCtx = {
     isSuperadmin: effectiveSuperadmin,
     permissions: {
@@ -460,7 +460,7 @@ function AuthenticatedLayout() {
       visible: menu("relatorios"),
     },
     {
-      title: "Equipe & Permissões",
+      title: featureAccess("permissoes_avancadas") ? "Equipe & Permissões" : "Equipe",
       url: "/usuarios",
       shortcut: "Alt+0",
       icon: Users,
@@ -972,10 +972,13 @@ function AuthenticatedLayout() {
               )}
             </div>
 
-            {/* Painel da Estação Desktop Windows (Impressoras Térmicas, Auto-start, Logs) */}
-            <div className="border-t border-slate-800 pt-4 text-slate-100">
-              <DesktopStationPanel />
-            </div>
+            {/* Estação Desktop Windows: Enterprise em homologação;
+                fora do plano/concessão o painel nem aparece. */}
+            {featureAccess("nexa_desktop") && (
+              <div className="border-t border-slate-800 pt-4 text-slate-100">
+                <DesktopStationPanel />
+              </div>
+            )}
           </div>
 
           <DialogFooter>

@@ -83,7 +83,7 @@ export function PaymentModal({
   const [deliveryStr, setDeliveryStr] = useState("");
   const [serviceTip10, setServiceTip10] = useState(false);
   const [splitPeople, setSplitPeople] = useState(1);
-  const [allowPartial, setAllowPartial] = useState(false);
+  const [allowPartialRaw, setAllowPartial] = useState(false);
 
   const [selectedMethod, setSelectedMethod] = useState<AdvancedPaymentMethod>("dinheiro");
   const [amountInput, setAmountInput] = useState("");
@@ -100,6 +100,14 @@ export function PaymentModal({
   const crmAccess = featureAccess("crm");
   const pdvAccess = featureAccess("pdv");
   const splitAccess = featureAccess("pagamentos_divididos");
+  // Fiado/pagamento parcial (saldo vira conta a receber) e dados do
+  // cliente no fechamento são CRM/financeiro (Business+): no
+  // Essencial/Pro a venda fecha à vista/cartão/Pix manual, sem saldo
+  // pendente. Taxa de entrega/serviço é operação do segmento
+  // (Business+); acréscimo genérico continua em todos os planos.
+  const fiadoAccess = crmAccess;
+  const segmentAccess = featureAccess("operacoes");
+  const allowPartial = fiadoAccess && allowPartialRaw;
 
   const availableMethods = useMemo(() => {
     return METHOD_CARDS.filter((card) => {
@@ -114,14 +122,14 @@ export function PaymentModal({
     [surchargeStr],
   );
   const deliveryFee = useMemo(
-    () => Math.max(0, Number(deliveryStr.replace(",", ".")) || 0),
-    [deliveryStr],
+    () => (segmentAccess ? Math.max(0, Number(deliveryStr.replace(",", ".")) || 0) : 0),
+    [deliveryStr, segmentAccess],
   );
 
   const baseAfterDiscount = Math.max(0, subtotal - discount);
   const serviceFee = useMemo(
-    () => (serviceTip10 ? Number((baseAfterDiscount * 0.1).toFixed(2)) : 0),
-    [serviceTip10, baseAfterDiscount],
+    () => (segmentAccess && serviceTip10 ? Number((baseAfterDiscount * 0.1).toFixed(2)) : 0),
+    [serviceTip10, baseAfterDiscount, segmentAccess],
   );
 
   const grandTotal = useMemo(
@@ -350,40 +358,44 @@ export function PaymentModal({
               />
             </div>
 
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">Taxa Entrega (R$)</Label>
-              <Input
-                inputMode="decimal"
-                value={deliveryStr}
-                onChange={(e) => setDeliveryStr(e.target.value)}
-                placeholder="0,00"
-                className="h-9 text-right font-mono"
-              />
-            </div>
-
-            <div className="col-span-2 sm:col-span-1 space-y-1">
-              <Label className="text-xs text-muted-foreground">Taxa Serviço</Label>
-              <div className="grid grid-cols-2 gap-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={!serviceTip10 ? "default" : "outline"}
-                  onClick={() => setServiceTip10(false)}
-                  className="h-9 text-xs font-semibold"
-                >
-                  Isento
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={serviceTip10 ? "default" : "outline"}
-                  onClick={() => setServiceTip10(true)}
-                  className="h-9 text-xs font-semibold"
-                >
-                  10%
-                </Button>
+            {segmentAccess && (
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Taxa Entrega (R$)</Label>
+                <Input
+                  inputMode="decimal"
+                  value={deliveryStr}
+                  onChange={(e) => setDeliveryStr(e.target.value)}
+                  placeholder="0,00"
+                  className="h-9 text-right font-mono"
+                />
               </div>
-            </div>
+            )}
+
+            {segmentAccess && (
+              <div className="col-span-2 sm:col-span-1 space-y-1">
+                <Label className="text-xs text-muted-foreground">Taxa Serviço</Label>
+                <div className="grid grid-cols-2 gap-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={!serviceTip10 ? "default" : "outline"}
+                    onClick={() => setServiceTip10(false)}
+                    className="h-9 text-xs font-semibold"
+                  >
+                    Isento
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={serviceTip10 ? "default" : "outline"}
+                    onClick={() => setServiceTip10(true)}
+                    className="h-9 text-xs font-semibold"
+                  >
+                    10%
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Dividir conta (PDV) */}
@@ -563,30 +575,33 @@ export function PaymentModal({
             </div>
           )}
 
-          {/* Dados opcionais do cliente / entrega */}
-          <div className="grid gap-2 sm:grid-cols-3">
-            <Input
-              value={customerName}
-              onChange={(e) => onCustomerNameChange(e.target.value)}
-              placeholder="Nome do cliente (opcional)"
-              className="h-9 text-xs"
-            />
-            <Input
-              value={customerPhone}
-              onChange={(e) => onCustomerPhoneChange(e.target.value)}
-              placeholder="Telefone / WhatsApp"
-              className="h-9 text-xs"
-            />
-            <Input
-              value={customerAddress}
-              onChange={(e) => onCustomerAddressChange(e.target.value)}
-              placeholder="Endereço entrega"
-              className="h-9 text-xs"
-            />
-          </div>
+          {/* Dados do cliente/entrega: CRM/segmento (Business+). Sem o
+              módulo, o fechamento do Essencial não pede cliente. */}
+          {crmAccess && (
+            <div className="grid gap-2 sm:grid-cols-3">
+              <Input
+                value={customerName}
+                onChange={(e) => onCustomerNameChange(e.target.value)}
+                placeholder="Nome do cliente (opcional)"
+                className="h-9 text-xs"
+              />
+              <Input
+                value={customerPhone}
+                onChange={(e) => onCustomerPhoneChange(e.target.value)}
+                placeholder="Telefone / WhatsApp"
+                className="h-9 text-xs"
+              />
+              <Input
+                value={customerAddress}
+                onChange={(e) => onCustomerAddressChange(e.target.value)}
+                placeholder="Endereço entrega"
+                className="h-9 text-xs"
+              />
+            </div>
+          )}
 
-          {/* Opção de pagamento parcial (PDV) */}
-          {pdvAccess && (
+          {/* Pagamento parcial/fiado: CRM/financeiro (Business+). */}
+          {fiadoAccess && (
             <label className="flex items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3 cursor-pointer">
               <div>
                 <div className="text-xs font-semibold">
@@ -599,7 +614,7 @@ export function PaymentModal({
               </div>
               <input
                 type="checkbox"
-                checked={allowPartial}
+                checked={allowPartialRaw}
                 onChange={(e) => setAllowPartial(e.target.checked)}
                 className="h-4 w-4 accent-primary"
               />

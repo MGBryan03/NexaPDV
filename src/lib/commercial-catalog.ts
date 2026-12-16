@@ -197,6 +197,16 @@ export interface FeatureAccessContext {
    * emissão real continua exigindo provedor/certificado no backend).
    */
   isSuperadmin?: boolean;
+  /**
+   * Concessões individuais documentadas por empresa
+   * (company_feature_concessions, migration 202612160002). Hoje só a
+   * subfunção personalizacao_comprovantes pode ser concedida fora do
+   * plano (ex.: Bar do Naldo, Essencial, combinado com o cliente);
+   * concessão de qualquer outra função NÃO ativa fora do plano.
+   * Quem preenche é usePermissions a partir do banco; o banco
+   * (company_feature_enabled_mode) é a autoridade final.
+   */
+  concededFeatures?: string[];
   /** Usuário autenticado e ativo (status ativo); undefined = não consultado. */
   userAuthorized?: boolean;
   /** Empresa existe/ativa para a sessão; undefined = não consultado. */
@@ -340,8 +350,14 @@ export function evaluateFeatureAccess(
 
   switch (module.status) {
     case "disponivel":
-      // Núcleo homologado: plano contratado é a concessão.
-      checks.moduleEnabled = checks.planAllows;
+      // Núcleo homologado: plano contratado é a concessão. Exceção
+      // única e documentada: personalizacao_comprovantes concedida
+      // individualmente à empresa (company_feature_concessions) vale
+      // fora do plano; nenhuma outra subfunção/módulo ganha esse
+      // caminho, e a empresa não consegue se conceder (RLS só Nexa).
+      checks.moduleEnabled =
+        checks.planAllows ||
+        (id === "personalizacao_comprovantes" && normalizedSet(ctx.concededFeatures).has(id));
       break;
     case "parcial":
       // Autorização individual registrada é obrigatória em qualquer canal;
@@ -374,7 +390,7 @@ export function evaluateFeatureAccess(
       return deny("Módulo não homologado para operação comercial.");
   }
 
-  if (!checks.planAllows && module.status !== "piloto")
+  if (!checks.planAllows && module.status !== "piloto" && !checks.moduleEnabled)
     return deny("Plano contratado não inclui este módulo.");
   if (!checks.channelAllows) return deny("Canal comercial da empresa não permite este módulo.");
   if (!checks.moduleEnabled)
