@@ -157,6 +157,13 @@ await admin.query(
   [COMPANY, PERF_COMPANY],
 );
 await admin.query(
+  `INSERT INTO public.saas_subscriptions (company_id, plan_code, status) VALUES
+     ($1, 'enterprise', 'ativo'),
+     ($2, 'enterprise', 'ativo')
+   ON CONFLICT (company_id) DO UPDATE SET plan_code = 'enterprise', status = 'ativo'`,
+  [COMPANY, PERF_COMPANY],
+);
+await admin.query(
   `INSERT INTO public.user_profiles (id, company_id, role, status, full_name) VALUES
      ($1, $3, 'admin', 'ativo', 'Operador 39'),
      ($2, $4, 'admin', 'ativo', 'Operador Perf 39'),
