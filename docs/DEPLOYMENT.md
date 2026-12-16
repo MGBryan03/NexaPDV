@@ -191,7 +191,7 @@ antes de tocar produção. Ordem obrigatória:
 ### B — Supabase oficial (operacional, pendente)
 
 - [x] Confirmar o identificador do projeto oficial — `ynmigmkgvcdlzwhcoejn` (inventário somente leitura 16/12/2026)
-- [ ] Confirmar que a integração automática com GitHub está desativada (painel; a API não expõe o interruptor)
+- [x] Confirmar que a integração automática com GitHub está desativada — confirmado pelo responsável no painel em 16/12/2026 (a API não expõe o interruptor)
 - [x] Conferir o histórico de migrations da produção — 0 aplicadas; integração falhou sem aplicar
 - [x] Exportar o esquema oficial — catálogo completo no backup lógico (fora do git)
 - [x] Realizar backup verdadeiro — lógico somente leitura 16/12/2026 com manifesto/checksums; repetir imediatamente antes da janela (sistema em uso) e sem hashes de senha
@@ -200,6 +200,9 @@ antes de tocar produção. Ordem obrigatória:
 - [x] Preparar migração incremental — `supabase/implantacao-oficial/` (Relatório Final v1.20: legado preservado isolado 7–14 dias, empresas de teste não importadas e exclusão só posterior com lista de UUIDs conferida; rollback funcional completo testado na cópia; backup sem contagens hardcoded; empresa real por UUID confirmado; Bar do Naldo no Essencial R$ 100/mês)
 - [x] Testar a migração sobre os dados isolados — harness da cópia verde, idempotente, rollback provado
 - [x] Reconciliar vendas, estoque, usuários e caixa — diferenças zero na cópia; repetir na janela com backup novo
+- [x] UUIDs conferidos contra o oficial somente leitura em 16/12/2026 — empresa real e 8 de teste batem com o arquivo privado fora do git (nenhum UUID no repo); reconferir contra o backup final do congelamento no sábado
+- [x] Auth oficial corrigido em 16/12/2026 (autorizado pelo responsável) — `site_url=https://nexapdv.tech`, redirects `https://nexapdv.tech/**` e `https://www.nexapdv.tech/**`, confirmado por releitura; antes era `http://localhost:3000` com allow-list vazia ("esqueci a senha" quebrado)
+- [ ] Backup do painel/PITR — verificado em 16/12/2026: nenhum backup diário listado e PITR desligado; PITR é add-on pago (a partir de US$ 100/mês por 7 dias) e NÃO foi ativado sem decisão do responsável. Até lá, a proteção é o backup lógico validado + backup final do congelamento
 
 ### C — Hostinger e distribuição (operacional, pendente)
 
