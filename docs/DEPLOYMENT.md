@@ -201,6 +201,26 @@ antes de tocar produção. Ordem obrigatória:
 
 ### C — Hostinger e distribuição (operacional, pendente)
 
+Preparação documental feita em 16/12/2026 (roteiros escritos; nada
+executado na Hostinger/oficial, nenhuma homologação física):
+
+- [x] Roteiro Hostinger passo a passo —
+      `docs/IMPLANTACAO-4-HOSTINGER.md` (plano Node/Nitro, variáveis
+      oficiais por nome, `release:check`, build oficial, Edge
+      Functions reais + segredos por nome, domínio `nexapdv.tech`,
+      rollback preservando transações novas).
+- [x] Roteiro do instalador Windows —
+      `docs/IMPLANTACAO-5-INSTALADOR-WINDOWS.md`; conferido que
+      `docs/ci/desktop-windows.yml` e
+      `.github/workflows/desktop-windows.yml` estão idênticos
+      (workflow já copiado, manual/tag, artifact sem publicar,
+      auto-update desabilitado, assinatura pendente).
+- [x] Roteiro da janela do Bar do Naldo —
+      `docs/IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md` (minuto a minuto,
+      validação pós, rollback, textos ao cliente).
+
+Pendente do responsável:
+
 - [ ] Confirmar compatibilidade da Hostinger com Node.js e Nitro
 - [ ] Configurar variáveis oficiais de produção
 - [ ] Executar `release:check`
@@ -212,8 +232,21 @@ antes de tocar produção. Ordem obrigatória:
 
 ### D — Entrada em operação (operacional, pendente)
 
+Decisões de Miguel em 16/12/2026 (decididas, não pendentes):
+
+- [x] As 8 empresas de teste do oficial serão excluídas na virada,
+      após backup validado (não agora) — passo T+35 do roteiro do
+      item 6; falta só a lista conferida no inventário.
+- [x] Plano do Bar do Naldo: Essencial, R$ 100/mês, provisionado
+      exatamente no Essencial na migração (sem Dashboard/relatórios/
+      financeiro/CRM/compras/integrações).
+
+Pendente do responsável:
+
 - [ ] Obter autorização do estabelecimento
 - [ ] Definir janela de atualização
+- [ ] Criar a conta superadmin oficial nova e trocar todas as
+      credenciais na subida
 - [ ] Aplicar somente as migrations homologadas
 - [ ] Publicar a aplicação na Hostinger
 - [ ] Validar o funcionamento do PDV
