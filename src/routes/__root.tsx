@@ -161,7 +161,10 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <div className="min-h-screen bg-background text-foreground">
-        {!appEnv.isProduction && (
+        {/* Fail-safe: faixa só com sinal positivo de dev/homologação
+            (shouldShowEnvironmentBanner); produção ou variável
+            ausente/desconhecida nunca exibem a faixa. */}
+        {appEnv.showEnvironmentBanner && (
           <div className="bg-amber-500/95 text-slate-950 text-xs font-semibold text-center py-1 px-3">
             AMBIENTE DE {appEnv.label.toUpperCase()} — Dados isolados de produção (v{appEnv.version}
             )

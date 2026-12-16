@@ -20,6 +20,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { getCurrentCompanyId } from "@/integrations/supabase/client";
+import { usePermissions } from "@/hooks/usePermissions";
+import { resolveInvoiceDisplay, resolvePlanCardState } from "@/lib/subscription-state";
 import {
   getSubscriptionDashboard,
   applyPromoCoupon,
@@ -111,16 +113,11 @@ function MinhaAssinaturaPage() {
     }));
   }, [dbPlans]);
 
-  const pendingInvoice = useMemo(
-    () =>
-      invoices.find(
-        (inv) => inv.status === "pending" || inv.status === ("awaiting_approval" as string),
-      ) || null,
-    [invoices],
-  );
-
-  const hasPendingPayment =
-    sub?.status === ("pending_payment" as string) || Boolean(pendingInvoice);
+  // Estado por relação fatura x assinatura (src/lib/subscription-state):
+  // fatura pendente do plano já ativo é renovação, não "aguardando
+  // aprovação para liberar"; só o card alvo de um upgrade pendente
+  // aguarda. Superadmin vê o mesmo estado da empresa selecionada.
+  const { isSuperadmin } = usePermissions();
 
   const daysRemaining = useMemo(() => {
     if (!sub?.expires_at) return null;
@@ -277,6 +274,14 @@ function MinhaAssinaturaPage() {
           Renovação automática
         </label>
       </div>
+      {isSuperadmin && (
+        <div className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-3.5 text-xs text-sky-300">
+          <strong>Visão superadmin:</strong> esta tela mostra a assinatura da empresa selecionada.
+          Aprovação de faturas é feita no painel Superadmin; o plano ativo da empresa não depende de
+          pagamento nesta tela.
+        </div>
+      )}
+
       {/* Ciclo de Cobrança, Forma de Pagamento e Cupom Promocional */}
       <div className="grid gap-3 md:grid-cols-2 rounded-xl border bg-card p-4 text-xs">
         <div className="space-y-2">
@@ -397,19 +402,25 @@ function MinhaAssinaturaPage() {
                 <p className="text-[11px] text-muted-foreground mt-4">{plan.idealFor}</p>
               </div>
 
-              <Button
-                className="w-full mt-6"
-                size="sm"
-                variant={isCurrent ? "secondary" : "default"}
-                disabled={busy || hasPendingPayment}
-                onClick={() => handleSelectPlan(plan.code)}
-              >
-                {hasPendingPayment
-                  ? "Aguardando Aprovação"
-                  : isCurrent
-                    ? "Renovar Plano Atual"
-                    : "Mudar para este Plano"}
-              </Button>
+              {(() => {
+                const card = resolvePlanCardState({
+                  subscription: sub,
+                  invoices,
+                  planCode: plan.code,
+                  viewerIsSuperadmin: isSuperadmin,
+                });
+                return (
+                  <Button
+                    className="w-full mt-6"
+                    size="sm"
+                    variant={isCurrent ? "secondary" : "default"}
+                    disabled={busy || card.disabled}
+                    onClick={() => handleSelectPlan(plan.code)}
+                  >
+                    {card.label}
+                  </Button>
+                );
+              })()}
             </div>
           );
         })}
@@ -428,7 +439,8 @@ function MinhaAssinaturaPage() {
           </div>
         ) : (
           invoices.map((inv) => {
-            const isPending = inv.status === "pending" || inv.status === "overdue";
+            const display = resolveInvoiceDisplay({ subscription: sub, invoice: inv });
+            const isPending = display.showPix;
             const invPixPayload =
               isPending && inv.payment_method === "pix" && saasBilling?.pix_key
                 ? buildPixCopyPastePayload({
@@ -460,13 +472,7 @@ function MinhaAssinaturaPage() {
                               : "outline"
                         }
                       >
-                        {inv.status === "paid"
-                          ? "Pago"
-                          : inv.status === "pending"
-                            ? "Aguardando Aprovação"
-                            : inv.status === "overdue"
-                              ? "Vencido"
-                              : "Estornado"}
+                        {display.badgeLabel}
                       </Badge>
                     </div>
                     <div className="text-muted-foreground mt-0.5">
@@ -490,9 +496,10 @@ function MinhaAssinaturaPage() {
 
                         <div className="flex-1 w-full space-y-2.5 text-xs">
                           <div className="space-y-0.5">
-                            <div className="font-semibold text-sm">
-                              Pague via PIX para liberar seu plano
-                            </div>
+                            <div className="font-semibold text-sm">{display.pixTitle}</div>
+                            {display.note && (
+                              <div className="text-muted-foreground">{display.note}</div>
+                            )}
                             <div className="text-muted-foreground">
                               Favorecido: <strong>{saasBilling?.receiver_name}</strong>{" "}
                               {saasBilling?.bank_name ? `(${saasBilling.bank_name})` : ""}
@@ -529,8 +536,13 @@ function MinhaAssinaturaPage() {
                           </div>
 
                           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-amber-600 dark:text-amber-400">
-                            <strong>Aguardando aprovação do administrador:</strong> após pagar,
-                            envie o comprovante para o suporte para ativação imediata.
+                            <strong>Após pagar,</strong> envie o comprovante para o suporte para
+                            confirmação
+                            {display.kind === "activation"
+                              ? " e ativação imediata."
+                              : display.kind === "renewal"
+                                ? " da renovação."
+                                : " do upgrade."}
                           </div>
                         </div>
                       </div>

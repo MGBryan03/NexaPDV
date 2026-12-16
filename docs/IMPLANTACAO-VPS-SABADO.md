@@ -41,6 +41,17 @@
   `VITE_NOTIFICATIONS_MODE=disabled`. Detalhe em
   IMPLANTACAO-4 §2. **Nunca** `SUPABASE_SERVICE_ROLE_KEY` no
   frontend nem na VPS web.
+- **Faixa de ambiente (fail-safe, 16/12/2026)**: a faixa amarela
+  "AMBIENTE DE DESENVOLVIMENTO — Dados isolados de produção" só
+  aparece com sinal positivo de dev (`VITE_APP_ENV=development` +
+  URL do projeto dev `egfnckltqroptiefzacz`) ou de homologação
+  declarada. Em produção o valor esperado no build é exatamente
+  **`VITE_APP_ENV=production`** (com `VITE_SUPABASE_PROJECT_REF`
+  oficial `ynmigmkgvcdlzwhcoejn`); ausência/erro da variável
+  **nunca** exibe a faixa — dúvida = sem faixa. Conferir no ensaio
+  de sexta e no smoke de sábado: **faixa ausente em
+  `nexapdv.tech`** (se aparecer, o build não é o de produção:
+  parar e rebuildar com as variáveis oficiais).
 - A VPS serve **só o frontend/SSR**. Banco e Edge Functions vivem
   no Supabase oficial; a VPS não guarda dado do cliente.
 
@@ -86,6 +97,10 @@ Objetivo: sábado ser só execução, nenhuma descoberta.
 - [ ] **Build de ensaio** com variáveis oficiais: `release:check`
       verde + `npm run build` gerando `.output/`; registrar commit,
       SHA-256 do artefato e tempo de build.
+- [ ] **Faixa de desenvolvimento ausente** no build de ensaio com
+      variáveis oficiais (`VITE_APP_ENV=production`): abrir o ensaio
+      e confirmar que não há faixa amarela de ambiente. Faixa
+      presente = build errado, não seguir para sábado com ele.
 - [ ] **Deploy de ensaio na VPS** (passos 2–4) com o site ainda
       **não** apontado para o público (acesso por IP/hosts local):
       `/api/health` 200 e `/auth` carregando. O sistema antigo do
@@ -245,7 +260,7 @@ T0 = início combinado com o bar fechado. Janela total ~80 min.
 | T+30 | Edge Functions oficiais publicadas (`nexapdv-api`, `nexapdv-fiscal`, `nexapdv-offline-auth`, `nexapdv-outbox-processor`) + segredos por nome (IMPLANTACAO-4 §5); outbox agendada e HTTP 200 conferido. |
 | T+35 | Preservar o **legado isolado e revogado** (4.1); empresas de teste fora do modelo novo. **Não** excluir nada nem rodar o passo 50 no sábado. |
 | T+40 | **Deploy na VPS**: artefato final (passo 3), `systemctl restart nexapdv`, DNS já apontado, `https://nexapdv.tech/api/health` 200. |
-| T+45 | Smoke do responsável: login superadmin, login do Naldo, menu só Essencial (sem Dashboard/financeiro/CRM/compras/integrações/fiscal). |
+| T+45 | Smoke do responsável: login superadmin, login do Naldo, menu só Essencial (sem Dashboard/financeiro/CRM/compras/integrações/fiscal) e **faixa de desenvolvimento ausente em `nexapdv.tech`** (build com `VITE_APP_ENV=production`). |
 | T+55 | Checklist de validação do item 6 (caixa, venda de teste, cancelamento, estoque, histórico preservado). |
 | T+75 | **Decisão**: verde → liberar e monitorar; falha crítica → rollback (passo 6). |
 | T+80 | Comunicar o Naldo; registrar commit, `T_CUTOVER`, resultado. |
@@ -283,7 +298,8 @@ sem duplicar aqui. Resumo VPS abaixo.
 - [ ] SSH, snapshot da VPS, DNS/TTL, recursos registrados
 - [ ] Integração GitHub→oficial desativada (painel)
 - [ ] Node 22 + Caddy + firewall instalados; serviço no ar no ensaio
-- [ ] Build de ensaio + `release:check` verdes; hash registrado
+- [ ] Build de ensaio + `release:check` verdes; hash registrado;
+      faixa de desenvolvimento ausente no ensaio (produção)
 - [ ] Naldo avisado da janela de sábado
 
 **Sábado**
@@ -293,7 +309,8 @@ sem duplicar aqui. Resumo VPS abaixo.
 - [ ] Essencial provisionado; superadmin novo; credenciais trocadas
 - [ ] Edge Functions + segredos; outbox HTTP 200
 - [ ] Legado isolado/revogado preservado (nada excluído no sábado)
-- [ ] Deploy VPS + HTTPS + `/api/health` 200
+- [ ] Deploy VPS + HTTPS + `/api/health` 200; faixa de
+      desenvolvimento ausente em `nexapdv.tech`
 - [ ] Smoke + checklist de validação verdes
 - [ ] Naldo comunicado; monitoramento sábado/domingo combinado
 

@@ -43,6 +43,60 @@ const labels: Record<AppEnvironment, string> = {
 export const AUTHORIZED_PRODUCTION_SUPABASE_REF = "ynmigmkgvcdlzwhcoejn";
 export const DEVELOPMENT_SUPABASE_REF = "egfnckltqroptiefzacz";
 
+/**
+ * Faixa "AMBIENTE DE DESENVOLVIMENTO/HOMOLOGAÇÃO" (correção
+ * 16/12/2026) — fail-safe para produção: a faixa só aparece com
+ * sinal POSITIVO e inequívoco de ambiente não-produtivo:
+ * - development explícito (VITE_APP_ENV=development) E URL do projeto
+ *   de desenvolvimento conhecido (egfn), sem ref declarado divergente;
+ * - staging explícito E projeto declarado igual ao da URL, diferente
+ *   do oficial e do de desenvolvimento.
+ * Ausência, valor desconhecido, production ou qualquer divergência =
+ * SEM faixa. Antes a condição era `!isProduction` com default
+ * development quando VITE_APP_ENV faltava — uma VPS sem a variável
+ * exibiria a faixa de desenvolvimento em produção (nexapdv.tech).
+ * O MODE do Vite não conta como sinal: build de produção sem
+ * VITE_APP_ENV nunca ganha faixa de dev.
+ */
+export function shouldShowEnvironmentBanner(input: {
+  appEnvRaw?: string | null;
+  supabaseUrl?: string | null;
+  supabaseProjectRef?: string | null;
+}): boolean {
+  const raw = String(input.appEnvRaw || "")
+    .trim()
+    .toLowerCase();
+  const declaredRef = String(input.supabaseProjectRef || "")
+    .trim()
+    .toLowerCase();
+  const urlMatch = String(input.supabaseUrl || "")
+    .trim()
+    .match(/^https:\/\/([a-z0-9]{20})\.supabase\.co(?:[/:?#]|$)/i);
+  const urlRef = urlMatch ? urlMatch[1].toLowerCase() : "";
+
+  if (raw === "development") {
+    return (
+      urlRef === DEVELOPMENT_SUPABASE_REF &&
+      (!declaredRef || declaredRef === DEVELOPMENT_SUPABASE_REF)
+    );
+  }
+  if (raw === "staging" || raw === "homolog" || raw === "homologation") {
+    return (
+      Boolean(urlRef) &&
+      declaredRef === urlRef &&
+      urlRef !== AUTHORIZED_PRODUCTION_SUPABASE_REF &&
+      urlRef !== DEVELOPMENT_SUPABASE_REF
+    );
+  }
+  return false;
+}
+
+const showEnvironmentBanner = shouldShowEnvironmentBanner({
+  appEnvRaw: import.meta.env.VITE_APP_ENV,
+  supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
+  supabaseProjectRef: import.meta.env.VITE_SUPABASE_PROJECT_REF,
+});
+
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
@@ -201,6 +255,7 @@ export const env = {
   isDevelopment: normalizedEnv === "development",
   isStaging: normalizedEnv === "staging",
   isProduction: normalizedEnv === "production",
+  showEnvironmentBanner,
   supabaseUrl,
   supabaseAnonKey,
 } as const;
@@ -212,6 +267,7 @@ export const appEnv = {
   isDevelopment: env.isDevelopment,
   isStaging: env.isStaging,
   isProduction: env.isProduction,
+  showEnvironmentBanner: env.showEnvironmentBanner,
   supabaseUrl,
   supabaseAnonKey,
 } as const;

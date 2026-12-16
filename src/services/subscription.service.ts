@@ -301,6 +301,20 @@ export async function requestPlanChangeAndGenerateInvoice(params: {
 
   if (pErr || !plan) throw new Error("Plano selecionado não encontrado.");
 
+  // Não duplicar cobrança: já havendo fatura pendente do mesmo plano
+  // (renovação ou upgrade aguardando), ela é a fatura vigente — gerar
+  // outra criaria duas cobranças para o mesmo ciclo/troca.
+  const { data: existingPending } = await supabase
+    .from("saas_invoices")
+    .select("*")
+    .eq("company_id", params.companyId)
+    .eq("plan_code", params.targetPlanCode)
+    .in("status", ["pending", "overdue", "awaiting_approval"])
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (existingPending) return existingPending as SaasInvoiceRow;
+
   const baseMonthly = Number(plan.monthly_price || 0);
   const rawAmount = params.billingCycle === "yearly" ? baseMonthly * 10 : baseMonthly;
   const discountPct = Number(sub?.discount_percent || 0);
