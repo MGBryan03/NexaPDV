@@ -398,9 +398,13 @@ describe("Revisão 2 §5.3 — somente consulta + reconciliação legítima", ()
       await expect(
         db.query(`UPDATE public.companies SET offline_authorized = true WHERE id = '${COMPANY_A}'`),
       ).rejects.toThrow(/administração Nexa/);
-      // 6. Empresa suspensa com venda offline legítima pendente: preserva.
-      const synced = await one(offlineSaleSql());
-      expect(synced.id).toBeTruthy();
+      // 6. Revisão 4 §5.1: nem a venda offline legítima entra por
+      // INSERT direto — a exceção por client_operation_id no trigger
+      // de licença foi removida e as políticas de escrita direta
+      // fechadas. A reconciliação legítima com licença suspensa é
+      // pelo checkout real (checkout_sale_v2 + autorização validada),
+      // provada em audit-rev3-security e audit-rev4-authenticated-role.
+      await expect(db.query(offlineSaleSql())).rejects.toThrow(/Licença/);
       // Superadmin total mesmo com licença suspensa.
       await asUser(SUPER);
       await query(`UPDATE public.products SET price = 11 WHERE id = '${PRODUCT_A}'`);

@@ -12,8 +12,11 @@
 4. **Fluxo de promoção:** `Desenvolvimento -> Homologação -> Validação funcional -> Produção`.
 
 ## 3. Edge Functions Ativas
-- `api-v1`: API REST versionada autenticada por `api_keys` e escopos.
-- `dispatch-webhooks`: Disparo assíncrono de eventos para `webhook_endpoints` com registro em `webhook_deliveries`.
-- `fiscal-emit`: Emissão e cancelamento de NFC-e (Modelo 65) e NF-e (Modelo 55).
-- `pix-gateway`: Geração de cobranças PIX e recepção de confirmação.
-- `subscription-webhook`: Recepção de eventos de pagamento de assinaturas SaaS.
+Diretórios reais em `supabase/functions/` (Revisão 4 §5.3; nomes
+antigos citados em documentos anteriores não existem no repositório):
+- `nexapdv-api`: API REST autenticada por `x-api-key` e escopos.
+- `nexapdv-fiscal`: Fiscal (bloqueado para cliente; só superadmin Nexa até provedor homologado).
+- `nexapdv-offline-auth`: Emissão de autorização offline (piloto autorizado).
+- `nexapdv-outbox-processor`: Processador da outbox (server-to-server, token próprio).
+Procedimento de publicação e migração incremental do oficial:
+`docs/DEPLOYMENT.md`.

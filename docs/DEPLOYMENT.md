@@ -1,43 +1,232 @@
 # Procedimento Oficial de Build, Release e Rollback — NexaPDV v1.20.0
 
-## 1. Checklist Pré-Release
-- [ ] Todos os testes unitários e de integração aprovados (`npm run test`).
-- [ ] Lint e verificação estática sem erros (`npm run lint`).
-- [ ] Build de produção validado (`npm run build`).
-- [ ] Migrações SQL testadas em **Homologação** (`supabase/migrations/`).
-- [ ] Backup lógico pré-deploy realizado em **Produção**.
-- [ ] `CHANGELOG.md` e `VITE_APP_VERSION` atualizados.
-- [ ] **Conectividade do ambiente de release comprovada (Revisão 3 §4.1):**
-  `npm run release:check` (= `node scripts/check-env.mjs --publication --probe`)
-  com as variáveis do ambiente alvo. O `--probe` faz GET somente leitura em
-  `<url>/rest/v1/` e exige HTTP 200 — comprova que a chave pública pertence ao
-  projeto declarado. É obrigatório no procedimento final de release
-  (`release:check` e `desktop:dist`, que já o roda); build local
-  (`npm run build:dev`) não exige rede. Ambiente omitido apontando para o
-  projeto oficial de produção é bloqueado mesmo fora de publicação.
+> Revisão 4 §5.3 (16/12/2026): nomes das Edge Functions corrigidos para
+> os diretórios reais de `supabase/functions/` e removida a instrução de
+> aplicar todas as migrations no banco oficial. A v1.20.0 está
+> **congelada**: nenhuma funcionalidade nova; só validações, correções
+> demonstradas e documentação até a implantação controlada.
 
-## 2. Sequência de Implantação (Web + Banco + Edge Functions)
-1. **Aplicar migrações de banco:**
+## 0. Ambientes (nunca confundir)
+
+| Ambiente | Projeto Supabase | Uso |
+|---|---|---|
+| Desenvolvimento | `egfnckltqroptiefzacz` | Implementações e correções; migrations novas nascem aqui |
+| Homologação | `pyplgpbrohdmnbtffwba` | Testes autenticados e validação da release (CI) |
+| Produção oficial | `ynmigmkgvcdlzwhcoejn` | Bar do Naldo + Hostinger; **intocado** até a migração incremental homologada (§4) |
+
+Regras permanentes:
+
+- **Nunca** rodar `supabase db push` (aplicar todas as migrations)
+  contra o projeto oficial. O banco oficial tem estrutura legada
+  diferente da que reconstrói dev/homologação; a subida é incremental
+  e testada sobre cópia isolada (§4).
+- Confirmar que a integração automática GitHub → Supabase está
+  **desativada** no projeto oficial (ela já tentou aplicar migrations
+  do repositório a cada push). Push no GitHub não pode tocar produção.
+- Fiscal real, Pix automático e offline comercial continuam
+  **bloqueados** para venda até homologação própria (provedor fiscal,
+  PSP Pix, terminais físicos). Offline só piloto autorizado.
+- `SUPABASE_SERVICE_ROLE_KEY` nunca no frontend; segredos só em
+  variáveis/segredos do provedor, nunca no repositório nem em chat.
+
+## 1. Checklist Pré-Release
+
+- [ ] Todos os testes aprovados (`npm run test`), incluindo as suítes
+      de auditoria (`audit-rev3-security`, `audit-rev4-authenticated-role`).
+- [ ] Typecheck e lint sem erros (`npm run typecheck`, `npm run lint`).
+- [ ] Build validado para o ambiente alvo (`npm run build:dev` local;
+      build de publicação só com as variáveis do ambiente alvo).
+- [ ] Migrations testadas em desenvolvimento e homologação
+      (`supabase/migrations/`, em ordem, sem editar migration antiga).
+- [ ] CI verde no commit da release (Quality Gate completo, incluindo
+      aprovação comercial manual).
+- [ ] **Conectividade do ambiente de release comprovada (Revisão 3 §4.1):**
+      `npm run release:check` (= `node scripts/check-env.mjs --publication --probe`)
+      com as variáveis do ambiente alvo. O `--probe` faz GET somente
+      leitura em `<url>/rest/v1/` e exige HTTP 200 — comprova que a
+      chave pública pertence ao projeto declarado. É obrigatório no
+      procedimento final de release (`release:check` e `desktop:dist`,
+      que já o roda); build local (`npm run build:dev`) não exige rede.
+      Ambiente omitido apontando para o projeto oficial de produção é
+      bloqueado mesmo fora de publicação.
+- [ ] Backup lógico pré-deploy realizado e **restaurado em ambiente
+      isolado** ao menos uma vez (backup não testado não é backup).
+
+## 2. Edge Functions reais
+
+Os únicos diretórios em `supabase/functions/` (além de `_shared/`) são:
+
+| Função | Papel |
+|---|---|
+| `nexapdv-api` | API REST autenticada por `x-api-key` e escopos |
+| `nexapdv-fiscal` | Fiscal (bloqueado para cliente; só superadmin Nexa, até provedor homologado) |
+| `nexapdv-offline-auth` | Emissão de autorização offline (piloto) |
+| `nexapdv-outbox-processor` | Processador da outbox (server-to-server, token próprio) |
+
+Publicação (sempre com o `--project-ref` do ambiente alvo explícito):
+
+```bash
+npx supabase functions deploy nexapdv-api nexapdv-fiscal nexapdv-offline-auth nexapdv-outbox-processor --project-ref <REF_DO_AMBIENTE_ALVO>
+```
+
+Não existem funções com os nomes antigos citados em documentos
+anteriores a esta revisão — qualquer documento que os cite está
+desatualizado e não deve ser seguido. Todas fazem autenticação
+própria (`verify_jwt = false` em `supabase/config.toml`); os segredos
+de cada uma são configurados no projeto alvo, nunca versionados.
+
+## 3. Sequência de implantação (dev/homologação)
+
+1. Aplicar migrations **no ambiente alvo de teste** (dev ou
+   homologação), conferindo a contagem antes/depois:
    ```bash
-   npx supabase db push
+   npx supabase db push --project-ref <REF_DEV_OU_HOMOLOGACAO>
    ```
-2. **Publicar Edge Functions:**
-   ```bash
-   npx supabase functions deploy api-v1 dispatch-webhooks fiscal-emit pix-gateway subscription-webhook
-   ```
-3. **Publicar Frontend Web (Produção):**
-   Gerar build com variáveis exclusivas de produção (`VITE_APP_ENV=production`) e publicar no provedor de hospedagem.
-4. **Gerar Instalador Desktop (se aplicável):**
+2. Publicar as Edge Functions (§2) no mesmo ambiente.
+3. Gerar o build com as variáveis exclusivas desse ambiente e
+   publicar no provedor de hospedagem correspondente.
+4. Gerar instalador desktop, se aplicável (experimental até a
+   homologação física no Windows; atualizações automáticas
+   desabilitadas):
    ```bash
    npm run desktop:dist
    ```
 
-## 3. Smoke Tests Pós-Deploy (Obrigatório)
-1. Verificar carregamento da landing page pública (`/site`) e tela de login.
-2. Autenticar com usuário de teste e confirmar ausência de banner de homologação em produção.
-3. Validar abertura de caixa, registro de venda no PDV e emissão de comprovante.
-4. Verificar painel Super Admin e ausência de erros críticos em `saas_system_logs`.
+## 4. Migração incremental do Supabase oficial (produção)
 
-## 4. Plano de Rollback
-- **Frontend Web:** Reverter imediatamente para o deployment anterior estável no provedor de hospedagem.
-- **Banco de Dados:** Caso uma migração cause regressão, restaurar o dump pré-release ou aplicar migração corretiva reversa validada em homologação.
+Procedimento operacional, executado pelo responsável com autorização
+do estabelecimento. **Não** é um `db push`: é uma migração desenhada
+para o esquema legado real do oficial, testada sobre cópia isolada
+antes de tocar produção. Ordem obrigatória:
+
+1. **Inventário** do oficial (somente leitura): tabelas, colunas,
+   usuários/auth, funções RPC, políticas RLS, triggers, índices,
+   histórico de migrations, Storage, configurações e estado da
+   integração automática com o GitHub (desativar se estiver ligada).
+   Conferir especialmente `platform_staff`: migrations antigas têm
+   concessões administrativas por e-mail/importação de superadmins
+   legados — definir explicitamente quais UUIDs terão acesso
+   administrativo e impedir que permissões indevidas sejam
+   preservadas. Não apagar o histórico de migrations.
+2. **Backup verdadeiro** do oficial (dump lógico completo, incluindo
+   auth e Storage conforme o plano), guardado fora do projeto.
+3. **Restore isolado**: restaurar o backup num projeto/ambiente
+   isolado (nunca sobre dev, homologação ou o próprio oficial) e
+   comprovar que ele sobe e os dados conferem.
+4. **Comparação de esquemas**: diff entre o esquema legado restaurado
+   e o esquema atual (dev/homologação), item a item.
+5. **Migração incremental desenhada** a partir do diff: scripts
+   idempotentes que transformam o legado no atual preservando
+   integralmente produtos, estoque, histórico de vendas e itens,
+   usuários/senhas (identidades existentes), caixas/movimentações,
+   comprovantes e o plano comercial contratado. Dados e credenciais
+   de dev **não** são importados. Criar a conta superadmin oficial
+   nova e trocar todas as credenciais na subida.
+6. **Teste da migração sobre a cópia isolada**: aplicar, rodar as
+   validações (contagens, somas de vendas/estoque/caixa, login,
+   abertura de caixa, venda de teste, RLS/papéis) e reconciliar
+   vendas, estoque, usuários e caixa contra o inventário.
+7. **Janela de publicação** acordada com o Bar do Naldo: aplicar
+   somente os scripts homologados no oficial, publicar as Edge
+   Functions (§2) com os segredos oficiais, gerar o build com as
+   variáveis oficiais, rodar `npm run release:check` e publicar na
+   Hostinger (runtime Node.js/Nitro).
+8. **Validação pós-publicação**: autenticação, abertura de caixa,
+   venda, cancelamento, estoque, impressão e relatórios; módulos
+   experimentais (fiscal real, Pix automático, offline) bloqueados;
+   monitoramento da operação inicial.
+9. **Rollback preservando transações novas**: se algo falhar, voltar
+   o frontend para o deployment anterior e corrigir o banco com
+   script corretivo homologado. **Nunca** restaurar o backup
+   pré-publicação por cima apagando operações legítimas realizadas
+   depois da publicação — as transações novas são preservadas e
+   reconciliadas.
+
+## 5. Smoke Tests Pós-Deploy (obrigatório)
+
+1. Carregamento da landing pública (`/site`) e da tela de login.
+2. Autenticação com usuário de teste; ausência de banner de
+   homologação em produção.
+3. Abertura de caixa, venda no PDV e emissão de comprovante.
+4. Painel Super Admin e ausência de erros críticos em
+   `saas_system_logs`.
+
+## 6. Plano de Rollback
+
+- **Frontend web:** reverter imediatamente para o deployment anterior
+  estável no provedor de hospedagem.
+- **Banco de dados:** script corretivo reverso validado em ambiente
+  isolado, preservando as transações realizadas após a publicação
+  (§4.9). Restore de dump só em desastre, com reconciliação posterior
+  das operações do período.
+
+## 7. Checklist de implantação (Auditoria Revisão 4 §10)
+
+### A — Validações finais
+
+- [x] Confirmar o Run #125 e o commit aprovado no GitHub —
+      confirmado em 16/12/2026 via API pública: run #125,
+      commit `294d9c4`, `completed/success`, 4 jobs verdes
+      (qualidade, banco/RLS/concorrência, Playwright, aprovação
+      comercial manual).
+- [x] Testar permissões com sessões autenticadas reais —
+      `src/test/audit-rev4-authenticated-role.test.ts` com
+      `SET ROLE authenticated` (superadmin, revogação, cross-tenant,
+      licença suspensa, Essencial sem pagamentos divididos,
+      operações legítimas).
+- [x] Validar que vendas e itens não podem ser gravados
+      indevidamente fora do motor comercial — migration
+      `202612160001_audit_rev4_direct_sales_write` + mesma suíte
+      (inserção direta, itens em venda existente, histórico,
+      suspensa, reconciliação offline legítima, reenvio sem duplicar).
+- [x] Revisar os administradores autorizados em `platform_staff` —
+      dev conferido em 16/12/2026 (somente leitura): um único
+      registro ativo, o superadmin do responsável; nenhum indevido.
+      No oficial, repetir a conferência no inventário (§4.1).
+- [x] Corrigir os nomes das Edge Functions no roteiro de publicação —
+      este documento (§2).
+
+### B — Supabase oficial (operacional, pendente)
+
+- [ ] Confirmar o identificador do projeto oficial
+- [ ] Confirmar que a integração automática com GitHub está desativada
+- [ ] Conferir o histórico de migrations da produção
+- [ ] Exportar o esquema oficial
+- [ ] Realizar backup verdadeiro
+- [ ] Restaurar o backup em ambiente isolado
+- [ ] Comparar os esquemas antigo e atualizado
+- [ ] Preparar migração incremental
+- [ ] Testar a migração sobre os dados isolados
+- [ ] Reconciliar vendas, estoque, usuários e caixa
+
+### C — Hostinger e distribuição (operacional, pendente)
+
+- [ ] Confirmar compatibilidade da Hostinger com Node.js e Nitro
+- [ ] Configurar variáveis oficiais de produção
+- [ ] Executar `release:check`
+- [ ] Gerar o build oficial
+- [ ] Preparar as Edge Functions e segredos
+- [ ] Homologar o instalador Windows antes da sua distribuição
+- [ ] Testar impressoras e leitores quando aplicável
+- [ ] Preparar recuperação e rollback
+
+### D — Entrada em operação (operacional, pendente)
+
+- [ ] Obter autorização do estabelecimento
+- [ ] Definir janela de atualização
+- [ ] Aplicar somente as migrations homologadas
+- [ ] Publicar a aplicação na Hostinger
+- [ ] Validar o funcionamento do PDV
+- [ ] Conferir estoque e histórico financeiro
+- [ ] Manter módulos experimentais bloqueados
+- [ ] Monitorar a operação inicial
+
+### Registro de homologação e implantação
+
+| Campo | Preenchimento |
+|---|---|
+| Versão / commit | v1.20.0 / (preencher na publicação) |
+| Responsável | |
+| Data de homologação | |
+| Janela de publicação | |
+| Resultado e observações | |

@@ -738,7 +738,7 @@ describe("Pré-piloto §4.2 (U2) — feature gates nas operações (SQL)", () =>
     await asUser(USER_A);
   });
 
-  it("licença suspensa: escrita nova bloqueada, leitura e venda offline sincronizada preservadas", async () => {
+  it("licença suspensa: escrita nova bloqueada, leitura preservada e reconciliação só pelo checkout (Rev4 §5.1)", async () => {
     await asUser(USER_A);
     await query(
       `INSERT INTO public.saas_plans (code, name) VALUES ('essencial', 'Essencial')
@@ -786,15 +786,24 @@ describe("Pré-piloto §4.2 (U2) — feature gates nas operações (SQL)", () =>
          RETURNING jti`,
       );
       await asUser(USER_A);
-      const synced = await one(
-        `INSERT INTO public.sales (company_id, user_id, number, total, payment_method,
-           synced_from_offline, client_operation_id, offline_terminal_id,
-           offline_auth_jti, offline_created_at)
-         VALUES ('${COMPANY_A}', '${USER_A}', 999001, 10, 'dinheiro', true,
-           '99999999-9999-4999-8999-999999999901', 'TERM-39', '${auth39.jti}', now())
-         RETURNING id`,
-      );
-      expect(synced.id).toBeTruthy();
+      // Revisão 4 §5.1: INSERT direto não reconcilia mais, nem com
+      // autorização offline válida — escrita direta em vendas foi
+      // fechada (políticas + privilégios + exceção por
+      // client_operation_id removida). A reconciliação legítima com
+      // licença suspensa acontece pelo checkout real
+      // (checkout_sale_v2), provada em audit-rev3-security e
+      // audit-rev4-authenticated-role.
+      expect(auth39.jti).toBeTruthy();
+      await expect(
+        db.query(
+          `INSERT INTO public.sales (company_id, user_id, number, total, payment_method,
+             synced_from_offline, client_operation_id, offline_terminal_id,
+             offline_auth_jti, offline_created_at)
+           VALUES ('${COMPANY_A}', '${USER_A}', 999001, 10, 'dinheiro', true,
+             '99999999-9999-4999-8999-999999999901', 'TERM-39', '${auth39.jti}', now())
+           RETURNING id`,
+        ),
+      ).rejects.toThrow(/Licença/);
       // Sem delete: apagar registro anterior com licença suspensa é
       // bloqueado pelo guard de licença (preservação de dados).
     } finally {
