@@ -40,9 +40,7 @@ const BACKUP = process.env.NEXA_BACKUP_DIR;
 if (!BACKUP) throw new Error("Defina NEXA_BACKUP_DIR (pasta do backup, fora do git)");
 const REAL_UUID = process.env.NEXA_EMPRESA_REAL_UUID;
 if (!REAL_UUID)
-  throw new Error(
-    "Defina NEXA_EMPRESA_REAL_UUID (UUID confirmado manualmente, fora do git - 4.5)",
-  );
+  throw new Error("Defina NEXA_EMPRESA_REAL_UUID (UUID confirmado manualmente, fora do git - 4.5)");
 
 const { PGlite } = await import("@electric-sql/pglite");
 const { pgcrypto } = await import("@electric-sql/pglite/contrib/pgcrypto");
@@ -78,7 +76,9 @@ const realCompany = companies.find((c) => c.id === REAL_UUID);
 if (!realCompany) throw new Error("NEXA_EMPRESA_REAL_UUID nao existe no backup");
 const testCompanies = companies.filter((c) => c.id !== REAL_UUID);
 if (process.env.NEXA_EMPRESAS_TESTE_UUIDS) {
-  const listed = process.env.NEXA_EMPRESAS_TESTE_UUIDS.split(",").map((x) => x.trim()).sort();
+  const listed = process.env.NEXA_EMPRESAS_TESTE_UUIDS.split(",")
+    .map((x) => x.trim())
+    .sort();
   const actual = testCompanies.map((c) => c.id).sort();
   if (JSON.stringify(listed) !== JSON.stringify(actual))
     throw new Error("NEXA_EMPRESAS_TESTE_UUIDS nao confere com o backup");
@@ -114,12 +114,13 @@ async function freshCopy() {
 // numero) antes da CI definitiva, nunca aplicar a mais no oficial.
 const EXPECTED_MIGRATIONS = 66;
 async function applyMigrations(db) {
-  const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort();
+  const files = readdirSync(MIGRATIONS)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
   for (const f of files) await db.exec(readFileSync(join(MIGRATIONS, f), "utf8"));
   return files.length;
 }
-const migrationFileCount = () =>
-  readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).length;
+const migrationFileCount = () => readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).length;
 async function expectRefusal(db, label, fn) {
   try {
     await fn();
@@ -179,7 +180,12 @@ const setRealUuid = (db) =>
 
   const rec1 = (await db.query(sqlFile("40-reconciliacao.sql"))).rows[0].reconciliacao;
   console.log("reconciliacao:", JSON.stringify(rec1, null, 1));
-  check("reconciliacao diferencas zero", Object.values(rec1.diferencas).map(num).every((d) => d === 0));
+  check(
+    "reconciliacao diferencas zero",
+    Object.values(rec1.diferencas)
+      .map(num)
+      .every((d) => d === 0),
+  );
   check(
     "so a empresa real no modelo novo; testes preservadas no legado (4.1)",
     num(rec1.depois_novo.empresas) === 1 &&
@@ -195,10 +201,7 @@ const setRealUuid = (db) =>
     JSON.stringify([...rec1.modulos].sort()) ===
       JSON.stringify(["cash", "pdv", "products", "sales", "settings", "team"]),
   );
-  check(
-    "cargos provisionados",
-    rec1.cargos.includes("proprietario") && rec1.cargos.length === 5,
-  );
+  check("cargos provisionados", rec1.cargos.includes("proprietario") && rec1.cargos.length === 5);
   check("platform_staff superadmin da copia", num(rec1.platform_staff_ativos) === 1);
   const concessao = await db.query(
     `select count(*)::int n from public.company_feature_concessions
@@ -225,13 +228,15 @@ const setRealUuid = (db) =>
   await db.exec(sqlFile("20-dados-bar-do-naldo.sql"));
   await db.exec(sqlFile("30-provisionamento-superadmin.sql"));
   const rec2 = (await db.query(sqlFile("40-reconciliacao.sql"))).rows[0].reconciliacao;
-  check("idempotencia 20/30", JSON.stringify(rec2.depois_novo) === JSON.stringify(rec1.depois_novo));
+  check(
+    "idempotencia 20/30",
+    JSON.stringify(rec2.depois_novo) === JSON.stringify(rec1.depois_novo),
+  );
 
   await db.exec(`set role authenticated`);
   const seen = await db.query(`select count(*)::int n from public.sales`);
   await db.exec(`reset role`);
   check("RLS: authenticated anonimo ve 0 vendas", num(seen.rows[0].n) === 0);
-
 
   // 7.3: venda historica sintetica fiado/parcial (total 100, pago 40)
   // no legado importa preservando o saldo, consultavel no Essencial;
@@ -279,10 +284,9 @@ const setRealUuid = (db) =>
     await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [owner]);
     await db.query(`select set_config('request.jwt.claim.role', 'authenticated', false)`);
     await db.exec(`set role authenticated`);
-    const visible = await db.query(
-      `select remaining_amount from public.sales where id = $1`,
-      [synthId],
-    );
+    const visible = await db.query(`select remaining_amount from public.sales where id = $1`, [
+      synthId,
+    ]);
     await db.exec(`reset role`);
     check(
       "7.3 saldo historico consultavel pelo proprietario no Essencial (RLS)",
@@ -311,7 +315,9 @@ const setRealUuid = (db) =>
            _idempotency_key => $3, _client_operation_id => $3)`,
         [
           JSON.stringify([{ id: prod.id, qty: 1, price: Number(prod.price) || 10 }]),
-          JSON.stringify([{ method: "fiado", amount: Number(prod.price) || 10, status: "manual_registered" }]),
+          JSON.stringify([
+            { method: "fiado", amount: Number(prod.price) || 10, status: "manual_registered" },
+          ]),
           op,
         ],
       ),
@@ -333,7 +339,9 @@ const setRealUuid = (db) =>
   );
   check(
     "legado revogado de anon/authenticated/service_role e preservado (4.1)",
-    !priv.rows[0].anon_uso && !priv.rows[0].auth_uso && !priv.rows[0].svc_uso &&
+    !priv.rows[0].anon_uso &&
+      !priv.rows[0].auth_uso &&
+      !priv.rows[0].svc_uso &&
       num(priv.rows[0].empresas_legado) === companies.length,
   );
 
@@ -420,7 +428,9 @@ const setRealUuid = (db) =>
          left join pg_roles r on r.oid=a.grantee
          where n.nspname='public' and n.nspacl is not null order by 1,2`,
       ),
-      authUsers: await q(`select count(*)::int n, md5(string_agg(id::text, ',' order by id)) ids from auth.users`),
+      authUsers: await q(
+        `select count(*)::int n, md5(string_agg(id::text, ',' order by id)) ids from auth.users`,
+      ),
     };
   };
   const antes = await structure();

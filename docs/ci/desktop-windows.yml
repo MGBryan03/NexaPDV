@@ -1,9 +1,10 @@
 # =============================================================================
 # NexaPDV — Instalador Windows (Fase 39.18, job separado e MANUAL)
 #
-# ESTADO (16/12/2026): já copiado e idêntico a
-# .github/workflows/desktop-windows.yml (conferido por diff);
-# alteração aqui só vale após recopiar e rodar o workflow manual.
+# ESTADO (16/12/2026): já copiado para
+# .github/workflows/desktop-windows.yml, com o corpo YAML idêntico
+# (só o cabeçalho difere); alteração no corpo aqui só vale após
+# recopiar e rodar o workflow manual.
 # Roda só sob demanda (workflow_dispatch) ou em tag v* — nunca bloqueia PR
 # e nunca publica sozinho: o .exe sai como artifact para homologação física
 # (checklists 39.15/39.16) e distribuição MANUAL (pré-piloto §4.6: sem

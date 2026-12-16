@@ -148,9 +148,7 @@ export async function restoreLegacy(db, backupDir) {
         `grant ${g.privilege_type} on schema public to ${grantTarget(g.grantee)}${g.is_grantable ? " with grant option" : ""}`,
       );
   } else {
-    await db.exec(
-      "grant usage on schema public to anon, authenticated, service_role",
-    );
+    await db.exec("grant usage on schema public to anon, authenticated, service_role");
   }
   for (const g of catalog.grants ?? []) {
     if (g.grantee === "postgres") continue; // dono na copia

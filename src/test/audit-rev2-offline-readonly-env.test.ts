@@ -124,12 +124,16 @@ describe("Revisão 2 §5.4 — CI", () => {
       );
       expect(wf, file).toContain("set -o pipefail");
       expect(wf, file).toContain("commercial-approval");
-      expect(wf, file).toContain(PROD);
-      expect(wf, file).toContain(DEV);
     }
-    // Revisão 3 §10-A item 8: docs/ci é a fonte pronta para o Miguel
-    // copiar (integração sem permissão workflows); a cópia ativa em
-    // .github/workflows pode estar uma versão atrás até ele copiar.
+    // Os refs oficial/dev só vivem no cabeçalho da cópia ATIVA; a
+    // referência em docs/ci foi limpa deles (16/12/2026) e o corpo
+    // YAML dos dois arquivos é idêntico (garantido em
+    // residual-prepilot-u3-ci-env.test.ts).
+    const active = readFileSync(".github/workflows/ci-quality-gate.yml", "utf8");
+    expect(active).toContain(PROD);
+    expect(active).toContain(DEV);
+    // Revisão 3 §10-A item 8: o job database usa o Postgres do
+    // service container (PHASE39_PG_*) nas duas cópias.
     const docsCi = readFileSync("docs/ci/ci-quality-gate.yml", "utf8");
     expect(docsCi).toContain("services:");
     expect(docsCi).toContain("image: postgres:16");

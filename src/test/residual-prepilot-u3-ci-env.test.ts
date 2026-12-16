@@ -191,9 +191,19 @@ describe("Pré-piloto §4.4 (U3) — CI, Playwright e aprovação humana", () =>
     ).toBe(1);
   });
 
-  it("workflow docs/ci final: gate Playwright, environment e passo de cópia", () => {
+  it("workflow docs/ci final: gate Playwright, environment e corpo igual ao ativo", () => {
     const wf = readFileSync("docs/ci/ci-quality-gate.yml", "utf8");
-    expect(wf).toContain("cp docs/ci/ci-quality-gate.yml .github/workflows/ci-quality-gate.yml");
+    // O workflow já está ativo (16/12/2026): o passo de cópia inicial
+    // saiu do cabeçalho. O que continua obrigatório é o corpo YAML de
+    // docs/ci ser idêntico ao da cópia ativa em .github/workflows
+    // (só comentários de cabeçalho podem diferir).
+    expect(wf).toContain("JÁ ESTÁ ATIVO");
+    const body = (text: string) =>
+      text.split("\n").filter((line) => line.trim() !== "" && !line.trim().startsWith("#"));
+    expect(body(wf)).toEqual(body(readFileSync(".github/workflows/ci-quality-gate.yml", "utf8")));
+    expect(body(readFileSync("docs/ci/desktop-windows.yml", "utf8"))).toEqual(
+      body(readFileSync(".github/workflows/desktop-windows.yml", "utf8")),
+    );
     expect(wf).toContain("check-playwright-report.mjs");
     expect(wf).toContain("PLAYWRIGHT_JSON_OUTPUT_NAME");
     expect(wf).toContain("environment:");

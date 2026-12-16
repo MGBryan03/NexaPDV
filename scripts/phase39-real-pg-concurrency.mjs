@@ -160,10 +160,13 @@ await admin.query(`DELETE FROM public.saas_subscriptions WHERE company_id IN ($1
   COMPANY,
   PERF_COMPANY,
 ]);
+// Status canônico único (migration 202612160003): assinatura ativa é
+// 'active'; 'ativo' viola saas_subscriptions_status_canonical.
+// (user_profiles.status continua 'ativo' — vocabulário próprio.)
 await admin.query(
   `INSERT INTO public.saas_subscriptions (company_id, plan_code, status) VALUES
-     ($1, 'enterprise', 'ativo'),
-     ($2, 'enterprise', 'ativo')`,
+     ($1, 'enterprise', 'active'),
+     ($2, 'enterprise', 'active')`,
   [COMPANY, PERF_COMPANY],
 );
 await admin.query(
