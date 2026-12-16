@@ -2,6 +2,10 @@
 # NexaPDV — Quality Gate completo (Fase 39.18 + auditoria v1.20.0 §5 +
 # correções residuais pré-piloto §4.4, Unidade 3 — versão FINAL revisada)
 #
+# Revisão 3 §10-A item 8 (15/12/2026): service container PostgreSQL
+# conectado ao job database (PHASE39_PG_*). Esta versão vive em
+# docs/ci/ até você copiar por cima de .github/workflows/ (passo 1).
+#
 # PASSO EXATO PARA ATIVAR (Miguel — a integração do agente não tem
 # permissão `workflows`, por isso este arquivo vive em docs/ci/ e NÃO
 # está ativo; nada aqui roda sozinho até você copiar):
@@ -105,6 +109,27 @@ jobs:
   database:
     name: Banco isolado, Migrations, RLS, Integração & Concorrência
     runs-on: ubuntu-latest
+    # Revisão 3 §7/§10-A item 8: PostgreSQL externo conectado ao
+    # workflow (service container descartável do runner). O script de
+    # concorrência usa PHASE39_PG_* quando definidos; sem eles cai no
+    # embedded-postgres local (que morre no runner). Banco de teste
+    # isolado — nunca Supabase oficial/dev/homologação. Homologação
+    # obrigatória (build staging + Playwright) NÃO é substituída por
+    # build de desenvolvimento para deixar a pipeline verde.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: phase39-local-only
+          POSTGRES_DB: nexa39
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nexa39"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -128,6 +153,12 @@ jobs:
       # teste de concorrência (exit code é o do node, não o do tee).
       - name: Concorrência em PostgreSQL real (70 cenários)
         shell: bash
+        env:
+          PHASE39_PG_HOST: 127.0.0.1
+          PHASE39_PG_PORT: "5432"
+          PHASE39_PG_USER: postgres
+          PHASE39_PG_PASSWORD: phase39-local-only
+          PHASE39_PG_DATABASE: nexa39
         run: |
           set -o pipefail
           node scripts/phase39-real-pg-concurrency.mjs | tee concurrency-report.txt
