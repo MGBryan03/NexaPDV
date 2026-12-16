@@ -156,7 +156,10 @@ await admin.query(
      ($2, 'Empresa Desempenho 39', 'America/Sao_Paulo', '["pdv","caixa","estoque","relatorios","financeiro","compras","crm","operacoes","nexa_connect","nexacommerce","nexa_payments"]'::jsonb)`,
   [COMPANY, PERF_COMPANY],
 );
-await admin.query(`DELETE FROM public.saas_subscriptions WHERE company_id IN ($1, $2)`, [COMPANY, PERF_COMPANY]);
+await admin.query(`DELETE FROM public.saas_subscriptions WHERE company_id IN ($1, $2)`, [
+  COMPANY,
+  PERF_COMPANY,
+]);
 await admin.query(
   `INSERT INTO public.saas_subscriptions (company_id, plan_code, status) VALUES
      ($1, 'enterprise', 'ativo'),
