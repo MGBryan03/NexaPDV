@@ -1,7 +1,7 @@
 -- Implantacao oficial NexaPDV - passo 40: reconciliacao antes/depois.
 -- Somente leitura. Comparar legado_oficial (Bar do Naldo) com o modelo
--- novo; todas as diferencas devem ser zero antes do passo 50.
--- As 8 empresas de teste aparecem apenas no legado (exclusao decidida).
+-- novo; todas as diferencas devem ser zero na janela; o passo 50 e posterior (7-14 dias apos estabilidade, 4.1), nao da janela.
+-- As empresas de teste aparecem apenas no legado: nao importadas ao modelo novo e preservadas no legado isolado (4.1).
 
 with naldo as (
   select id from legado_oficial.empresa_real

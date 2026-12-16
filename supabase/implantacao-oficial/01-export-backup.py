@@ -4,8 +4,26 @@
 Usa o helper RO (GET/SELECT validado). Exporta esquema (catalogo), dados das
 7 tabelas publicas em JSONL fiel (row_to_json como texto) e metadados auth
 SEM hashes de senha. Gera manifesto com contagens e sha256.
-Destino: ~/workspace/nexapdv-migracao-oficial/backup/ (fora do git).
+
+4.3 (backup definitivo com numeros atualizados):
+- NENHUMA contagem esperada hardcoded: expectativas vem de arquivo de
+  inventario gerado no congelamento (--expected-file, JSON com "counts")
+  ou nao ha validacao de contagem (modo exploratorio, so registra).
+- Cada execucao grava em pasta NOVA com timestamp
+  (<out-root>/backup-AAAAMMDD-HHMMSSZ/); se o destino existir, aborta.
+  Nunca sobrescreve backup anterior.
+- Backup FINAL (--final) exige --operacoes-congeladas e --expected-file:
+  so rodar com operacoes congeladas, incluindo integracoes que escrevem
+  (app/PDV, Edge Functions, cron/outbox, qualquer escrita externa).
+  O inventario do congelamento e gerado minutos antes, ja congelado, e
+  as contagens do backup final tem que bater exatamente com ele.
+- Gera tambem inventario-congelamento.json + empresas-resumo.json na
+  pasta do backup (fora do git; contem UUIDs, nunca commitar) para a
+  confirmacao manual de UUIDs (4.5) e para servir de --expected-file
+  de uma execucao seguinte.
+Destino padrao: ~/workspace/nexapdv-migracao-oficial/ (fora do git).
 """
+import argparse
 import hashlib
 import json
 import subprocess
@@ -15,12 +33,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HELPER = Path.home() / "workspace/custom-connectors/custom.supabase-oficial/bin/supabase_oficial_ro.py"
-OUT = Path.home() / "workspace/nexapdv-migracao-oficial/backup"
+OUT_ROOT = Path.home() / "workspace/nexapdv-migracao-oficial"
 TABLES = ["companies", "user_profiles", "products", "sales", "sale_items",
           "cash_sessions", "cash_movements"]
-EXPECTED = {"companies": 9, "user_profiles": 2, "products": 229, "sales": 652,
-            "sale_items": 1982, "cash_sessions": 11, "cash_movements": 4,
-            "auth_users": 2}
 
 SCHEMA_QUERIES = {
     "columns": """
@@ -76,6 +91,30 @@ SCHEMA_QUERIES = {
         select table_name, grantee, privilege_type
         from information_schema.role_table_grants
         where table_schema = 'public' order by table_name, grantee, privilege_type""",
+    "function_grants": """
+        select p.proname as name,
+               oidvectortypes(p.proargtypes) as arguments,
+               case when a.grantee = 0 then 'PUBLIC' else r.rolname end as grantee,
+               a.privilege_type, a.is_grantable
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        left join aclexplode(p.proacl) a on true
+        left join pg_roles r on r.oid = a.grantee
+        where n.nspname = 'public' order by p.proname, arguments, grantee""",
+    "schema_grants": """
+        select case when a.grantee = 0 then 'PUBLIC' else r.rolname end as grantee,
+               a.privilege_type, a.is_grantable
+        from pg_namespace n, aclexplode(n.nspacl) a
+        left join pg_roles r on r.oid = a.grantee
+        where n.nspname = 'public' and n.nspacl is not null
+        order by grantee, a.privilege_type""",
+    "empresas_resumo": """
+        select c.id, c.name, c.created_at,
+               (select count(*) from public.sales s where s.company_id = c.id) as vendas,
+               (select count(*) from public.products p where p.company_id = c.id) as produtos,
+               (select count(*) from public.user_profiles u where u.company_id = c.id) as perfis
+        from public.companies c
+        order by vendas desc, c.created_at""",
 }
 
 AUTH_QUERIES = {
@@ -109,10 +148,36 @@ def sha256(path):
 
 
 def main():
-    OUT.mkdir(parents=True, exist_ok=True)
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--out-root", default=str(OUT_ROOT),
+                    help="raiz fora do git; cria backup-<timestamp>/ dentro dela")
+    ap.add_argument("--expected-file",
+                    help="inventario do congelamento (JSON com 'counts'); "
+                         "contagens do backup tem que bater exatamente")
+    ap.add_argument("--final", action="store_true",
+                    help="backup definitivo da janela (exige congelamento)")
+    ap.add_argument("--operacoes-congeladas", action="store_true",
+                    help="atestacao: operacoes e integracoes que escrevem congeladas")
+    args = ap.parse_args()
+    if args.final and not args.operacoes_congeladas:
+        raise SystemExit("Recusado: --final exige --operacoes-congeladas "
+                         "(incluindo integracoes que escrevem)")
+    if args.final and not args.expected_file:
+        raise SystemExit("Recusado: --final exige --expected-file do inventario "
+                         "gerado no congelamento (sem contagem hardcoded)")
+    expected = None
+    if args.expected_file:
+        expected = json.loads(Path(args.expected_file).read_text(encoding="utf-8"))["counts"]
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
+    out = Path(args.out_root) / f"backup-{stamp}"
+    out.mkdir(parents=True, exist_ok=False)  # aborta se ja existir; nunca sobrescreve
+    print(f"destino (pasta nova): {out}")
     started = datetime.now(timezone.utc).isoformat()
     manifest = {"project_ref": "ynmigmkgvcdlzwhcoejn", "started_at_utc": started,
                 "mode": "somente leitura (SELECT via helper RO)",
+                "final": bool(args.final),
+                "operacoes_congeladas": bool(args.operacoes_congeladas),
                 "auth_note": "metadados auth sem hashes de senha; login real nao e restauravel deste backup",
                 "files": {}, "counts": {}, "validation": {}}
 
@@ -120,12 +185,15 @@ def main():
     for name, sql in SCHEMA_QUERIES.items():
         schema[name] = query(sql)
         print(f"schema/{name}: {len(schema[name])} linhas")
-    (OUT / "schema-catalog.json").write_text(
+    (out / "schema-catalog.json").write_text(
         json.dumps(schema, indent=2, ensure_ascii=False), encoding="utf-8")
+    (out / "empresas-resumo.json").write_text(
+        json.dumps(schema.get("empresas_resumo", []), indent=2, ensure_ascii=False),
+        encoding="utf-8")
 
     for name, sql in AUTH_QUERIES.items():
         rows = query(sql)
-        (OUT / f"{name}.json").write_text(
+        (out / f"{name}.json").write_text(
             json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
         manifest["counts"][name] = len(rows)
         print(f"{name}: {len(rows)} linhas")
@@ -135,27 +203,41 @@ def main():
         lines = sorted((r["j"] for r in rows),
                        key=lambda s: (json.loads(s).get("created_at") or "",
                                       json.loads(s).get("id") or ""))
-        path = OUT / f"data-{table}.jsonl"
+        path = out / f"data-{table}.jsonl"
         path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
         manifest["counts"][table] = len(lines)
         print(f"data/{table}: {len(lines)} linhas")
 
-    for path in sorted(OUT.iterdir()):
-        if path.name == "manifest.json":
+    for path in sorted(out.iterdir()):
+        if path.name in ("manifest.json", "inventario-congelamento.json"):
             continue
         manifest["files"][path.name] = {"sha256": sha256(path),
                                         "bytes": path.stat().st_size}
-    for key, expected in EXPECTED.items():
-        got = manifest["counts"].get(key)
-        manifest["validation"][key] = {"inventario": expected, "backup": got,
-                                       "ok": got == expected}
+    if expected is not None:
+        for key, exp in expected.items():
+            got = manifest["counts"].get(key)
+            manifest["validation"][key] = {"inventario_congelamento": exp,
+                                           "backup": got, "ok": got == exp}
+        manifest["all_counts_match_inventory"] = all(
+            v["ok"] for v in manifest["validation"].values())
+    else:
+        manifest["all_counts_match_inventory"] = None
+        print("AVISO: sem --expected-file; contagens apenas registradas "
+              "(modo exploratorio, nao e backup final validado)")
     manifest["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
-    manifest["all_counts_match_inventory"] = all(
-        v["ok"] for v in manifest["validation"].values())
-    (OUT / "manifest.json").write_text(
+    (out / "manifest.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    # Inventario reutilizavel como --expected-file (gerado no congelamento).
+    (out / "inventario-congelamento.json").write_text(json.dumps(
+        {"gerado_em_utc": manifest["finished_at_utc"],
+         "counts": manifest["counts"]}, indent=2, ensure_ascii=False),
+        encoding="utf-8")
     print(json.dumps(manifest["validation"], indent=2))
     print("all_counts_match_inventory:", manifest["all_counts_match_inventory"])
+    print(f"backup em: {out}")
+    if expected is not None and not manifest["all_counts_match_inventory"]:
+        raise SystemExit("FALHA: contagens divergem do inventario do congelamento; "
+                         "nao usar este backup na janela")
 
 
 if __name__ == "__main__":

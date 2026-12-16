@@ -10,11 +10,20 @@
 
 ## Decisões já tomadas (Miguel, 16/12/2026)
 
-- **8 empresas de teste do oficial**: serão **excluídas na virada**,
-  somente **após backup validado** (backup + restore isolado
-  comprovados). Não excluir agora, não excluir sem o backup
-  validado em mãos; a exclusão entra como passo da janela (T+35),
-  com lista das 8 conferida contra o inventário antes de apagar.
+- **Empresas de teste + legado (4.1)**: **não excluir no sábado**.
+  As empresas de teste simplesmente não são importadas ao modelo novo;
+  o schema legado fica isolado/protegido por **7–14 dias após a
+  estabilidade** e a exclusão definitiva (passo 50, com travas) é
+  passo posterior explícito, com a lista exata de UUIDs conferida
+  individualmente (4.5). Sem lista conferindo, nada é excluído.
+- **UUID exato (4.5)**: empresa real pelo UUID confirmado manualmente
+  fora do git (`confirmacao-uuids.md` privado); nome+volume são só
+  verificação adicional. **Backup (4.3)**: final só com operações
+  congeladas (incl. integrações que escrevem), pasta nova com
+  timestamp, contagens contra o inventário do congelamento — nada
+  hardcoded. **Rollback (4.2)**: funcional completo e testado na
+  cópia; antes de novas operações restaura o legado integral, após
+  novas vendas preserva/reconcilia as transações novas primeiro.
 - **Plano do Bar do Naldo**: **Essencial, R$ 100/mês**, provisionado
   exatamente no Essencial na migração — nem acima, nem abaixo. Pelos
   cards dos planos (fonte da verdade): Essencial **sem** Dashboard,
@@ -48,7 +57,7 @@ passo indicado.
 | T+10 | Aplicar **somente os scripts incrementais homologados** no oficial. Nunca `db push`. Parar em qualquer erro: não improvisar script na hora. |
 | T+20 | Provisionar o Bar do Naldo exatamente no plano **Essencial (R$ 100/mês)** e criar a **conta superadmin oficial nova**; trocar todas as credenciais (decisão pendente de execução, ver abaixo). Conferir `platform_staff`: só UUIDs autorizados. |
 | T+30 | Publicar as 4 Edge Functions reais no oficial e configurar segredos por nome (item 4, §5); reconfigurar agendamento da outbox e conferir HTTP 200. |
-| T+35 | **Excluir as 8 empresas de teste** do oficial (decisão de 16/12), conferindo a lista contra o inventário, uma a uma, sem tocar na empresa do Bar do Naldo. Registrar o que foi excluído. |
+| T+35 | **Preservar o legado isolado** (4.1): conferir `legado_oficial` revogado de anon/authenticated/service_role e empresas de teste fora do modelo novo. **Não** rodar o passo 50 nem excluir nada no sábado. |
 | T+40 | Publicar o build oficial na Hostinger (Node/Nitro), domínio `nexapdv.tech`, HTTPS e `/api/health` 200 (item 4, §6). |
 | T+45 | Smoke test do responsável: login superadmin, login do estabelecimento, plano Essencial conferido (sem Dashboard/relatórios/financeiro/CRM/compras/integrações), fiscal invisível ao cliente. |
 | T+55 | Checklist de validação pós-virada completo (abaixo), com venda de teste controlada. |
@@ -78,8 +87,9 @@ Com usuário real do estabelecimento (não só superadmin):
       o superadmin Nexa enxerga o necessário para suporte.
 - [ ] **Histórico preservado**: vendas, caixas e movimentações
       anteriores à virada presentes e íntegros (amostra conferida).
-- [ ] **Empresas de teste**: as 8 excluídas não aparecem mais;
-      nenhuma outra empresa foi afetada.
+- [ ] **Empresas de teste/legado**: testes não aparecem no modelo
+      novo, legado isolado e revogado preservado para a retenção de
+      7–14 dias (exclusão só posterior, passo 50 com travas).
 - [ ] **Bloqueios**: fiscal invisível ao cliente, Pix sem promessa
       automática, offline comercial não ativado.
 
@@ -95,9 +105,12 @@ históricos sem correção homologada dentro da janela.
    restaurar o backup pré-virada por cima apagando operação
    legítima; reconciliar o período.
 3. Edge Functions: republicar versão anterior se forem a causa.
-4. Se as 8 empresas de teste já tiverem sido excluídas, elas **não**
-   são restauradas no rollback (eram teste; o backup validado as
-   contém, se um dia forem necessárias).
+4. O legado isolado é a fonte do rollback funcional completo
+   (tabelas, funções, trigger de cadastro, políticas/grants/RLS —
+   `90-rollback-copia.sql`). Cenário A (antes de novas operações):
+   restaurar o legado integral. Cenário B (após novas vendas):
+   preservar/reconciliar as transações novas antes de recuperar;
+   nunca restaurar backup por cima.
 5. Comunicar o cliente com o texto de rollback, registrar motivo,
    horários e reconciliação; nova janela só após causa corrigida e
    re-homologada sobre cópia.
@@ -135,13 +148,106 @@ históricos sem correção homologada dentro da janela.
 - [ ] Criar a conta **superadmin oficial nova** (e-mail/credencial
       definidos por ele, fora de chat/repo) e **trocar todas as
       credenciais** na subida — contas atuais são de teste.
-- [ ] Confirmar a lista exata das 8 empresas de teste no inventário
-      (a exclusão em si já está decidida; falta a lista conferida).
+- [ ] Confirmar manualmente, no arquivo privado fora do git, o UUID
+      da empresa real e a lista exata de UUIDs de teste (regerar/
+      conferir com o backup final do congelamento).
 - [ ] Confirmar forma de cobrança do Essencial R$ 100/mês
       (vencimento/forma de pagamento) — o plano já está decidido.
 - [ ] Decidir se o terminal/impressora do cliente entra nesta janela
       ou só após a homologação física do item 5.
 
-Decidido e **não** pendente: exclusão das 8 empresas de teste na
-virada após backup validado; plano Essencial R$ 100/mês provisionado
-exatamente no Essencial; fiscal/Pix/offline comercial bloqueados.
+Decidido e **não** pendente: legado preservado isolado por 7–14 dias
+(sem exclusão no sábado; passo 50 posterior com travas e lista de
+UUIDs); plano Essencial R$ 100/mês provisionado exatamente no
+Essencial; fiscal/Pix/offline comercial bloqueados.
+
+## Cronograma de verificações — 46 itens (seção 6 do Relatório Final)
+
+Fonte única do checklist da janela (o roteiro VPS aponta para cá, sem
+duplicar). Avisos que valem para todos os dias: **não excluir o
+legado** na janela inicial; **preservar transações novas** em caso de
+falha; **CI verde do commit definitivo** antes de buildar; **UUID
+confirmado** manualmente; **rollback funcional testado** na cópia.
+
+### Registro da janela (preencher durante a execução)
+
+| Campo | Valor |
+|---|---|
+| Commit aprovado (CI verde) | |
+| Backup final (pasta com timestamp) | |
+| Inventário do congelamento | |
+| Responsável / horários (T0, liberação) | |
+| Resultado da reconciliação (passo 40) | |
+| Cenário de rollback, se houver (A/B) | |
+| Decisão final e comunicação ao Naldo | |
+
+### Sexta 18/12/2026 — preparação (11)
+
+- [ ] 1. Commit definitivo registrado e CI verde desse commit.
+- [ ] 2. UUID da empresa real confirmado manualmente (arquivo privado
+      fora do git) e lista de UUIDs de teste conferida.
+- [ ] 3. Integração GitHub → Supabase oficial desativada no painel.
+- [ ] 4. SSH da VPS funcionando e snapshot pré-instalação criado.
+- [ ] 5. DNS/TTL de `nexapdv.tech` conferidos.
+- [ ] 6. Node 22 + Caddy + firewall + systemd no ensaio; health 200.
+- [ ] 7. Build de ensaio com `release:check` verde; hash registrado.
+- [ ] 8. Backup recente + restore de prova + harness da cópia
+      (incl. rollback funcional) verdes.
+- [ ] 9. Superadmin oficial novo e troca de credenciais preparados;
+      variáveis/segredos oficiais em mãos (fora de git/chat).
+- [ ] 10. Naldo avisado: sábado cedo, testes no fim de semana, uso
+      real na segunda; contato confirmado.
+- [ ] 11. Plano de congelamento definido, incluindo integrações que
+      escrevem; responsáveis e horários registrados.
+
+### Sábado 19/12/2026 — virada, bar fechado (20)
+
+- [ ] 12. T0 registrado; operação congelada (incl. integrações).
+- [ ] 13. Inventário do congelamento gerado (contagens atuais).
+- [ ] 14. Backup final em pasta nova com timestamp (`--final`),
+      contagens batendo com o inventário do congelamento.
+- [ ] 15. Restore de prova do backup final na cópia isolada.
+- [ ] 16. UUID real reconferido contra o backup final.
+- [ ] 17. Passo 10 com UUID confirmado (legado isolado + snapshot
+      de rollback gravado).
+- [ ] 18. Migrations aplicadas em ordem (nunca `db push`).
+- [ ] 19. Passo 20: dados do Bar do Naldo no Essencial.
+- [ ] 20. Passo 30: superadmin oficial novo; `platform_staff` único.
+- [ ] 21. Passo 40: reconciliação com diferenças zero, registrada.
+- [ ] 22. Legado preservado e revogado; passo 50 **não** executado;
+      empresas de teste fora do modelo novo, nada excluído.
+- [ ] 23. Edge Functions publicadas; segredos oficiais por nome.
+- [ ] 24. Outbox agendada e HTTP 200 conferido.
+- [ ] 25. Deploy na VPS com artefato de hash conferido; restart OK.
+- [ ] 26. DNS/HTTPS no domínio; `/api/health` 200.
+- [ ] 27. Smoke login superadmin.
+- [ ] 28. Login do Naldo: menu só Essencial, fiscal invisível.
+- [ ] 29. Abertura de caixa + venda de teste controlada +
+      cancelamento e estoque conferidos.
+- [ ] 30. Histórico preservado (amostra) e saldos conferem.
+- [ ] 31. Decisão liberar × rollback (cenário A/B) registrada e
+      Naldo comunicado.
+
+### Domingo 20/12/2026 — testes com o acesso do Naldo (8)
+
+- [ ] 32. Logs da VPS e do Supabase sem erros de autenticação.
+- [ ] 33. Atalho do Naldo abre o sistema novo; login dele funciona.
+- [ ] 34. Abertura de caixa com o acesso dele.
+- [ ] 35. Venda de teste com o acesso dele.
+- [ ] 36. Estoque e histórico conferidos por ele.
+- [ ] 37. Impressão/terminal conferidos ou pendência registrada.
+- [ ] 38. Fiscal/Pix automático/offline comercial seguem bloqueados;
+      plano continua exatamente o Essencial.
+- [ ] 39. Decisão: uso real na segunda ou corretivo/rollback;
+      registro atualizado.
+
+### Segunda 21/12/2026 — uso real acompanhado (7)
+
+- [ ] 40. Abertura de caixa do primeiro turno acompanhada.
+- [ ] 41. Primeira venda real conferida.
+- [ ] 42. Baixa de estoque da venda real confere.
+- [ ] 43. Movimentações/fechamento de caixa conferidos.
+- [ ] 44. Logs e erros monitorados no primeiro dia.
+- [ ] 45. Cobrança do Essencial (R$ 100/mês) com vencimento definido.
+- [ ] 46. Registro final da janela e revisão de 7–14 dias agendada
+      para decidir o passo 50 (não executar ainda).

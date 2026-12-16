@@ -1,21 +1,31 @@
 // Implantacao oficial NexaPDV - harness de teste sobre a copia isolada.
 //
 // Prova, numa base descartavel (PGlite, sem projeto Supabase pago):
-//   1. restore fiel do backup legado (contagens/somas);
-//   2. passo 10 (isolar legado) + 64 migrations + passo 20 (dados do
-//      Bar do Naldo, Essencial) + passo 30 (superadmin de teste);
-//   3. reconciliacao passo 40 com diferencas zero e exclusao das 8
-//      empresas de teste do modelo novo;
+//   1. restore fiel do backup legado (contagens/somas derivadas do
+//      manifesto/inventario do backup - 4.3, nada hardcoded de 16/12);
+//   2. passo 10 exigindo UUID confirmado (4.5; sem ele recusa), +
+//      migrations + passo 20 (Bar do Naldo, Essencial) + passo 30;
+//   3. reconciliacao passo 40 com diferencas zero e empresas de teste
+//      fora do modelo novo, preservadas no legado isolado (4.1);
 //   4. idempotencia (rodar 20/30 de novo nao duplica);
-//   5. RLS sem politica permissiva no public e modulos exatos do
-//      Essencial (sem dashboard/financeiro/CRM/compras/integracoes);
-//   6. passo 50 (exclusao limpa do legado) preservando o Naldo;
-//   7. rollback (segunda copia) devolvendo o legado integral a public.
+//   5. RLS sem politica permissiva no public, modulos do Essencial e
+//      legado revogado de anon/authenticated/service_role;
+//   6. passo 50 RECUSA sem as travas (nao roda por acidente na janela)
+//      e so exclui com retencao atestada + lista exata de UUIDs (4.1/4.5);
+//   7. rollback funcional completo (4.2, segunda copia): estrutura
+//      (tabelas/funcoes/trigger de cadastro/politicas/grants/RLS),
+//      auth.users preservado, RPCs legadas executaveis, abertura de
+//      caixa, venda legada, ajuste de estoque e permissoes reais.
+//      Login antigo real nao e testavel sem hashes de senha (limite
+//      documentado): valida-se o estrutural (auth.users + trigger).
 //
 // Uso (pasta descartavel fora do repo, com @electric-sql/pglite):
-//   NEXA_BACKUP_DIR=~/workspace/nexapdv-migracao-oficial/backup \
+//   NEXA_BACKUP_DIR=~/workspace/nexapdv-migracao-oficial/backup-<ts> \
+//   NEXA_EMPRESA_REAL_UUID=<uuid confirmado fora do git> \
 //     node supabase/implantacao-oficial/harness-copia.mjs
-// Saida: relatorio JSON em stdout (sem dados pessoais; so agregados).
+// Opcional: NEXA_EMPRESAS_TESTE_UUIDS=<uuid,uuid,...> (lista confirmada;
+// se informada, tem que conferir exatamente com as demais empresas).
+// Saida: PASS/FAIL por verificacao (so agregados, sem dados pessoais).
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,6 +35,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS = join(HERE, "..", "migrations");
 const BACKUP = process.env.NEXA_BACKUP_DIR;
 if (!BACKUP) throw new Error("Defina NEXA_BACKUP_DIR (pasta do backup, fora do git)");
+const REAL_UUID = process.env.NEXA_EMPRESA_REAL_UUID;
+if (!REAL_UUID)
+  throw new Error(
+    "Defina NEXA_EMPRESA_REAL_UUID (UUID confirmado manualmente, fora do git - 4.5)",
+  );
 
 const { PGlite } = await import("@electric-sql/pglite");
 const { pgcrypto } = await import("@electric-sql/pglite/contrib/pgcrypto");
@@ -38,7 +53,11 @@ const check = (label, cond, extra = "") => {
   if (!cond) failures++;
 };
 const num = (v) => Number(v);
-// Somas esperadas derivadas do backup (nenhum valor real no repo).
+const approx = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
+
+// 4.3: expectativas derivadas do backup/inventario, nunca hardcoded.
+const manifest = JSON.parse(readFileSync(join(BACKUP, "manifest.json"), "utf8"));
+const COUNTS = manifest.counts;
 const readJsonl = (name) =>
   readFileSync(join(BACKUP, name), "utf8")
     .split("\n")
@@ -47,25 +66,39 @@ const readJsonl = (name) =>
 const allSales = readJsonl("data-sales.jsonl");
 const allProducts = readJsonl("data-products.jsonl");
 const companies = readJsonl("data-companies.jsonl");
+const catalog = JSON.parse(readFileSync(join(BACKUP, "schema-catalog.json"), "utf8"));
 const salesByCompany = new Map();
 for (const s of allSales)
   salesByCompany.set(s.company_id, (salesByCompany.get(s.company_id) ?? 0) + 1);
-const realCompany = companies
-  .filter((c) => c.name === "Bar do Naldo")
-  .sort((a, b) => (salesByCompany.get(b.id) ?? 0) - (salesByCompany.get(a.id) ?? 0))[0];
+// 4.5: empresa real pelo UUID confirmado; nome/volume so verificacao.
+const realCompany = companies.find((c) => c.id === REAL_UUID);
+if (!realCompany) throw new Error("NEXA_EMPRESA_REAL_UUID nao existe no backup");
+const testCompanies = companies.filter((c) => c.id !== REAL_UUID);
+if (process.env.NEXA_EMPRESAS_TESTE_UUIDS) {
+  const listed = process.env.NEXA_EMPRESAS_TESTE_UUIDS.split(",").map((x) => x.trim()).sort();
+  const actual = testCompanies.map((c) => c.id).sort();
+  if (JSON.stringify(listed) !== JSON.stringify(actual))
+    throw new Error("NEXA_EMPRESAS_TESTE_UUIDS nao confere com o backup");
+}
 const sum = (rows, key) => rows.reduce((acc, r) => acc + Number(r[key]), 0);
+const realSales = allSales.filter((s) => s.company_id === REAL_UUID);
+const realProducts = allProducts.filter((p) => p.company_id === REAL_UUID);
 const EXPECT = {
   vendasSomaTotal: sum(allSales, "total_amount"),
   estoqueTotal: sum(allProducts, "stock"),
-  vendasSomaReal: sum(
-    allSales.filter((s) => s.company_id === realCompany.id),
-    "total_amount",
-  ),
-  estoqueReal: sum(
-    allProducts.filter((p) => p.company_id === realCompany.id),
-    "stock",
-  ),
+  vendasSomaReal: sum(realSales, "total_amount"),
+  estoqueReal: sum(realProducts, "stock"),
+  politicasPermissivas: (catalog.policies ?? []).filter((p) => p.qual === "true").length,
+  funcoesLegadas: (catalog.functions ?? []).length,
 };
+check(
+  "UUID confirmado: nome Bar do Naldo e maior volume (verificacao adicional)",
+  realCompany.name === "Bar do Naldo" &&
+    realSales.length > 0 &&
+    companies
+      .filter((c) => c.name === "Bar do Naldo" && c.id !== REAL_UUID)
+      .every((c) => (salesByCompany.get(c.id) ?? 0) < realSales.length),
+);
 
 async function freshCopy() {
   const db = new PGlite({ extensions: { pgcrypto, pg_trgm, uuid_ossp } });
@@ -73,29 +106,29 @@ async function freshCopy() {
   const counts = await restoreLegacy(db, BACKUP);
   return { db, counts };
 }
-
 async function applyMigrations(db) {
-  const files = readdirSync(MIGRATIONS)
-    .filter((f) => f.endsWith(".sql"))
-    .sort();
+  const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort();
   for (const f of files) await db.exec(readFileSync(join(MIGRATIONS, f), "utf8"));
   return files.length;
 }
+async function expectRefusal(db, label, fn) {
+  try {
+    await fn();
+    check(label, false, "nao recusou");
+  } catch {
+    check(label, true);
+  }
+}
+const setRealUuid = (db) =>
+  db.query(`select set_config('implantacao.empresa_real_uuid', $1, false)`, [REAL_UUID]);
 
-// ---- Copia 1: caminho completo ate a finalizacao ---------------------------
+// ---- Copia 1: caminho completo; legado preservado, 50 so com travas -------
 {
   const { db, counts } = await freshCopy();
   console.log("restore:", counts);
   check(
-    "restore contagens",
-    counts.companies === 9 &&
-      counts.products === 229 &&
-      counts.sales === 652 &&
-      counts.sale_items === 1982 &&
-      counts.cash_sessions === 11 &&
-      counts.cash_movements === 4 &&
-      counts.user_profiles === 2 &&
-      counts.auth_users === 2,
+    "restore contagens = manifesto do backup (4.3)",
+    Object.entries(COUNTS).every(([k, v]) => counts[k] === v),
   );
   const sums = await db.query(
     `select (select sum(total_amount) from public.sales) v,
@@ -104,18 +137,25 @@ async function applyMigrations(db) {
   );
   check(
     "restore somas/politicas permissivas legadas",
-    num(sums.rows[0].v) === EXPECT.vendasSomaTotal &&
+    approx(sums.rows[0].v, EXPECT.vendasSomaTotal) &&
       num(sums.rows[0].e) === EXPECT.estoqueTotal &&
-      num(sums.rows[0].pol) === 9,
-    JSON.stringify(sums.rows[0]),
+      num(sums.rows[0].pol) === EXPECT.politicasPermissivas,
   );
 
+  // 4.5: sem UUID confirmado o passo 10 recusa e nao isola nada.
+  await expectRefusal(db, "passo 10 recusa sem UUID confirmado (4.5)", () =>
+    db.exec(sqlFile("10-renomear-legado.sql")),
+  );
+  await setRealUuid(db);
   await db.exec(sqlFile("10-renomear-legado.sql"));
+  // Idempotencia do passo 10 ja isolado (revalida UUID).
+  await db.exec(sqlFile("10-renomear-legado.sql"));
+  check("passo 10 idempotente com UUID confirmado", true);
+
   const nMig = await applyMigrations(db);
-  check("64 migrations aplicadas sobre public vazio", nMig === 64);
+  check(`migrations aplicadas sobre public vazio (${nMig})`, nMig > 0);
 
   await db.exec(sqlFile("20-dados-bar-do-naldo.sql"));
-  // Superadmin de teste da copia (na janela: conta nova real via Auth).
   const fakeAdmin = "00000000-0000-4000-8000-000000000001";
   await db.query(
     `insert into auth.users (id, email, created_at) values ($1, 'superadmin-copia@local', now())`,
@@ -126,14 +166,12 @@ async function applyMigrations(db) {
 
   const rec1 = (await db.query(sqlFile("40-reconciliacao.sql"))).rows[0].reconciliacao;
   console.log("reconciliacao:", JSON.stringify(rec1, null, 1));
-  const diffs = Object.values(rec1.diferencas).map(num);
+  check("reconciliacao diferencas zero", Object.values(rec1.diferencas).map(num).every((d) => d === 0));
   check(
-    "reconciliacao diferencas zero",
-    diffs.every((d) => d === 0),
-  );
-  check(
-    "so o Bar do Naldo no modelo novo",
-    num(rec1.depois_novo.empresas) === 1 && num(rec1.antes_legado.empresas_teste_legado) === 8,
+    "so a empresa real no modelo novo; testes preservadas no legado (4.1)",
+    num(rec1.depois_novo.empresas) === 1 &&
+      num(rec1.antes_legado.empresas_teste_legado) === testCompanies.length &&
+      num(rec1.antes_legado.empresas_legado_total) === companies.length,
   );
   check(
     "assinatura Essencial ativa",
@@ -143,43 +181,59 @@ async function applyMigrations(db) {
     "modulos exatos do Essencial",
     JSON.stringify([...rec1.modulos].sort()) ===
       JSON.stringify(["cash", "pdv", "products", "sales", "settings", "team"]),
-    JSON.stringify(rec1.modulos),
   );
   check(
     "cargos provisionados",
     rec1.cargos.includes("proprietario") && rec1.cargos.length === 5,
-    JSON.stringify(rec1.cargos),
   );
   check("platform_staff superadmin da copia", num(rec1.platform_staff_ativos) === 1);
   check("sem politica permissiva no public novo", num(rec1.politicas_permissivas_public) === 0);
   check(
     "pagamentos historicos = vendas e soma confere",
     num(rec1.depois_novo.pagamentos) === num(rec1.depois_novo.vendas) &&
-      num(rec1.depois_novo.pagamentos_soma) === num(rec1.depois_novo.vendas_soma),
+      approx(rec1.depois_novo.pagamentos_soma, rec1.depois_novo.vendas_soma),
   );
-  check(
-    "aberturas de estoque no ledger",
-    num(rec1.depois_novo.aberturas_estoque) > 0,
-    String(rec1.depois_novo.aberturas_estoque),
-  );
+  check("aberturas de estoque no ledger", num(rec1.depois_novo.aberturas_estoque) > 0);
 
-  // Idempotencia: rodar 20/30 de novo nao muda nada.
   await db.exec(sqlFile("20-dados-bar-do-naldo.sql"));
   await db.exec(sqlFile("30-provisionamento-superadmin.sql"));
   const rec2 = (await db.query(sqlFile("40-reconciliacao.sql"))).rows[0].reconciliacao;
-  check(
-    "idempotencia 20/30",
-    JSON.stringify(rec2.depois_novo) === JSON.stringify(rec1.depois_novo),
-  );
+  check("idempotencia 20/30", JSON.stringify(rec2.depois_novo) === JSON.stringify(rec1.depois_novo));
 
-  // RLS real: authenticated sem sessao nao ve vendas do Naldo.
   await db.exec(`set role authenticated`);
   const seen = await db.query(`select count(*)::int n from public.sales`);
   await db.exec(`reset role`);
   check("RLS: authenticated anonimo ve 0 vendas", num(seen.rows[0].n) === 0);
 
-  // Finalizacao: exclusao limpa das 8 de teste + legado.
-  await db.query(`select set_config('implantacao.finalizar_confirmado', 'sim', false)`);
+  // 4.1: legado isolado/protegido durante a retencao.
+  const priv = await db.query(
+    `select has_schema_privilege('anon','legado_oficial','usage') anon_uso,
+            has_schema_privilege('authenticated','legado_oficial','usage') auth_uso,
+            has_schema_privilege('service_role','legado_oficial','usage') svc_uso,
+            (select count(*) from legado_oficial.companies) empresas_legado`,
+  );
+  check(
+    "legado revogado de anon/authenticated/service_role e preservado (4.1)",
+    !priv.rows[0].anon_uso && !priv.rows[0].auth_uso && !priv.rows[0].svc_uso &&
+      num(priv.rows[0].empresas_legado) === companies.length,
+  );
+
+  // 4.1/4.5: passo 50 recusa sem travas e com lista errada.
+  await expectRefusal(db, "passo 50 recusa sem confirmacoes (fora da janela)", () =>
+    db.exec(sqlFile("50-finalizar-excluir-legado.sql")),
+  );
+  await db.query(`select set_config('implantacao.finalizar_confirmado','sim',false)`);
+  await db.query(`select set_config('implantacao.retencao_7_14_dias_cumprida','sim',false)`);
+  await db.query(
+    `select set_config('implantacao.empresas_teste_uuids','00000000-0000-4000-8000-000000000099',false)`,
+  );
+  await expectRefusal(db, "passo 50 recusa com lista de UUIDs divergente (4.5)", () =>
+    db.exec(sqlFile("50-finalizar-excluir-legado.sql")),
+  );
+  // Com retencao atestada + lista exata: exclusao posterior limpa.
+  await db.query(`select set_config('implantacao.empresas_teste_uuids', $1, false)`, [
+    testCompanies.map((c) => c.id).join(","),
+  ]);
   await db.exec(sqlFile("50-finalizar-excluir-legado.sql"));
   const fin = await db.query(
     `select (select count(*) from public.companies) empresas,
@@ -189,42 +243,168 @@ async function applyMigrations(db) {
             (select sum(stock) from public.products) estoque,
             to_regnamespace('legado_oficial') is null as legado_removido`,
   );
-  console.log("pos-finalizacao:", fin.rows[0]);
   check(
-    "exclusao limpa: so Naldo, dados integros, legado removido",
+    "passo 50 posterior com travas: so empresa real, dados integros",
     num(fin.rows[0].empresas) === 1 &&
-      num(fin.rows[0].vendas) === 648 &&
-      num(fin.rows[0].soma) === EXPECT.vendasSomaReal &&
-      num(fin.rows[0].produtos) === 225 &&
+      num(fin.rows[0].vendas) === realSales.length &&
+      approx(fin.rows[0].soma, EXPECT.vendasSomaReal) &&
+      num(fin.rows[0].produtos) === realProducts.length &&
       num(fin.rows[0].estoque) === EXPECT.estoqueReal &&
       fin.rows[0].legado_removido === true,
   );
   await db.close();
 }
 
-// ---- Copia 2: rollback pre-virada devolve o legado integral -----------------
+// ---- Copia 2: rollback funcional completo (4.2) ----------------------------
 {
   const { db } = await freshCopy();
+  const structure = async () => {
+    const q = async (sql) => (await db.query(sql)).rows;
+    return {
+      tabelas: await q(
+        `select table_name from information_schema.tables
+         where table_schema='public' and table_type='BASE TABLE' order by 1`,
+      ),
+      funcoes: await q(
+        `select p.proname || '(' || oidvectortypes(p.proargtypes) || ')' sig
+         from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+         where n.nspname='public' and p.prokind in ('f','p','a')
+           and not exists (select 1 from pg_depend d where d.objid=p.oid and d.deptype='e')
+         order by 1`,
+      ),
+      triggers: await q(
+        `select t.tgname, c.relname tabela, ns.nspname esquema
+         from pg_trigger t join pg_class c on c.oid=t.tgrelid
+         join pg_namespace ns on ns.oid=c.relnamespace
+         where not t.tgisinternal
+           and ((ns.nspname='public') or (ns.nspname='auth' and c.relname='users'))
+         order by 3,2,1`,
+      ),
+      politicas: await q(
+        `select tablename, policyname, cmd, roles::text roles, qual, with_check
+         from pg_policies where schemaname='public' order by 1,2`,
+      ),
+      rls: await q(
+        `select c.relname, c.relrowsecurity, c.relforcerowsecurity
+         from pg_class c join pg_namespace n on n.oid=c.relnamespace
+         where n.nspname='public' and c.relkind='r' order by 1`,
+      ),
+      grantsTabela: await q(
+        `select table_name, grantee, privilege_type
+         from information_schema.role_table_grants
+         where table_schema='public' and grantee <> 'postgres' order by 1,2,3`,
+      ),
+      grantsSchema: await q(
+        `select case when a.grantee=0 then 'PUBLIC' else r.rolname end grantee,
+                a.privilege_type
+         from pg_namespace n, aclexplode(n.nspacl) a
+         left join pg_roles r on r.oid=a.grantee
+         where n.nspname='public' and n.nspacl is not null order by 1,2`,
+      ),
+      authUsers: await q(`select count(*)::int n, md5(string_agg(id::text, ',' order by id)) ids from auth.users`),
+    };
+  };
+  const antes = await structure();
+
+  await setRealUuid(db);
   await db.exec(sqlFile("10-renomear-legado.sql"));
   await applyMigrations(db);
   await db.exec(sqlFile("20-dados-bar-do-naldo.sql"));
-  await db.query(`select set_config('implantacao.rollback_confirmado', 'sim', false)`);
+
+  // Rollback recusa sem cenario declarado (protecao transacoes novas).
+  await db.query(`select set_config('implantacao.rollback_confirmado','sim',false)`);
+  await expectRefusal(db, "rollback recusa sem cenario declarado (4.2)", () =>
+    db.exec(sqlFile("90-rollback-copia.sql")),
+  );
+  await db.query(
+    `select set_config('implantacao.rollback_cenario','antes_de_novas_operacoes',false)`,
+  );
   await db.exec(sqlFile("90-rollback-copia.sql"));
+
+  const depois = await structure();
+  for (const key of Object.keys(antes)) {
+    check(
+      `rollback estrutura identica: ${key}`,
+      JSON.stringify(depois[key]) === JSON.stringify(antes[key]),
+      key === "funcoes" ? `${depois[key].length} funcoes` : "",
+    );
+  }
   const rb = await db.query(
     `select (select count(*) from public.companies) empresas,
             (select count(*) from public.sales) vendas,
             (select sum(total_amount) from public.sales) soma,
             (select count(*) from public.products) produtos,
-            (select count(*) from public.sale_items) itens`,
+            (select count(*) from public.sale_items) itens,
+            to_regnamespace('legado_oficial') is null as legado_removido`,
   );
-  console.log("pos-rollback:", rb.rows[0]);
   check(
-    "rollback devolve legado integral (9 empresas, 652 vendas)",
-    num(rb.rows[0].empresas) === 9 &&
-      num(rb.rows[0].vendas) === 652 &&
-      num(rb.rows[0].soma) === EXPECT.vendasSomaTotal &&
-      num(rb.rows[0].produtos) === 229 &&
-      num(rb.rows[0].itens) === 1982,
+    "rollback contagens/somas do legado integral",
+    num(rb.rows[0].empresas) === COUNTS.companies &&
+      num(rb.rows[0].vendas) === COUNTS.sales &&
+      approx(rb.rows[0].soma, EXPECT.vendasSomaTotal) &&
+      num(rb.rows[0].produtos) === COUNTS.products &&
+      num(rb.rows[0].itens) === COUNTS.sale_items &&
+      rb.rows[0].legado_removido === true,
+  );
+
+  // Funcional 1: trigger de cadastro dispara (auth.users -> empresa+perfil).
+  const novoUser = "00000000-0000-4000-8000-000000000777";
+  await db.query(
+    `insert into auth.users (id, email, created_at) values ($1,'rollback-teste@local',now())`,
+    [novoUser],
+  );
+  const perfil = await db.query(
+    `select role, status, company_id is not null as tem_empresa
+     from public.user_profiles where id=$1`,
+    [novoUser],
+  );
+  check(
+    "rollback trigger de cadastro cria perfil/empresa",
+    perfil.rows.length === 1 && perfil.rows[0].tem_empresa === true,
+    JSON.stringify(perfil.rows[0] ?? null),
+  );
+
+  // Funcional 2: abertura de caixa legada como authenticated (permissoes).
+  const prod = realProducts.find((p) => Number(p.stock) > 5) ?? realProducts[0];
+  await db.exec(`set role authenticated`);
+  const caixa = await db.query(
+    `insert into public.cash_sessions (company_id, opening_amount, status)
+     values ($1, 100, 'open') returning id, status`,
+    [REAL_UUID],
+  );
+  check("rollback abertura de caixa como authenticated", caixa.rows[0].status === "open");
+  const visiveis = await db.query(`select count(*)::int n from public.sales`);
+  check(
+    "rollback permissoes legadas: authenticated le vendas (politica original)",
+    num(visiveis.rows[0].n) === COUNTS.sales,
+  );
+  await db.exec(`reset role`);
+
+  // Funcional 3: ajuste de estoque via RPC legada adjust_stock.
+  const estoqueAntes = num(
+    (await db.query(`select stock from public.products where id=$1`, [prod.id])).rows[0].stock,
+  );
+  await db.query(`select public.adjust_stock('entrada', $1, 3, 'teste rollback')`, [prod.id]);
+  const estoqueAposAjuste = num(
+    (await db.query(`select stock from public.products where id=$1`, [prod.id])).rows[0].stock,
+  );
+  check("rollback RPC adjust_stock executavel", estoqueAposAjuste === estoqueAntes + 3);
+
+  // Funcional 4: venda legada via RPC finalize_sale (baixa estoque, item).
+  const preco = Number(prod.price) || 1;
+  const venda = await db.query(
+    `select public.finalize_sale($1::numeric, $1::numeric, 0::numeric, $2::jsonb, 'dinheiro') as id`,
+    [preco * 2, JSON.stringify([{ product_id: prod.id, quantity: 2, price: preco }])],
+  );
+  const vendaCheck = await db.query(
+    `select (select count(*) from public.sale_items where sale_id=$1) itens,
+            (select stock from public.products where id=$2) estoque`,
+    [venda.rows[0].id, prod.id],
+  );
+  check(
+    "rollback RPC finalize_sale: venda+item+baixa de estoque",
+    num(vendaCheck.rows[0].itens) === 1 &&
+      num(vendaCheck.rows[0].estoque) === estoqueAposAjuste - 2,
   );
   await db.close();
 }

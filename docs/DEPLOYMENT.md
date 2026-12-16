@@ -135,12 +135,14 @@ antes de tocar produção. Ordem obrigatória:
    venda, cancelamento, estoque, impressão e relatórios; módulos
    experimentais (fiscal real, Pix automático, offline) bloqueados;
    monitoramento da operação inicial.
-9. **Rollback preservando transações novas**: se algo falhar, voltar
-   o frontend para o deployment anterior e corrigir o banco com
-   script corretivo homologado. **Nunca** restaurar o backup
-   pré-publicação por cima apagando operações legítimas realizadas
-   depois da publicação — as transações novas são preservadas e
-   reconciliadas.
+9. **Rollback funcional completo** (`90-rollback-copia.sql`, testado
+   na cópia isolada: tabelas, funções, trigger de cadastro, políticas,
+   grants e RLS restaurados; RPCs/caixa/venda legada/estoque
+   validados). Dois cenários: **(A)** falha antes de novas operações =
+   restaurar o legado integral; **(B)** falha após novas vendas =
+   preservar/reconciliar as transações novas antes de recuperar —
+   **nunca** restaurar o backup pré-publicação por cima apagando
+   operações legítimas. O script exige o cenário declarado.
 
 ## 5. Smoke Tests Pós-Deploy (obrigatório)
 
@@ -195,7 +197,7 @@ antes de tocar produção. Ordem obrigatória:
 - [x] Realizar backup verdadeiro — lógico somente leitura 16/12/2026 com manifesto/checksums; repetir imediatamente antes da janela (sistema em uso) e sem hashes de senha
 - [x] Restaurar o backup em ambiente isolado — cópia descartável local (PGlite), contagens/somas conferidas
 - [x] Comparar os esquemas antigo e atualizado — legado 7 tabelas × 64 migrations
-- [x] Preparar migração incremental — `supabase/implantacao-oficial/` (decisões: excluir 8 empresas de teste; Bar do Naldo no Essencial R$ 100/mês)
+- [x] Preparar migração incremental — `supabase/implantacao-oficial/` (Relatório Final v1.20: legado preservado isolado 7–14 dias, empresas de teste não importadas e exclusão só posterior com lista de UUIDs conferida; rollback funcional completo testado na cópia; backup sem contagens hardcoded; empresa real por UUID confirmado; Bar do Naldo no Essencial R$ 100/mês)
 - [x] Testar a migração sobre os dados isolados — harness da cópia verde, idempotente, rollback provado
 - [x] Reconciliar vendas, estoque, usuários e caixa — diferenças zero na cópia; repetir na janela com backup novo
 
@@ -234,9 +236,10 @@ Pendente do responsável:
 
 Decisões de Miguel em 16/12/2026 (decididas, não pendentes):
 
-- [x] As 8 empresas de teste do oficial serão excluídas na virada,
-      após backup validado (não agora) — passo T+35 do roteiro do
-      item 6; falta só a lista conferida no inventário.
+- [x] Empresas de teste do oficial **não são importadas** ao modelo
+      novo e o legado fica isolado/protegido por 7–14 dias após a
+      estabilidade; exclusão definitiva só depois, com lista exata de
+      UUIDs conferida (passo 50 com travas) — **não no sábado**.
 - [x] Plano do Bar do Naldo: Essencial, R$ 100/mês, provisionado
       exatamente no Essencial na migração (sem Dashboard/relatórios/
       financeiro/CRM/compras/integrações).

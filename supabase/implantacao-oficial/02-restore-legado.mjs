@@ -102,7 +102,7 @@ export async function restoreLegacy(db, backupDir) {
     );
   }
 
-  const counts = { auth_users: authUsers.length };
+  const counts = { auth_users: authUsers.length, auth_identities: identities.length };
   for (const table of LOAD_ORDER) {
     const lines = readFileSync(join(backupDir, `data-${table}.jsonl`), "utf8")
       .split("\n")
@@ -134,6 +134,35 @@ export async function restoreLegacy(db, backupDir) {
     if (flag.rls_enabled) {
       await db.exec(`alter table public.${q(flag.table_name)} enable row level security`);
     }
+  }
+  // Grants originais (schema/tabela/funcao) para a copia ser fiel tambem
+  // em permissoes - e o que permite provar o rollback funcional (4.2)
+  // comparando permissoes antes do passo 10 e depois do rollback.
+  // Backup antigo sem schema_grants/function_grants: usa o padrao
+  // historico do Supabase (usage p/ anon/authenticated/service_role;
+  // EXECUTE publico padrao das funcoes) e registra isso no retorno.
+  const grantTarget = (g) => (g === "PUBLIC" ? "public" : q(g));
+  if (Array.isArray(catalog.schema_grants) && catalog.schema_grants.length) {
+    for (const g of catalog.schema_grants)
+      await db.exec(
+        `grant ${g.privilege_type} on schema public to ${grantTarget(g.grantee)}${g.is_grantable ? " with grant option" : ""}`,
+      );
+  } else {
+    await db.exec(
+      "grant usage on schema public to anon, authenticated, service_role",
+    );
+  }
+  for (const g of catalog.grants ?? []) {
+    if (g.grantee === "postgres") continue; // dono na copia
+    await db.exec(
+      `grant ${g.privilege_type} on table public.${q(g.table_name)} to ${grantTarget(g.grantee)}`,
+    );
+  }
+  for (const g of catalog.function_grants ?? []) {
+    if (!g.grantee || !g.privilege_type) continue; // proacl nulo = padrao
+    await db.exec(
+      `grant execute on function public.${q(g.name)}(${g.arguments}) to ${grantTarget(g.grantee)}${g.is_grantable ? " with grant option" : ""}`,
+    );
   }
   for (const pol of catalog.policies) {
     const roles = (

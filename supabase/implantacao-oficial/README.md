@@ -6,11 +6,32 @@ partir do inventário somente leitura de 16/12/2026 e **testados sobre
 cópia isolada descartável** (PGlite local, sem projeto Supabase pago).
 Nada aqui foi aplicado no oficial. Procedimento geral: `docs/DEPLOYMENT.md` §4.
 
-Decisões de Miguel (16/12/2026):
+Decisões de Miguel (16/12/2026) + Relatório Final de Implantação v1.20
+(itens 4.1, 4.2, 4.3, 4.5):
 
-- As **8 empresas de teste podem ser excluídas** — na migração elas
-  simplesmente não são copiadas; o schema legado isolado e o backup
-  externo preservam tudo até a finalização aprovada na janela.
+- **4.1 — legado NÃO é excluído na janela inicial**: as empresas de
+  teste simplesmente não são importadas ao modelo novo; o schema
+  `legado_oficial` fica isolado/protegido (revogado de
+  anon/authenticated/service_role) por **7–14 dias após a estabilidade**
+  e a exclusão (passo 50) é passo posterior explícito, com travas.
+- **4.2 — rollback funcional completo**: o passo 10 grava snapshot do
+  estado original (triggers, políticas, grants, RLS) e o passo 90
+  restaura tabelas + todas as funções + trigger de cadastro +
+  políticas/permissões. Dois cenários: falha antes de novas operações =
+  restaurar o legado integral; falha após novas vendas = preservar/
+  reconciliar as transações novas antes de recuperar, **nunca**
+  restaurar backup por cima.
+- **4.3 — backup definitivo sem números hardcoded**: expectativas vêm
+  do inventário gerado no congelamento (`--expected-file`), pasta nova
+  com timestamp por execução (nunca sobrescreve), backup final só com
+  operações congeladas, incluindo integrações que escrevem.
+- **4.5 — UUID exato**: a empresa real é o UUID confirmado manualmente
+  fora do git (`implantacao.empresa_real_uuid`; arquivo privado
+  `~/workspace/nexapdv-migracao-oficial/confirmacao-uuids.md`), nunca
+  decisão por nome+volume (nome/volume são só verificação adicional e
+  divergência aborta). Idem a lista de UUIDs de teste para o passo 50:
+  sem lista conferindo exatamente, nada é excluído. Nenhum UUID real
+  neste repo.
 - **Bar do Naldo no plano Essencial (R$ 100/mês)**: módulos `pdv, sales,
   products, cash, settings, team`. Sem dashboard/relatórios, financeiro,
   CRM, compras ou integrações. Histórico preservado e consultável.
@@ -20,15 +41,15 @@ Decisões de Miguel (16/12/2026):
 | Passo | Arquivo | Onde roda |
 |---|---|---|
 | 00 | `00-prelude-copia-local.sql` | Só na cópia local (stubs auth/vault/cron/net). **Nunca no oficial** |
-| 01 | `01-export-backup.py` | Somente leitura no oficial (helper RO); backup fora do git |
+| 01 | `01-export-backup.py` | Somente leitura no oficial (helper RO); pasta nova `backup-<timestamp>/` fora do git; `--final` exige operações congeladas + `--expected-file` do inventário do congelamento (4.3) |
 | 02 | `02-restore-legado.mjs` | Cópia local: restore fiel do backup (prova) |
-| 10 | `10-renomear-legado.sql` | Isola as 7 tabelas/funções legadas em `legado_oficial`, remove o trigger legado de signup, trava a empresa real (há testes com o mesmo nome "Bar do Naldo"; a real é a de maior volume de vendas) |
+| 10 | `10-renomear-legado.sql` | Exige `implantacao.empresa_real_uuid` confirmado (4.5); grava snapshot de rollback (4.2); isola as 7 tabelas + todas as funções legadas em `legado_oficial` revogado, remove os triggers legados de signup (restauráveis) |
 | — | `../migrations/*.sql` (64, em ordem) | Sobre o `public` vazio. Nunca sobre o legado sem o passo 10 |
 | 20 | `20-dados-bar-do-naldo.sql` | Migra empresa/licença Essencial/perfil/caixa/produtos/estoque/vendas/itens/pagamentos preservando IDs e datas |
 | 30 | `30-provisionamento-superadmin.sql` | Confere módulos do Essencial; registra `platform_staff` do superadmin novo (UUID via `implantacao.superadmin_user_id`) |
 | 40 | `40-reconciliacao.sql` | Somente leitura: antes/depois, diferenças devem ser zero |
-| 50 | `50-finalizar-excluir-legado.sql` | Derruba `legado_oficial` (exclui as 8 de teste). Exige confirmação explícita; só após reconciliação aprovada |
-| 90 | `90-rollback-copia.sql` | Pré-virada/cópia: devolve o legado integral a `public` |
+| 50 | `50-finalizar-excluir-legado.sql` | **Posterior à janela** (7–14 dias após estabilidade, 4.1): derruba `legado_oficial`. Travas: confirmação + retenção atestada + lista exata de UUIDs de teste (4.5); sem qualquer uma, aborta |
+| 90 | `90-rollback-copia.sql` | Rollback funcional completo (4.2): tabelas, funções, trigger de cadastro, políticas, grants e RLS originais; exige cenário declarado (antes de novas operações × após reconciliar transações novas) |
 
 Executar 10–50 como **postgres** (SQL editor/psql). Nenhum trigger é
 desabilitado: saldo de abertura entra pelo ledger
@@ -56,28 +77,37 @@ depois dos movimentos, e os guards reconhecem a mutação confiável.
   existentes continuam no oficial (não são recriados); o backup serve
   para dados/esquema. Login real não é restaurável só deste backup.
 
-## Prova na cópia isolada (16/12/2026)
+## Prova na cópia isolada (atualizada 16/12/2026, itens 4.1/4.2/4.3/4.5)
 
 `harness-copia.mjs` (requer `@electric-sql/pglite` numa pasta
-descartável e `NEXA_BACKUP_DIR` apontando para o backup fora do git):
+descartável, `NEXA_BACKUP_DIR` para o backup fora do git e
+`NEXA_EMPRESA_REAL_UUID` confirmado fora do git). Expectativas
+derivadas do manifesto/dados do backup — nenhuma contagem hardcoded.
+**36 verificações PASS**, incluindo:
 
-- Restore fiel: 9 empresas, 229 produtos, 652 vendas,
-  1.982 itens, 11 caixas, 4 movimentações, 2 perfis/auth, 9 políticas
-  permissivas legadas reproduzidas.
-- 64/64 migrations aplicadas sobre o `public` vazio.
-- Reconciliação com **todas as diferenças zero**: Bar do Naldo com 225
-  produtos, estoque 2.779, 648 vendas, 1.978 itens,
-  8 caixas, 4 movimentações, 1 perfil, 648 pagamentos somando o mesmo
-  total, 184 aberturas de estoque no ledger.
-- Só 1 empresa no modelo novo; módulos exatos do Essencial; assinatura
-  Essencial ativa; 5 cargos; `platform_staff` provisionado (usuário de
-  teste da cópia); **zero políticas permissivas** no `public` novo;
-  RLS: `authenticated` sem sessão vê 0 vendas.
-- Idempotência: rodar 20/30 de novo não duplica nada.
-- Passo 50 na cópia: exclusão limpa das 8 de teste e do legado,
-  preservando integralmente o Bar do Naldo.
-- Rollback na segunda cópia: legado integral de volta (9 empresas,
-  652 vendas, somas idênticas).
+- Restore fiel e somas conferindo com o backup; passo 10 **recusa sem
+  UUID confirmado** e é idempotente com ele; migrations sobre o
+  `public` vazio; reconciliação com **diferenças zero**; só a empresa
+  real no modelo novo e as de teste preservadas no legado; Essencial
+  exato; sem política permissiva no `public` novo; RLS sem sessão = 0.
+- Legado revogado de anon/authenticated/service_role durante a
+  retenção; passo 50 **recusa sem travas e com lista de UUIDs
+  divergente**, e só exclui com retenção atestada + lista exata
+  (provando o passo posterior sem executá-lo na janela).
+- **Rollback funcional (4.2)** na segunda cópia, comparando antes do
+  passo 10 × depois do rollback: tabelas, **todas as funções**,
+  triggers (auth.users + user_profiles), políticas, RLS, grants de
+  tabela e de schema **idênticos**; `auth.users` preservado (contagem
+  e IDs); contagens/somas do legado integral. Funcional de verdade:
+  trigger de cadastro dispara criando empresa+perfil, abertura de
+  caixa como `authenticated`, leitura legada pelas políticas originais,
+  RPC `adjust_stock` ajusta estoque e RPC `finalize_sale` cria
+  venda+item com baixa de estoque. Rollback também **recusa sem
+  cenário declarado**.
+- Limite honesto: login antigo real não é testável sem hashes de
+  senha (fora do backup lógico); valida-se o estrutural
+  (`auth.users` preservado + trigger) e o funcional acima. Na janela,
+  o login é conferido com o usuário real antes da liberação.
 
 ## Pendências da janela de virada (não executadas)
 
@@ -94,5 +124,10 @@ descartável e `NEXA_BACKUP_DIR` apontando para o backup fora do git):
 5. Publicar Edge Functions com segredos oficiais, build com variáveis
    oficiais, Hostinger e validação pós-publicação (`docs/DEPLOYMENT.md`
    §4.7–4.8). Fiscal real e Pix automático seguem bloqueados.
-6. Só então o passo 50 (exclusão definitiva do legado/testes), com
-   reconciliação zerada e aprovação registrada.
+6. Confirmar manualmente os UUIDs em
+   `~/workspace/nexapdv-migracao-oficial/confirmacao-uuids.md` (empresa
+   real + lista de teste) e regerar/conferir com o backup final do
+   congelamento — os números mudam até sábado.
+7. Passo 50 (exclusão definitiva do legado/testes) **só 7–14 dias após
+   estabilidade comprovada**, com as travas do script e aprovação
+   registrada — nunca no sábado da virada.

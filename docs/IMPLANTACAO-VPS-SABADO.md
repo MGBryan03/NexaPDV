@@ -12,8 +12,9 @@
 > 24.04 LTS**; o "aplicativo" do Naldo é um atalho `.exe` para a
 > página web `nexapdv.tech` (sem instalação desktop na virada —
 > atualizou o site, o atalho abre o sistema novo); plano do Naldo =
-> **Essencial, R$ 100/mês**; 8 empresas de teste do oficial serão
-> excluídas na virada, após backup validado.
+> **Essencial, R$ 100/mês**; empresas de teste não são importadas e
+> o legado fica isolado/protegido por 7–14 dias (sem exclusão no
+> sábado; passo 50 posterior com travas e lista de UUIDs).
 >
 > Placeholders entre `<...>` são valores que só Miguel tem (IP,
 > segredos). **Nunca** colar valor real de segredo neste arquivo, no
@@ -242,7 +243,7 @@ T0 = início combinado com o bar fechado. Janela total ~80 min.
 | T+10 | Migração incremental homologada no oficial (`supabase/implantacao-oficial/`, na ordem do README dela). Nunca `db push`. Erro = parar, não improvisar. |
 | T+20 | Bar do Naldo provisionado no **Essencial**; superadmin oficial novo criado; credenciais trocadas; `platform_staff` conferido (só autorizados). |
 | T+30 | Edge Functions oficiais publicadas (`nexapdv-api`, `nexapdv-fiscal`, `nexapdv-offline-auth`, `nexapdv-outbox-processor`) + segredos por nome (IMPLANTACAO-4 §5); outbox agendada e HTTP 200 conferido. |
-| T+35 | Excluir as **8 empresas de teste** do oficial, lista conferida uma a uma contra o inventário. |
+| T+35 | Preservar o **legado isolado e revogado** (4.1); empresas de teste fora do modelo novo. **Não** excluir nada nem rodar o passo 50 no sábado. |
 | T+40 | **Deploy na VPS**: artefato final (passo 3), `systemctl restart nexapdv`, DNS já apontado, `https://nexapdv.tech/api/health` 200. |
 | T+45 | Smoke do responsável: login superadmin, login do Naldo, menu só Essencial (sem Dashboard/financeiro/CRM/compras/integrações/fiscal). |
 | T+55 | Checklist de validação do item 6 (caixa, venda de teste, cancelamento, estoque, histórico preservado). |
@@ -262,15 +263,21 @@ correção rápida, ou qualquer perda de dado detectada.
    `sudo ln -sfn /srv/nexapdv/releases/<ANTERIOR> /srv/nexapdv/current && sudo systemctl restart nexapdv`.
    Se o problema for a VPS inteira, restaurar o snapshot do painel
    Hostinger (passo 1) — por isso ele é pré-requisito.
-2. **Banco**: corrigir com script corretivo homologado sobre cópia.
-   **Nunca** restaurar o backup pré-virada por cima do oficial:
-   vendas/caixas criados depois da virada são legítimos e devem ser
-   preservados e reconciliados (IMPLANTACAO-4 §7).
+2. **Banco**: rollback funcional completo homologado na cópia
+   (`90-rollback-copia.sql`). Cenário A (antes de novas operações):
+   restaurar o legado integral. Cenário B (após novas vendas):
+   preservar/reconciliar as transações novas antes de recuperar —
+   **nunca** restaurar o backup pré-virada por cima do oficial.
 3. **Edge Functions**: republicar a versão anterior das afetadas.
 4. Registrar horário, motivo, transações do período e
    reconciliação; comunicar o Naldo (textos no item 6).
 
 ## 7. Checklist final marcável
+
+Checklist canônico da janela: as **46 verificações** (sexta 11,
+sábado 20, domingo 8, segunda 7) com campos de registro estão em
+`docs/IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md` §Cronograma — usar aquele,
+sem duplicar aqui. Resumo VPS abaixo.
 
 **Sexta**
 - [ ] SSH, snapshot da VPS, DNS/TTL, recursos registrados
@@ -285,7 +292,7 @@ correção rápida, ou qualquer perda de dado detectada.
 - [ ] Migração incremental aplicada sem erro; reconciliação conferida
 - [ ] Essencial provisionado; superadmin novo; credenciais trocadas
 - [ ] Edge Functions + segredos; outbox HTTP 200
-- [ ] 8 empresas de teste excluídas e registradas
+- [ ] Legado isolado/revogado preservado (nada excluído no sábado)
 - [ ] Deploy VPS + HTTPS + `/api/health` 200
 - [ ] Smoke + checklist de validação verdes
 - [ ] Naldo comunicado; monitoramento sábado/domingo combinado

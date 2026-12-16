@@ -9,7 +9,7 @@
 --
 -- Decisoes de Miguel (16/12/2026):
 --   * As 8 empresas de teste NAO sao copiadas (exclusao limpa; o legado
---     isolado e o backup externo preservam tudo ate o passo 50).
+--     isolado e o backup externo preservam tudo; legado mantido isolado 7-14 dias apos estabilidade, passo 50 e posterior e fora da janela inicial (4.1)).
 --   * Bar do Naldo no plano Essencial (R$ 100/mes): modulos pdv, sales,
 --     products, cash, settings, team. Sem dashboard/financeiro/CRM/
 --     compras/integracoes. Historico preservado e consultavel.
@@ -21,7 +21,7 @@ do $$
 declare
   v_count integer;
 begin
-  -- Empresas de teste tem o mesmo nome; a real vem da view do passo 10
+  -- Empresas de teste tem o mesmo nome; a real vem da view do passo 10, que so expoe o UUID confirmado manualmente (4.5), nao nome+volume
   -- (maior volume de vendas, sem empate).
   select count(*) into v_count from legado_oficial.empresa_real;
   if v_count <> 1 then
