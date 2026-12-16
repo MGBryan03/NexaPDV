@@ -274,10 +274,48 @@ export interface InvoiceLike {
   plan_code: string;
   status: string;
   due_date?: string | null;
+  kind?: string | null;
+  billing_cycle?: string | null;
+  cancelled_reason?: string | null;
+}
+
+/** Rank dos planos dos cards (fonte da verdade) p/ upgrade/downgrade. */
+export const PLAN_RANK: Record<string, number> = {
+  essencial: 1,
+  pro: 2,
+  business: 3,
+  enterprise: 4,
+};
+
+export function isLegacyPlanCode(code: string | null | undefined): boolean {
+  return !(String(code ?? "").toLowerCase() in PLAN_RANK);
+}
+
+/**
+ * Preço exibido/cobrado por ciclo: anual é o TOTAL do ano com 2 meses
+ * grátis (10x mensal) cobrado de uma vez — nunca mensalidade.
+ */
+export function planCyclePrice(
+  monthlyPrice: number,
+  cycle: "monthly" | "yearly",
+): { total: number; monthlyEquivalent: number; label: string } {
+  if (cycle === "yearly") {
+    const total = Math.round(monthlyPrice * 10 * 100) / 100;
+    return { total, monthlyEquivalent: total / 12, label: "/ano (2 meses grátis)" };
+  }
+  return { total: monthlyPrice, monthlyEquivalent: monthlyPrice, label: "/mês" };
 }
 
 export type InvoiceKind =
-  "paid" | "refunded" | "activation" | "renewal" | "plan_change" | "unknown";
+  | "paid"
+  | "refunded"
+  | "cancelled"
+  | "rejected"
+  | "activation"
+  | "renewal"
+  | "plan_change"
+  | "downgrade"
+  | "unknown";
 
 export interface InvoiceDisplay {
   kind: InvoiceKind;
@@ -330,6 +368,17 @@ export function resolveInvoiceDisplay(params: {
   if (status === "paid") {
     return { kind: "paid", badgeLabel: "Pago", showPix: false, pixTitle: null, note: null };
   }
+  if (status === "cancelled" || status === "rejected") {
+    // Substituída/recusada/expirada: só histórico, sem QR e sem
+    // bloquear card. O motivo fica visível (auditoria da troca).
+    return {
+      kind: status,
+      badgeLabel: status === "rejected" ? "Recusada" : "Cancelada",
+      showPix: false,
+      pixTitle: null,
+      note: invoice.cancelled_reason || null,
+    };
+  }
   if (status === "refunded") {
     return {
       kind: "refunded",
@@ -368,6 +417,20 @@ export function resolveInvoiceDisplay(params: {
   }
 
   if (active && !samePlan) {
+    const isDowngrade =
+      invoice.kind === "downgrade" ||
+      (PLAN_RANK[invoice.plan_code] ?? 0) < (PLAN_RANK[subscription!.plan_code] ?? 0);
+    if (isDowngrade) {
+      return {
+        kind: "downgrade",
+        badgeLabel: status === "overdue" ? "Downgrade vencido" : "Downgrade aguardando aprovação",
+        showPix: true,
+        pixTitle: `Pague via PIX para confirmar a troca para o plano ${invoice.plan_code.toUpperCase()}`,
+        note:
+          `Seu plano atual (${subscription!.plan_code.toUpperCase()}) segue ativo` +
+          `${expiresLabel ? ` até ${expiresLabel}` : ""}; o downgrade aprovado vale a partir do fim do ciclo já pago, sem corte imediato.`,
+      };
+    }
     return {
       kind: "plan_change",
       badgeLabel: status === "overdue" ? "Upgrade vencido" : "Upgrade aguardando aprovação",
@@ -426,9 +489,17 @@ export function resolvePlanCardState(params: {
 
   if (pendingForPlan) {
     // Só o plano alvo da fatura pendente aguarda; os demais não.
+    const isDowngrade =
+      pendingForPlan.kind === "downgrade" ||
+      (subscription != null &&
+        (PLAN_RANK[planCode] ?? 0) < (PLAN_RANK[subscription.plan_code] ?? 0));
     return {
       isCurrent,
-      label: active ? "Upgrade aguardando aprovação" : "Aguardando Aprovação",
+      label: !active
+        ? "Aguardando Aprovação"
+        : isDowngrade
+          ? "Downgrade aguardando aprovação"
+          : "Upgrade aguardando aprovação",
       disabled: true,
     };
   }

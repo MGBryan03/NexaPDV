@@ -9,7 +9,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   getSaasBillingSettings,
   saveSaasBillingSettings,
-  processPaymentWebhookEvent,
   type SaasBillingSettings,
 } from "@/services/subscription.service";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -40,6 +39,8 @@ import {
   type SaasCompanyRow,
   type SubscriptionStatus,
   listPendingSaasInvoices,
+  reviewSaasInvoice,
+  type InvoiceReviewDecision,
   fetchActiveSaasPlans,
   verifySuperAdminAccess,
   requestSupportAccessSession,
@@ -120,7 +121,11 @@ function SuperAdminPage() {
       setActionBusy(false);
     }
   }
-  const { data: pendingInvoices = [], refetch: refetchPendingInvoices } = useQuery({
+  const {
+    data: pendingInvoices = [],
+    error: pendingInvoicesError,
+    refetch: refetchPendingInvoices,
+  } = useQuery({
     queryKey: ["superadmin-pending-invoices"],
     queryFn: listPendingSaasInvoices,
     staleTime: 30_000,
@@ -167,17 +172,28 @@ function SuperAdminPage() {
     }
   }
 
-  async function handleApproveInvoice(invoiceId: string) {
+  const [invoiceJustifications, setInvoiceJustifications] = useState<Record<string, string>>({});
+
+  async function handleReviewInvoice(invoiceId: string, decision: InvoiceReviewDecision) {
+    const justification = (invoiceJustifications[invoiceId] || "").trim();
+    if (justification.length < 10) {
+      return toast.error("Informe a justificativa (mínimo 10 caracteres) para auditoria.");
+    }
     setActionBusy(true);
     try {
-      await processPaymentWebhookEvent({
-        invoiceId,
-        eventType: "payment.approved",
-        gatewayEventId: `superadmin_pix_${Date.now()}`,
-      });
-      toast.success("Pagamento aprovado e plano liberado com sucesso!");
+      const result = await reviewSaasInvoice({ invoiceId, decision, justification });
+      toast.success(
+        decision === "approve"
+          ? result.already_paid
+            ? "Fatura já estava paga; nada foi estendido de novo."
+            : "Pagamento aprovado, fatura baixada e plano atualizado."
+          : decision === "reject"
+            ? "Pagamento recusado; plano atual mantido."
+            : "Fatura cancelada; plano atual mantido.",
+      );
       refetchPendingInvoices();
       qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
+      qc.invalidateQueries({ queryKey: ["my-subscription-dashboard"] });
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -1289,39 +1305,87 @@ function SuperAdminPage() {
               <Badge variant="outline">{pendingInvoices.length} aguardando</Badge>
             </div>
 
-            {pendingInvoices.length === 0 ? (
+            {pendingInvoicesError ? (
+              <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-destructive">
+                Erro ao carregar a fila de pagamentos: {(pendingInvoicesError as Error).message}. A
+                fila não está vazia — tente novamente.
+              </div>
+            ) : pendingInvoices.length === 0 ? (
               <div className="text-muted-foreground py-2">
                 Nenhum pagamento pendente no momento.
               </div>
             ) : (
               <div className="divide-y rounded-lg border">
                 {pendingInvoices.map((inv) => (
-                  <div
-                    key={inv.id}
-                    className="p-3.5 flex flex-wrap items-center justify-between gap-3"
-                  >
-                    <div className="space-y-0.5">
-                      <div className="font-bold text-sm">
-                        {inv.companies?.name || inv.company_id} — Plano{" "}
-                        <span className="uppercase">{inv.plan_code}</span>
-                      </div>
-                      <div className="text-muted-foreground">
-                        Valor:{" "}
-                        <strong className="text-emerald-500">
-                          R$ {Number(inv.final_amount).toFixed(2).replace(".", ",")}
-                        </strong>{" "}
-                        • Método: {inv.payment_method.toUpperCase()} • Gerado em:{" "}
-                        {new Date(inv.created_at).toLocaleString("pt-BR")}
+                  <div key={inv.id} className="p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <div className="font-bold text-sm">
+                          {inv.company_name} —{" "}
+                          <span className="uppercase">{inv.current_plan_code || "sem plano"}</span>
+                          {" → "}
+                          <span className="uppercase">{inv.plan_code}</span>
+                          {inv.kind ? ` (${inv.kind})` : ""}
+                          {inv.status === "overdue" ? " • VENCIDA" : ""}
+                        </div>
+                        <div className="text-muted-foreground">
+                          Valor:{" "}
+                          <strong className="text-emerald-500">
+                            R$ {Number(inv.final_amount).toFixed(2).replace(".", ",")}
+                          </strong>{" "}
+                          • Ciclo:{" "}
+                          {inv.billing_cycle === "yearly" ? "Anual (total do ano)" : "Mensal"} •
+                          Método: {inv.payment_method.toUpperCase()}
+                          {inv.coupon_code ? ` • Cupom: ${inv.coupon_code}` : ""} • Gerado em:{" "}
+                          {new Date(inv.created_at).toLocaleString("pt-BR")} • Vencimento da fatura:{" "}
+                          {new Date(inv.due_date).toLocaleDateString("pt-BR")}
+                          {inv.subscription_expires_at
+                            ? ` • Licença atual até: ${new Date(inv.subscription_expires_at).toLocaleDateString("pt-BR")}`
+                            : ""}
+                        </div>
+                        {inv.customer_note && (
+                          <div className="text-muted-foreground">
+                            Comprovante/observação do cliente: {inv.customer_note}
+                          </div>
+                        )}
                       </div>
                     </div>
-
-                    <Button
-                      size="sm"
-                      disabled={actionBusy}
-                      onClick={() => handleApproveInvoice(inv.id)}
-                    >
-                      {actionBusy ? "Liberando..." : "Confirmar Recebimento e Liberar"}
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                      <Input
+                        value={invoiceJustifications[inv.id] || ""}
+                        onChange={(e) =>
+                          setInvoiceJustifications((prev) => ({
+                            ...prev,
+                            [inv.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Justificativa obrigatória (mín. 10 caracteres): ex. Pix conferido no extrato"
+                        className="h-9 text-xs flex-1 min-w-64"
+                      />
+                      <Button
+                        size="sm"
+                        disabled={actionBusy}
+                        onClick={() => handleReviewInvoice(inv.id, "approve")}
+                      >
+                        Confirmar Recebimento e Liberar
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={actionBusy}
+                        onClick={() => handleReviewInvoice(inv.id, "reject")}
+                      >
+                        Recusar
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={actionBusy}
+                        onClick={() => handleReviewInvoice(inv.id, "cancel")}
+                      >
+                        Cancelar fatura
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>

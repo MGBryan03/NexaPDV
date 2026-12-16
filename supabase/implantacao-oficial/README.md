@@ -1,7 +1,7 @@
 # Implantação oficial — migração incremental do legado (Bar do Naldo)
 
 Scripts da virada do Supabase oficial (`ynmigmkgvcdlzwhcoejn`, esquema
-legado de 7 tabelas) para o modelo atual (66 migrations), desenhados a
+legado de 7 tabelas) para o modelo atual (67 migrations), desenhados a
 partir do inventário somente leitura de 16/12/2026 e **testados sobre
 cópia isolada descartável** (PGlite local, sem projeto Supabase pago).
 Nada aqui foi aplicado no oficial. Procedimento geral: `docs/DEPLOYMENT.md` §4.
@@ -48,7 +48,7 @@ Decisões de Miguel (16/12/2026) + Relatório Final de Implantação v1.20
 | 01 | `01-export-backup.py` | Somente leitura no oficial (helper RO); pasta nova `backup-<timestamp>/` fora do git; `--final` exige operações congeladas + `--expected-file` do inventário do congelamento (4.3) |
 | 02 | `02-restore-legado.mjs` | Cópia local: restore fiel do backup (prova) |
 | 10 | `10-renomear-legado.sql` | Exige `implantacao.empresa_real_uuid` confirmado (4.5); grava snapshot de rollback (4.2); isola as 7 tabelas + todas as funções legadas em `legado_oficial` revogado, remove os triggers legados de signup (restauráveis) |
-| — | `../migrations/*.sql` (66, em ordem, como postgres) | Sobre o `public` vazio. Nunca sobre o legado sem o passo 10. O harness reprova se o total de arquivos ≠ 66 homologadas: migration nova exige atualizar a homologação antes da CI definitiva |
+| — | `../migrations/*.sql` (67, em ordem, como postgres) | Sobre o `public` vazio. Nunca sobre o legado sem o passo 10. O harness reprova se o total de arquivos ≠ 67 homologadas: migration nova exige atualizar a homologação antes da CI definitiva |
 | 20 | `20-dados-bar-do-naldo.sql` | Migra empresa/licença Essencial/perfil/caixa/produtos/estoque/vendas/itens/pagamentos preservando IDs e datas |
 | 30 | `30-provisionamento-superadmin.sql` | Exige `implantacao.empresa_real_uuid`; confere módulos do Essencial; concede personalização de comprovantes só ao Bar do Naldo (combinado no Essencial, `company_feature_concessions`); registra `platform_staff` do superadmin novo (UUID via `implantacao.superadmin_user_id`) |
 | 40 | `40-reconciliacao.sql` | Somente leitura: antes/depois, diferenças devem ser zero |
@@ -128,7 +128,7 @@ propósito: revisar o mapeamento de status/saldo antes da janela.
 descartável, `NEXA_BACKUP_DIR` para o backup fora do git e
 `NEXA_EMPRESA_REAL_UUID` confirmado fora do git). Expectativas
 derivadas do manifesto/dados do backup — nenhuma contagem hardcoded.
-Verificações PASS incluindo (contagem atual na execução de sexta, com as 66 migrations):
+Verificações PASS incluindo (contagem atual na execução de sexta, com as 67 migrations):
 
 - Restore fiel e somas conferindo com o backup; passo 10 **recusa sem
   UUID confirmado** e é idempotente com ele; migrations sobre o

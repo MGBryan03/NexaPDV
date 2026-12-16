@@ -4736,46 +4736,79 @@ export type Database = {
       saas_invoices: {
         Row: {
           amount: number;
+          billing_cycle: string;
+          cancelled_at: string | null;
+          cancelled_reason: string | null;
           company_id: string;
+          coupon_code: string | null;
           created_at: string;
+          customer_note: string | null;
           discount_amount: number;
           due_date: string;
           final_amount: number;
           gateway_event_id: string | null;
           id: string;
+          kind: string | null;
           paid_at: string | null;
           payment_method: string;
           plan_code: string;
+          previous_plan_code: string | null;
+          review_justification: string | null;
+          reviewed_at: string | null;
+          reviewed_by: string | null;
           status: string;
+          superseded_by: string | null;
         };
         ComputedFields: never;
         Insert: {
           amount: number;
+          billing_cycle?: string;
+          cancelled_at?: string | null;
+          cancelled_reason?: string | null;
           company_id: string;
+          coupon_code?: string | null;
           created_at?: string;
+          customer_note?: string | null;
           discount_amount?: number;
           due_date?: string;
           final_amount: number;
           gateway_event_id?: string | null;
           id?: string;
+          kind?: string | null;
           paid_at?: string | null;
           payment_method?: string;
           plan_code: string;
+          previous_plan_code?: string | null;
+          review_justification?: string | null;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
           status?: string;
+          superseded_by?: string | null;
         };
         Update: {
           amount?: number;
+          billing_cycle?: string;
+          cancelled_at?: string | null;
+          cancelled_reason?: string | null;
           company_id?: string;
+          coupon_code?: string | null;
           created_at?: string;
+          customer_note?: string | null;
           discount_amount?: number;
           due_date?: string;
           final_amount?: number;
           gateway_event_id?: string | null;
           id?: string;
+          kind?: string | null;
           paid_at?: string | null;
           payment_method?: string;
           plan_code?: string;
+          previous_plan_code?: string | null;
+          review_justification?: string | null;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
           status?: string;
+          superseded_by?: string | null;
         };
         Relationships: [
           {
@@ -4878,6 +4911,8 @@ export type Database = {
           owner_name: string | null;
           owner_phone: string | null;
           plan_code: string;
+          scheduled_plan_code: string | null;
+          scheduled_plan_effective_at: string | null;
           status: string;
           trial_ends_at: string | null;
           updated_at: string;
@@ -4903,6 +4938,8 @@ export type Database = {
           owner_name?: string | null;
           owner_phone?: string | null;
           plan_code?: string;
+          scheduled_plan_code?: string | null;
+          scheduled_plan_effective_at?: string | null;
           status?: string;
           trial_ends_at?: string | null;
           updated_at?: string;
@@ -4927,6 +4964,8 @@ export type Database = {
           owner_name?: string | null;
           owner_phone?: string | null;
           plan_code?: string;
+          scheduled_plan_code?: string | null;
+          scheduled_plan_effective_at?: string | null;
           status?: string;
           trial_ends_at?: string | null;
           updated_at?: string;
@@ -7175,6 +7214,50 @@ export type Database = {
       };
       get_company_license_state: {
         Args: { _company_id: string };
+        Returns: Json;
+      };
+      cancel_my_pending_invoice: {
+        Args: { _invoice_id: string; _reason?: string };
+        Returns: Json;
+      };
+      reconcile_my_billing: {
+        Args: { _company_id: string };
+        Returns: undefined;
+      };
+      request_plan_invoice: {
+        Args: {
+          _company_id: string;
+          _plan_code: string;
+          _billing_cycle: string;
+          _payment_method?: string;
+          _coupon_code?: string;
+          _customer_note?: string;
+        };
+        Returns: Json;
+      };
+      set_invoice_customer_note: {
+        Args: { _invoice_id: string; _note: string };
+        Returns: Json;
+      };
+      set_subscription_auto_renew: {
+        Args: { _company_id: string; _auto_renew: boolean };
+        Returns: undefined;
+      };
+      superadmin_list_pending_invoices: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      superadmin_review_invoice: {
+        Args: {
+          _invoice_id: string;
+          _decision: string;
+          _justification: string;
+          _observation?: string;
+        };
+        Returns: Json;
+      };
+      validate_saas_coupon: {
+        Args: { _company_id: string; _code: string };
         Returns: Json;
       };
       get_company_payment_fees: {

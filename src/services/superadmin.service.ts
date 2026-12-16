@@ -274,80 +274,61 @@ export async function inspectCompanyWithAudit(params: {
 export interface PendingSaasInvoice {
   id: string;
   company_id: string;
+  company_name: string;
+  current_plan_code: string | null;
   plan_code: string;
-  billing_cycle?: "monthly" | "yearly";
+  kind: string | null;
+  billing_cycle: "monthly" | "yearly";
+  amount: number;
+  discount_amount: number;
   final_amount: number;
+  coupon_code: string | null;
   payment_method: string;
   status: string;
   due_date: string;
   created_at: string;
-  companies?: {
-    name?: string;
-    document?: string;
-    email?: string;
-  } | null;
+  customer_note: string | null;
+  subscription_expires_at: string | null;
+  scheduled_plan_code: string | null;
 }
 
+/**
+ * Fila de pedidos de troca/pagamentos PIX: RPC só para platform_staff
+ * nexa_admin refletindo as faturas abertas reais (uma por empresa).
+ * Antes a query selecionava billing_cycle inexistente, errava e a
+ * fila exibia 0 com faturas pendentes.
+ */
 export async function listPendingSaasInvoices(): Promise<PendingSaasInvoice[]> {
-  const { data, error } = await supabase
-    .from("saas_invoices")
-    .select(
-      `
-      id,
-      company_id,
-      plan_code,
-      billing_cycle,
-      final_amount,
-      payment_method,
-      status,
-      due_date,
-      created_at,
-      companies ( name, document, email )
-    `,
-    )
-    .in("status", ["pending", "overdue", "awaiting_approval"])
-    .order("created_at", { ascending: false });
-
+  const { data, error } = await supabase.rpc("superadmin_list_pending_invoices");
   if (error) throw new Error(error.message);
   return (data || []) as unknown as PendingSaasInvoice[];
 }
 
-export async function approveSaasInvoicePayment(invoiceId: string): Promise<void> {
-  const { data: inv, error: invErr } = await supabase
-    .from("saas_invoices")
-    .select("*")
-    .eq("id", invoiceId)
-    .single();
+export type InvoiceReviewDecision = "approve" | "reject" | "cancel";
 
-  if (invErr || !inv) throw new Error(invErr?.message || "Fatura não encontrada.");
-
-  const now = new Date();
-  const daysToAdd = (inv as { billing_cycle?: string }).billing_cycle === "yearly" ? 365 : 30;
-  const newExpiresAt = new Date(now.getTime() + daysToAdd * 24 * 60 * 60 * 1000).toISOString();
-
-  // 1. Marca a fatura como paga
-  const { error: updateInvErr } = await supabase
-    .from("saas_invoices")
-    .update({
-      status: "paid",
-      paid_at: now.toISOString(),
-    })
-    .eq("id", invoiceId);
-
-  if (updateInvErr) throw new Error(updateInvErr.message);
-
-  // 2. Ativa o plano e atualiza o vencimento da assinatura da empresa
-  const { error: updateSubErr } = await supabase
-    .from("saas_subscriptions")
-    .update({
-      plan_code: inv.plan_code,
-      status: "active",
-      expires_at: newExpiresAt,
-      updated_at: now.toISOString(),
-    })
-    .eq("company_id", inv.company_id);
-
-  if (updateSubErr) throw new Error(updateSubErr.message);
+/**
+ * Aprovar baixa a fatura e ativa o upgrade/renovação (downgrade é
+ * agendado p/ fim do ciclo pago); recusar/cancelar libera o cupom.
+ * Justificativa obrigatória e auditoria no banco, inclusive na
+ * própria empresa do administrador. Aprovação é idempotente.
+ */
+export async function reviewSaasInvoice(params: {
+  invoiceId: string;
+  decision: InvoiceReviewDecision;
+  justification: string;
+  observation?: string;
+}): Promise<{ already_paid: boolean }> {
+  if (params.justification.trim().length < 10) {
+    throw new Error("Justificativa obrigatória (mínimo 10 caracteres) para auditoria.");
+  }
+  const { data, error } = await supabase.rpc("superadmin_review_invoice", {
+    _invoice_id: params.invoiceId,
+    _decision: params.decision,
+    _justification: params.justification.trim(),
+    _observation: params.observation?.trim() || undefined,
+  });
+  if (error) throw new Error(error.message);
+  return data as unknown as { already_paid: boolean };
 }
 
 export async function verifySuperAdminAccess(recordAudit = true): Promise<SuperAdminAccessContext> {

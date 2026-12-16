@@ -122,20 +122,29 @@ export interface CompanySubscriptionDetails {
   grace_until: string | null;
   applied_coupon: string | null;
   discount_percent: number;
+  scheduled_plan_code?: string | null;
+  scheduled_plan_effective_at?: string | null;
 }
 
 export interface SaasInvoiceRow {
   id: string;
   company_id: string;
   plan_code: string;
+  previous_plan_code?: string | null;
+  kind?: "activation" | "renewal" | "upgrade" | "downgrade" | "plan_change" | null;
+  billing_cycle: "monthly" | "yearly";
   amount: number;
   discount_amount: number;
   final_amount: number;
-  status: "pending" | "paid" | "overdue" | "refunded" | "awaiting_approval";
+  coupon_code?: string | null;
+  customer_note?: string | null;
+  status: "pending" | "paid" | "overdue" | "refunded" | "cancelled" | "rejected";
   payment_method: string;
   due_date: string;
   paid_at: string | null;
+  cancelled_reason?: string | null;
   created_at: string;
+  reused?: boolean;
 }
 
 export interface SaasAnnouncementBanner {
@@ -160,19 +169,26 @@ export async function getSubscriptionDashboard(companyId: string): Promise<{
   invoices: SaasInvoiceRow[];
   announcements: SaasAnnouncementBanner[];
 }> {
+  // Expira fatura vencida antiga, marca overdue e aplica downgrade
+  // agendado vencido antes de exibir (banco é a fonte da verdade).
+  const { error: reconcileErr } = await supabase.rpc("reconcile_my_billing", {
+    _company_id: companyId,
+  });
+  if (reconcileErr) throw new Error(reconcileErr.message);
   const [subRes, plansRes, invRes, annRes] = await Promise.all([
     supabase.from("saas_subscriptions").select("*").eq("company_id", companyId).maybeSingle(),
     supabase
       .from("saas_plans")
       .select("*")
       .eq("active", true)
+      .in("code", ["essencial", "pro", "business", "enterprise"])
       .order("monthly_price", { ascending: true }),
     supabase
       .from("saas_invoices")
       .select("*")
       .eq("company_id", companyId)
       .order("created_at", { ascending: false })
-      .limit(20),
+      .limit(30),
     supabase
       .from("saas_announcements")
       .select("id, title, message, severity, created_at")
@@ -185,23 +201,13 @@ export async function getSubscriptionDashboard(companyId: string): Promise<{
   if (subRes.error) throw new Error(subRes.error.message);
   if (plansRes.error) throw new Error(plansRes.error.message);
 
-  let subscription = subRes.data as CompanySubscriptionDetails | null;
+  const subscription = subRes.data as CompanySubscriptionDetails | null;
   if (!subscription) {
-    const trialEnds = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    const { data: created, error: insErr } = await supabase
-      .from("saas_subscriptions")
-      .insert({
-        company_id: companyId,
-        plan_code: "essencial",
-        status: "active",
-        trial_ends_at: trialEnds,
-        expires_at: trialEnds,
-        auto_renew: true,
-      })
-      .select("*")
-      .single();
-    if (insErr) throw new Error(insErr.message);
-    subscription = created as CompanySubscriptionDetails;
+    // Assinatura nasce no provisionamento da empresa; o cliente não
+    // cria a própria licença/trial pelo navegador.
+    throw new Error(
+      "Assinatura da empresa não encontrada. Fale com o suporte Nexa para provisionar o plano.",
+    );
   }
 
   const plans: PlanFeatureCard[] = (plansRes.data || []).map((p) => ({
@@ -229,6 +235,13 @@ export async function getSubscriptionDashboard(companyId: string): Promise<{
   };
 }
 
+/**
+ * Prévia do cupom (não consome uso): a validação e o consumo atômico
+ * acontecem no banco ao gerar a fatura (request_plan_invoice), com
+ * regra de não-reuso pela mesma empresa. Antes o desconto era gravado
+ * direto na assinatura (update sem policy = no-op silencioso) e o
+ * used_count era incrementado a cada clique, sem consumo real.
+ */
 export async function applyPromoCoupon(
   companyId: string,
   rawCode: string,
@@ -239,41 +252,12 @@ export async function applyPromoCoupon(
 }> {
   const code = rawCode.trim().toUpperCase();
   if (!code) throw new Error("Digite o código do cupom promocional.");
-
-  const { data: coupon, error } = await supabase
-    .from("saas_coupons")
-    .select("*")
-    .eq("code", code)
-    .eq("active", true)
-    .maybeSingle();
-
+  const { data, error } = await supabase.rpc("validate_saas_coupon", {
+    _company_id: companyId,
+    _code: code,
+  });
   if (error) throw new Error(error.message);
-  if (!coupon) throw new Error("Cupom inválido ou expirado.");
-
-  if (coupon.valid_until && new Date(coupon.valid_until) < new Date()) {
-    throw new Error("Este cupom já passou da data de validade.");
-  }
-
-  if (coupon.max_uses !== null && Number(coupon.used_count) >= Number(coupon.max_uses)) {
-    throw new Error("Este cupom atingiu o limite máximo de utilizações.");
-  }
-
-  const { error: upErr } = await supabase
-    .from("saas_subscriptions")
-    .update({
-      applied_coupon: coupon.code,
-      discount_percent: Number(coupon.discount_percent || 0),
-      updated_at: new Date().toISOString(),
-    })
-    .eq("company_id", companyId);
-
-  if (upErr) throw new Error(upErr.message);
-
-  await supabase
-    .from("saas_coupons")
-    .update({ used_count: Number(coupon.used_count || 0) + 1 })
-    .eq("id", coupon.id);
-
+  const coupon = data as { code: string; discount_percent: number; description: string };
   return {
     code: coupon.code,
     discountPercent: Number(coupon.discount_percent || 0),
@@ -282,135 +266,53 @@ export async function applyPromoCoupon(
 }
 
 export async function toggleAutoRenew(companyId: string, autoRenew: boolean): Promise<void> {
-  const { error } = await supabase
-    .from("saas_subscriptions")
-    .update({ auto_renew: autoRenew, updated_at: new Date().toISOString() })
-    .eq("company_id", companyId);
+  const { error } = await supabase.rpc("set_subscription_auto_renew", {
+    _company_id: companyId,
+    _auto_renew: autoRenew,
+  });
   if (error) throw new Error(error.message);
 }
 
+/**
+ * Gera a ÚNICA fatura aberta da empresa via RPC transacional: o banco
+ * recalcula o preço do catálogo (anual = total do ano, 10x mensal),
+ * cancela/desconsidera automaticamente qualquer fatura pendente
+ * anterior de outro plano/ciclo e NÃO altera o plano vigente — ele só
+ * muda na aprovação do pagamento (fila do superadmin/webhook).
+ */
 export async function requestPlanChangeAndGenerateInvoice(params: {
   companyId: string;
   targetPlanCode: string;
   billingCycle: "monthly" | "yearly";
   paymentMethod: "pix" | "credit_card" | "boleto";
+  couponCode?: string | null;
 }): Promise<SaasInvoiceRow> {
-  const [{ data: plan, error: pErr }, { data: sub }] = await Promise.all([
-    supabase.from("saas_plans").select("*").eq("code", params.targetPlanCode).single(),
-    supabase.from("saas_subscriptions").select("*").eq("company_id", params.companyId).single(),
-  ]);
-
-  if (pErr || !plan) throw new Error("Plano selecionado não encontrado.");
-
-  // Não duplicar cobrança: já havendo fatura pendente do mesmo plano
-  // (renovação ou upgrade aguardando), ela é a fatura vigente — gerar
-  // outra criaria duas cobranças para o mesmo ciclo/troca.
-  const { data: existingPending } = await supabase
-    .from("saas_invoices")
-    .select("*")
-    .eq("company_id", params.companyId)
-    .eq("plan_code", params.targetPlanCode)
-    .in("status", ["pending", "overdue", "awaiting_approval"])
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (existingPending) return existingPending as SaasInvoiceRow;
-
-  const baseMonthly = Number(plan.monthly_price || 0);
-  const rawAmount = params.billingCycle === "yearly" ? baseMonthly * 10 : baseMonthly;
-  const discountPct = Number(sub?.discount_percent || 0);
-  const discountAmount = Number(((rawAmount * discountPct) / 100).toFixed(2));
-  const finalAmount = Number(Math.max(0, rawAmount - discountAmount).toFixed(2));
-
-  const { data: invoice, error: invErr } = await supabase
-    .from("saas_invoices")
-    .insert({
-      company_id: params.companyId,
-      plan_code: params.targetPlanCode,
-      amount: rawAmount,
-      discount_amount: discountAmount,
-      final_amount: finalAmount,
-      status: "pending",
-      payment_method: params.paymentMethod,
-      due_date: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
-    })
-    .select("*")
-    .single();
-
-  if (invErr) throw new Error(invErr.message);
-
-  // Removido o update em saas_subscriptions aqui: o plano só muda após payment.approved!
-  return invoice as SaasInvoiceRow;
+  const { data, error } = await supabase.rpc("request_plan_invoice", {
+    _company_id: params.companyId,
+    _plan_code: params.targetPlanCode,
+    _billing_cycle: params.billingCycle,
+    _payment_method: params.paymentMethod,
+    _coupon_code: params.couponCode || undefined,
+  });
+  if (error) throw new Error(error.message);
+  return data as unknown as SaasInvoiceRow;
 }
 
-export async function processPaymentWebhookEvent(params: {
-  invoiceId: string;
-  eventType: "payment.approved" | "payment.overdue" | "payment.refunded";
-  gatewayEventId?: string;
-}): Promise<void> {
-  const { data: invoice, error: invErr } = await supabase
-    .from("saas_invoices")
-    .select("*")
-    .eq("id", params.invoiceId)
-    .single();
+/** Comprovante/observação do cliente na fatura pendente (fila do superadmin). */
+export async function setInvoiceCustomerNote(invoiceId: string, note: string): Promise<void> {
+  const { error } = await supabase.rpc("set_invoice_customer_note", {
+    _invoice_id: invoiceId,
+    _note: note,
+  });
+  if (error) throw new Error(error.message);
+}
 
-  if (invErr || !invoice) throw new Error("Fatura não encontrada.");
-
-  const { data: sub } = await supabase
-    .from("saas_subscriptions")
-    .select("*")
-    .eq("company_id", invoice.company_id)
-    .single();
-
-  if (params.eventType === "payment.approved") {
-    const daysToAdd = sub?.billing_cycle === "yearly" ? 365 : 30;
-    const baseDate =
-      sub?.expires_at && new Date(sub.expires_at) > new Date()
-        ? new Date(sub.expires_at)
-        : new Date();
-    const nextExpires = new Date(
-      baseDate.getTime() + daysToAdd * 24 * 60 * 60 * 1000,
-    ).toISOString();
-
-    await supabase
-      .from("saas_invoices")
-      .update({
-        status: "paid",
-        paid_at: new Date().toISOString(),
-        gateway_event_id: params.gatewayEventId || `wh_${Date.now()}`,
-      })
-      .eq("id", invoice.id);
-
-    await supabase
-      .from("saas_subscriptions")
-      .update({
-        plan_code: invoice.plan_code,
-        status: "active",
-        expires_at: nextExpires,
-        grace_until: null,
-        applied_coupon: null,
-        discount_percent: 0,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("company_id", invoice.company_id);
-  } else if (params.eventType === "payment.overdue") {
-    const graceUntil = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(); // 5 dias de tolerância
-    await supabase.from("saas_invoices").update({ status: "overdue" }).eq("id", invoice.id);
-    await supabase
-      .from("saas_subscriptions")
-      .update({
-        status: "past_due",
-        grace_until: graceUntil,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("company_id", invoice.company_id);
-  } else if (params.eventType === "payment.refunded") {
-    await supabase.from("saas_invoices").update({ status: "refunded" }).eq("id", invoice.id);
-    await supabase
-      .from("saas_subscriptions")
-      .update({ status: "suspended", updated_at: new Date().toISOString() })
-      .eq("company_id", invoice.company_id);
-  }
+/** Cancela a própria fatura pendente (auditado; cupom é liberado). */
+export async function cancelPendingInvoice(invoiceId: string): Promise<void> {
+  const { error } = await supabase.rpc("cancel_my_pending_invoice", {
+    _invoice_id: invoiceId,
+  });
+  if (error) throw new Error(error.message);
 }
 
 export interface CommercialPlanTemplate {

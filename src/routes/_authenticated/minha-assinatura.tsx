@@ -22,6 +22,8 @@ import { Badge } from "@/components/ui/badge";
 import { getCurrentCompanyId } from "@/integrations/supabase/client";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
+  isLegacyPlanCode,
+  planCyclePrice,
   resolveInvoiceDisplay,
   resolveLicenseState,
   resolvePlanCardState,
@@ -31,6 +33,8 @@ import {
   applyPromoCoupon,
   toggleAutoRenew,
   requestPlanChangeAndGenerateInvoice,
+  setInvoiceCustomerNote,
+  cancelPendingInvoice,
   getSaasBillingSettings,
   buildPixCopyPastePayload,
 } from "@/services/subscription.service";
@@ -44,6 +48,11 @@ function MinhaAssinaturaPage() {
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
   const [paymentMethod, setPaymentMethod] = useState<"pix" | "credit_card" | "boleto">("pix");
   const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    discountPercent: number;
+  } | null>(null);
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   const { data, isLoading, error } = useQuery({
@@ -101,20 +110,22 @@ function MinhaAssinaturaPage() {
 
     if (!dbPlans || dbPlans.length === 0) return fallbackPlans;
 
-    return dbPlans.map((p) => ({
-      code: p.code,
-      name: p.name,
-      monthlyPrice: Number(p.monthly_price),
-      priceSuffix: p.price_suffix || "/mês",
-      setupFeeLabel:
-        p.setup_fee_label ||
-        `Implantação: R$ ${Number(p.setup_fee || 0)
-          .toFixed(2)
-          .replace(".", ",")}`,
-      badge: p.badge_label || undefined,
-      idealFor: p.ideal_for || "",
-      highlights: p.features && p.features.length > 0 ? p.features : [],
-    }));
+    return dbPlans
+      .filter((p) => ["essencial", "pro", "business", "enterprise"].includes(p.code))
+      .map((p) => ({
+        code: p.code,
+        name: p.name,
+        monthlyPrice: Number(p.monthly_price),
+        priceSuffix: p.price_suffix || "/mês",
+        setupFeeLabel:
+          p.setup_fee_label ||
+          `Implantação: R$ ${Number(p.setup_fee || 0)
+            .toFixed(2)
+            .replace(".", ",")}`,
+        badge: p.badge_label || undefined,
+        idealFor: p.ideal_for || "",
+        highlights: p.features && p.features.length > 0 ? p.features : [],
+      }));
   }, [dbPlans]);
 
   // Estado por relação fatura x assinatura (src/lib/subscription-state):
@@ -146,7 +157,10 @@ function MinhaAssinaturaPage() {
     setBusy(true);
     try {
       const res = await applyPromoCoupon(data.companyId, couponInput);
-      toast.success(`Cupom ${res.code} aplicado! ${res.discountPercent}% de desconto.`);
+      setAppliedCoupon({ code: res.code, discountPercent: res.discountPercent });
+      toast.success(
+        `Cupom ${res.code} válido! ${res.discountPercent}% de desconto na próxima fatura gerada.`,
+      );
       setCouponInput("");
       qc.invalidateQueries({ queryKey: ["my-subscription-dashboard"] });
     } catch (e) {
@@ -160,13 +174,19 @@ function MinhaAssinaturaPage() {
     if (!data?.companyId) return;
     setBusy(true);
     try {
-      await requestPlanChangeAndGenerateInvoice({
+      const invoice = await requestPlanChangeAndGenerateInvoice({
         companyId: data.companyId,
         targetPlanCode: planCode,
         billingCycle,
         paymentMethod,
+        couponCode: appliedCoupon?.code || null,
       });
-      toast.success("Fatura gerada! Confira abaixo na lista de cobranças.");
+      setAppliedCoupon(null);
+      toast.success(
+        invoice.reused
+          ? "Você já tem esta fatura pendente; ela continua sendo a única válida."
+          : "Fatura gerada! Ela é a única pendente válida — qualquer fatura anterior foi cancelada automaticamente.",
+      );
       qc.invalidateQueries({ queryKey: ["my-subscription-dashboard"] });
       qc.invalidateQueries({ queryKey: ["my-company-plan-context"] });
       qc.invalidateQueries({ queryKey: ["current-company"] });
@@ -290,6 +310,14 @@ function MinhaAssinaturaPage() {
         </div>
       )}
 
+      {sub.scheduled_plan_code && sub.scheduled_plan_effective_at && (
+        <div className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-3.5 text-xs text-sky-300">
+          <strong>Downgrade agendado:</strong> seu plano atual segue ativo até{" "}
+          {new Date(sub.scheduled_plan_effective_at).toLocaleDateString("pt-BR")}; a partir daí vale
+          o plano <strong className="uppercase">{sub.scheduled_plan_code}</strong> já pago.
+        </div>
+      )}
+
       {/* Ciclo de Cobrança, Forma de Pagamento e Cupom Promocional */}
       <div className="grid gap-3 md:grid-cols-2 rounded-xl border bg-card p-4 text-xs">
         <div className="space-y-2">
@@ -325,9 +353,9 @@ function MinhaAssinaturaPage() {
           <div className="font-semibold flex items-center gap-1.5">
             <Tag className="h-3.5 w-3.5 text-amber-400" />
             Cupom Promocional
-            {sub.applied_coupon && (
+            {appliedCoupon && (
               <Badge variant="default">
-                {sub.applied_coupon} (-{sub.discount_percent}%)
+                {appliedCoupon.code} (-{appliedCoupon.discountPercent}% na próxima fatura)
               </Badge>
             )}
           </div>
@@ -349,12 +377,11 @@ function MinhaAssinaturaPage() {
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {synchronizedPlans.map((plan) => {
           const isCurrent = sub.plan_code === plan.code;
-          const displayPrice =
-            billingCycle === "yearly" ? (plan.monthlyPrice * 10) / 12 : plan.monthlyPrice;
+          const cyclePrice = planCyclePrice(plan.monthlyPrice, billingCycle);
+          const displayPrice = cyclePrice.total;
+          const discountPercent = appliedCoupon?.discountPercent || 0;
           const discountedPrice =
-            sub.discount_percent > 0
-              ? displayPrice * (1 - sub.discount_percent / 100)
-              : displayPrice;
+            discountPercent > 0 ? displayPrice * (1 - discountPercent / 100) : displayPrice;
 
           return (
             <div
@@ -380,7 +407,7 @@ function MinhaAssinaturaPage() {
                 </div>
 
                 <div className="mt-3">
-                  {sub.discount_percent > 0 && (
+                  {discountPercent > 0 && (
                     <div className="text-xs line-through text-muted-foreground">
                       R$ {displayPrice.toFixed(2).replace(".", ",")}
                     </div>
@@ -390,9 +417,15 @@ function MinhaAssinaturaPage() {
                       R$ {discountedPrice.toFixed(2).replace(".", ",")}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {billingCycle === "yearly" ? "/mês (anual)" : plan.priceSuffix}
+                      {billingCycle === "yearly" ? cyclePrice.label : plan.priceSuffix}
                     </span>
                   </div>
+                  {billingCycle === "yearly" && (
+                    <div className="text-[11px] text-muted-foreground">
+                      Total anual cobrado de uma vez no PIX (equivale a R${" "}
+                      {cyclePrice.monthlyEquivalent.toFixed(2).replace(".", ",")}/mês).
+                    </div>
+                  )}
                   <div className="text-xs font-medium text-foreground/90 mt-1">
                     {plan.setupFeeLabel}
                   </div>
@@ -471,8 +504,10 @@ function MinhaAssinaturaPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="font-bold flex items-center gap-2">
-                      Plano <span className="uppercase">{inv.plan_code}</span> — R${" "}
+                      Plano <span className="uppercase">{inv.plan_code}</span>
+                      {isLegacyPlanCode(inv.plan_code) ? " (plano legado, fora de venda)" : ""} — R${" "}
                       {Number(inv.final_amount).toFixed(2).replace(".", ",")}
+                      {inv.billing_cycle === "yearly" ? " (total anual, 2 meses grátis)" : ""}
                       <Badge
                         variant={
                           display.kind === "paid"
@@ -486,7 +521,9 @@ function MinhaAssinaturaPage() {
                       </Badge>
                     </div>
                     <div className="text-muted-foreground mt-0.5">
-                      Forma: {inv.payment_method.toUpperCase()} • Vencimento:{" "}
+                      Forma: {inv.payment_method.toUpperCase()} • Ciclo:{" "}
+                      {inv.billing_cycle === "yearly" ? "Anual" : "Mensal"}
+                      {inv.coupon_code ? ` • Cupom: ${inv.coupon_code}` : ""} • Vencimento:{" "}
                       {new Date(inv.due_date).toLocaleDateString("pt-BR")}
                       {inv.paid_at
                         ? ` • Pago em: ${new Date(inv.paid_at).toLocaleString("pt-BR")}`
@@ -495,6 +532,9 @@ function MinhaAssinaturaPage() {
                   </div>
                 </div>
 
+                {display.note && !display.showPix && (
+                  <div className="text-muted-foreground">{display.note}</div>
+                )}
                 {/* Área PIX (QR Code + Copia e Cola) visível apenas enquanto a fatura está pendente */}
                 {isPending && inv.payment_method === "pix" && (
                   <div className="rounded-xl border bg-muted/30 p-4">
@@ -553,6 +593,70 @@ function MinhaAssinaturaPage() {
                               : display.kind === "renewal"
                                 ? " da renovação."
                                 : " do upgrade."}
+                          </div>
+                          <div className="space-y-1.5">
+                            <label className="text-[11px] font-semibold uppercase text-muted-foreground">
+                              Comprovante / observação para o suporte
+                            </label>
+                            <div className="flex flex-wrap gap-2">
+                              <Input
+                                value={noteDrafts[inv.id] ?? inv.customer_note ?? ""}
+                                onChange={(e) =>
+                                  setNoteDrafts((prev) => ({ ...prev, [inv.id]: e.target.value }))
+                                }
+                                placeholder="Ex.: Pix pago às 14:32, comprovante enviado no WhatsApp"
+                                className="h-9 text-xs flex-1 min-w-56"
+                              />
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setBusy(true);
+                                  try {
+                                    await setInvoiceCustomerNote(
+                                      inv.id,
+                                      noteDrafts[inv.id] ?? inv.customer_note ?? "",
+                                    );
+                                    toast.success("Comprovante/observação registrado na fatura.");
+                                    qc.invalidateQueries({
+                                      queryKey: ["my-subscription-dashboard"],
+                                    });
+                                  } catch (e) {
+                                    toast.error((e as Error).message);
+                                  } finally {
+                                    setBusy(false);
+                                  }
+                                }}
+                              >
+                                Registrar
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setBusy(true);
+                                  try {
+                                    await cancelPendingInvoice(inv.id);
+                                    toast.success(
+                                      "Fatura pendente cancelada. Seu plano atual não mudou.",
+                                    );
+                                    qc.invalidateQueries({
+                                      queryKey: ["my-subscription-dashboard"],
+                                    });
+                                  } catch (e) {
+                                    toast.error((e as Error).message);
+                                  } finally {
+                                    setBusy(false);
+                                  }
+                                }}
+                              >
+                                Cancelar esta fatura
+                              </Button>
+                            </div>
                           </div>
                         </div>
                       </div>

@@ -121,7 +121,7 @@ passo indicado.
 | T−10                | Última conferência: ninguém operando o PDV, caixa do dia fechado/conferido pelo cliente, anotações de saldos (estoque de itens-chave, caixa) para reconciliação.                                                                                                                                                                                                                                                                  |
 | **T0**              | Início. Registrar horário exato (`T_CUTOVER`) e congelar operação: ninguém vende no sistema até a liberação.                                                                                                                                                                                                                                                                                                                      |
 | T+5                 | Backup em duas execuções (§Backup B1–B3): 1ª inventário do congelamento, 2ª `--final --operacoes-congeladas --expected-file <inventário>`; hash do manifesto + segunda cópia externa criptografada. Sem restore completo no sábado (prova completa foi na sexta).                                                                                                                                                              |
-| T+15                | Passo 10 + **66 migrations pelo runner** (DEPLOYMENT §4.10) + passos 20/30/40. Nunca `db push`. Parar em qualquer erro: não improvisar script na hora.                                                                                                                                                                                                                                                                                  |
+| T+15                | Passo 10 + **67 migrations pelo runner** (DEPLOYMENT §4.10) + passos 20/30/40. Nunca `db push`. Parar em qualquer erro: não improvisar script na hora.                                                                                                                                                                                                                                                                                  |
 | T+25                | Provisionar o Bar do Naldo exatamente no plano **Essencial (R$ 100/mês)** (passo 30 com `implantacao.empresa_real_uuid` confirmado na mesma sessão: confere módulos do Essencial e registra a concessão de personalização de comprovantes só desta empresa) e criar a **conta superadmin oficial nova**; trocar todas as credenciais (decisão pendente de execução, ver abaixo). Conferir `platform_staff`: só UUIDs autorizados. |
 | T+35                | Publicar as 4 Edge Functions reais no oficial e configurar segredos por nome (item 4, §5); reconfigurar agendamento da outbox e conferir HTTP 200.                                                                                                                                                                                                                                                                                |
 | T+38                | **Preservar o legado isolado** (4.1): conferir `legado_oficial` revogado de anon/authenticated/service_role e empresas de teste fora do modelo novo. **Não** rodar o passo 50 nem excluir nada no sábado.                                                                                                                                                                                                                         |
@@ -197,7 +197,7 @@ históricos sem correção homologada dentro da janela.
    DEPLOYMENT §6 (fonte única R1–R5) — os dois cron jobs
    desagendados e conferidos, Edge despublicadas, superadmin órfão
    desativado, sessões revogadas, `migration repair --status
-   reverted` com a lista das 66; as senhas novas continuam valendo
+   reverted` com a lista das 67; as senhas novas continuam valendo
    e o Naldo é avisado disso.
 6. Comunicar o cliente com o texto de rollback, registrar motivo,
    horários e reconciliação; nova janela só após causa corrigida e
@@ -289,7 +289,7 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
       dev isolado (nunca o oficial legado), com variáveis/artefatos
       separados e proibição de misturar os dois.
 - [ ] 8. Backup recente + **restore de prova completo** + harness da
-      cópia (incl. rollback funcional e o runner das 66, DEPLOYMENT
+      cópia (incl. rollback funcional e o runner das 67, DEPLOYMENT
       §4.10) verdes — é a prova completa; sábado não repete restore.
 - [ ] 9. Superadmin oficial novo e troca de credenciais preparados;
       variáveis/segredos oficiais em mãos (fora de git/chat).
@@ -305,8 +305,8 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
       oficial (contagem e tamanho por bucket; vazio também se
       registra) e cópia externa do que existir, com hashes — o
       backup lógico de tabelas não contém binários.
-- [ ] 11c. **Homologação às 66 migrations**: harness da cópia verde
-      com o total de arquivos = 66 homologadas (incl. caso sintético
+- [ ] 11c. **Homologação às 67 migrations**: harness da cópia verde
+      com o total de arquivos = 67 homologadas (incl. caso sintético
       de saldo histórico 7.3) **antes** de fechar o commit da CI
       definitiva; migration nova depois disso reabre a homologação.
 - [ ] 11d. **CI definitiva (sexta)**: CI verde do commit definitivo
@@ -332,7 +332,7 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
 - [ ] 16. UUID real reconferido contra o backup final.
 - [ ] 17. Passo 10 com UUID confirmado (legado isolado + snapshot
       de rollback gravado).
-- [ ] 18. **66 migrations em ordem, como postgres**, sobre o `public` vazio (nunca `db push` sobre o legado); contagem conferida arquivo a arquivo.
+- [ ] 18. **67 migrations em ordem, como postgres**, sobre o `public` vazio (nunca `db push` sobre o legado); contagem conferida arquivo a arquivo.
 - [ ] 19. Passo 20: dados do Bar do Naldo no Essencial.
 - [ ] 20. Passo 30: superadmin oficial novo; `platform_staff` único.
 - [ ] 21. Passo 40: reconciliação com diferenças zero — incluindo
@@ -347,7 +347,7 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
 - [ ] 21c. **Auth no congelamento**: sessões ativas revogadas antes
       da troca; login novo do Naldo e do superadmin testados só na
       validação pós-virada.
-- [ ] 21d. **Histórico de migrations**: pós-virada, registrar as 66
+- [ ] 21d. **Histórico de migrations**: pós-virada, registrar as 67
       como aplicadas no histórico do oficial (nenhuma ferramenta pode
       tentar reaplicar); em rollback, limpar o registro (voltar a 0).
 - [ ] 22. Legado preservado e revogado; passo 50 **não** executado;

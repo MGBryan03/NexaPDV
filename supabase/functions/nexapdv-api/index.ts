@@ -397,6 +397,30 @@ Deno.serve(async (req) => {
       return json({ error: "Tipo de evento de assinatura não suportado." }, 400);
     }
 
+    // Baixa idempotente pela mesma RPC da fila manual do superadmin:
+    // fatura paga não estende de novo, ciclo/vencimento vêm da fatura
+    // e status gravado é o canônico (antes: current_period_end
+    // inexistente e "canceled" fora do CHECK, erros engolidos).
+    const invoiceId = sanitizeString(body.invoice_id, 64);
+    if (!isValidUuid(invoiceId)) {
+      return json({ error: "invoice_id (UUID válido) é obrigatório para baixar a fatura." }, 400);
+    }
+    const { data: applied, error: applyErr } = await supabase.rpc("billing_webhook_apply_invoice", {
+      _invoice_id: invoiceId,
+      _event_type: eventType,
+      _gateway_event_id: eventId,
+    });
+    if (applyErr) {
+      await auditReject({
+        companyId,
+        eventId,
+        status: 422,
+        code: "SAAS_WEBHOOK_APPLY_FAILED",
+        meta: { error: applyErr.message },
+      });
+      return json({ error: applyErr.message }, 422);
+    }
+
     const { error: dupErr } = await supabase.from("payment_webhook_events").insert({
       scope: "saas_billing",
       company_id: companyId,
@@ -408,35 +432,9 @@ Deno.serve(async (req) => {
       raw_payload: body,
       processed_at: new Date().toISOString(),
     });
-    if (dupErr) return json({ ok: true, idempotent_replay: true }, 200);
+    if (dupErr) return json({ ok: true, idempotent_replay: true, applied }, 200);
 
-    let nextPeriodEnd = new Date(Date.now() + 30 * 86400_000).toISOString();
-    if (typeof body.next_due_date === "string" && !Number.isNaN(Date.parse(body.next_due_date))) {
-      nextPeriodEnd = new Date(body.next_due_date).toISOString();
-    }
-
-    if (eventType === "subscription.paid") {
-      await supabase
-        .from("saas_subscriptions")
-        .update({
-          status: "active",
-          current_period_end: nextPeriodEnd,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("company_id", companyId);
-    } else if (eventType === "subscription.past_due") {
-      await supabase
-        .from("saas_subscriptions")
-        .update({ status: "past_due", updated_at: new Date().toISOString() })
-        .eq("company_id", companyId);
-    } else if (eventType === "subscription.canceled") {
-      await supabase
-        .from("saas_subscriptions")
-        .update({ status: "canceled", updated_at: new Date().toISOString() })
-        .eq("company_id", companyId);
-    }
-
-    return json({ ok: true, scope: "saas_billing", event_type: eventType }, 200);
+    return json({ ok: true, scope: "saas_billing", event_type: eventType, applied }, 200);
   }
 
   // 2. Autenticação via x-api-key + Identificador Imutável + Rate Limit Efetivo
