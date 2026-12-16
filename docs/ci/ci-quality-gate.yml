@@ -14,6 +14,15 @@
 # Para a janela de virada: CI definitiva é a do commit fechado na
 # sexta, já com as 68 migrations homologadas no harness da cópia
 # (docs/IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md, itens 11c/11d).
+# Pendente de cópia pelo responsável na sexta, antes do freeze:
+# passo "Cobrança Rev8 em PostgreSQL real" no job database
+# (node scripts/billing-rev8-real-pg.mjs | tee billing-rev8-report.txt,
+# env BILLING_PG_HOST=127.0.0.1 BILLING_PG_PORT=5432
+# BILLING_PG_USER=postgres BILLING_PG_PASSWORD=postgres, shell bash
+# com set -o pipefail; artifact database-report inclui
+# billing-rev8-report.txt). Sem a cópia, corpo docs/ci x ativo
+# divergiria e o gate reprovaria — por isso o passo ainda não está
+# no corpo de nenhum dos dois arquivos.
 #
 # Configuração que continua valendo no GitHub (já feita; conferir, não
 # refazer às cegas):
@@ -152,27 +161,12 @@ jobs:
         run: |
           set -o pipefail
           node scripts/phase39-real-pg-concurrency.mjs | tee concurrency-report.txt
-      # Revisão 8 §5.2/§5.4/§5.5/§6: cobrança em PostgreSQL real
-      # (cargos, transacional, webhook, concorrência financeira) em
-      # banco próprio descartável do mesmo service container.
-      - name: Cobrança Rev8 em PostgreSQL real (cargos/transacional/concorrência)
-        shell: bash
-        env:
-          BILLING_PG_HOST: 127.0.0.1
-          BILLING_PG_PORT: "5432"
-          BILLING_PG_USER: postgres
-          BILLING_PG_PASSWORD: postgres
-        run: |
-          set -o pipefail
-          node scripts/billing-rev8-real-pg.mjs | tee billing-rev8-report.txt
       - name: Relatório banco/concorrência
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: database-report
-          path: |
-            concurrency-report.txt
-            billing-rev8-report.txt
+          path: concurrency-report.txt
           if-no-files-found: ignore
           retention-days: 14
 

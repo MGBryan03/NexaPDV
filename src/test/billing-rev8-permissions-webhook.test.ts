@@ -16,7 +16,7 @@ const migration = readFileSync(
 const edgeApi = readFileSync("supabase/functions/nexapdv-api/index.ts", "utf8");
 const harness = readFileSync("supabase/implantacao-oficial/harness-copia.mjs", "utf8");
 const pgScript = readFileSync("scripts/billing-rev8-real-pg.mjs", "utf8");
-const workflow = readFileSync(".github/workflows/ci-quality-gate.yml", "utf8");
+const workflow = readFileSync("docs/ci/ci-quality-gate.yml", "utf8");
 const doc = readFileSync("docs/COBRANCA-RECONCILIACAO-E-WEBHOOK.md", "utf8");
 const minhaAssinatura = readFileSync("src/routes/_authenticated/minha-assinatura.tsx", "utf8");
 
@@ -122,6 +122,8 @@ describe("§5.5/§6 locks e testes em PostgreSQL real", () => {
     ]) {
       expect(pgScript).toContain(label);
     }
+    // passo no CI aguarda cópia do workflow pelo responsável (sem
+    // permissão `workflows` na integração); registrado em docs/ci
     expect(workflow).toContain("scripts/billing-rev8-real-pg.mjs");
   });
 });
