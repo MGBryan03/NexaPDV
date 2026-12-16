@@ -92,10 +92,26 @@ Objetivo: sábado ser só execução, nenhuma descoberta.
       destino do rollback de DNS. Na sexta só **baixar o TTL para
       300s** e deixar o registro novo (apex + `www` → IP da VPS)
       preparado, **sem publicar**. O apontamento só acontece no
-      **T+40 de sábado**, depois da migração (T+10–T+35): apontar na
+      **T+40 de sábado**, depois da migração (T+15–T+38): apontar na
       sexta faria o atalho do Naldo abrir o app novo contra o banco
       ainda legado, com login/fluxo quebrados em plena operação.
       Até o T+40 o domínio continua servindo o sistema antigo.
+- [ ] **Pré-check de portas/serviços (P4), antes de Caddy/UFW**:
+      `sudo ss -tlnp` registrado e cada listener de 22/80/443/3000
+      identificado (processo/serviço). **Se o legado roda nesta mesma
+      VPS**, registrar serviço, docroot, portas e comandos de
+      parar/religar dele — e **não** subir Caddy nem ativar UFW na
+      sexta (roubaria 80/443 do legado ou cortaria porta dele): a
+      troca legado → Caddy acontece **só no T+40** de sábado, com a
+      manutenção 503 já preparada (§4). Porta 3000 ocupada por outro
+      processo = resolver na sexta, não no sábado.
+- [ ] **DNS completo (P4)**: além de A/`www`, conferir
+      `dig +short AAAA nexapdv.tech`, `dig +short AAAA
+      www.nexapdv.tech` e `dig +short CAA nexapdv.tech`. AAAA
+      apontando para destino antigo = remover/corrigir antes de
+      sábado (não publicar AAAA da VPS sem IPv6 testado + firewall);
+      CAA, se existir, precisa permitir `letsencrypt.org`, senão o
+      certificado do T+40 falha.
 - [ ] **Recursos**: `free -h`, `df -h`, `nproc` registrados;
       decisão build fora/dentro da VPS tomada pelo critério acima.
 - [ ] **Integração GitHub → Supabase oficial desativada** no painel
@@ -217,7 +233,11 @@ Build **fora** da VPS (padrão recomendado), no computador do Miguel,
 a partir do commit aprovado:
 
 ```bash
-# No computador (repo NexaPDV, commit aprovado, variáveis oficiais carregadas)
+# No computador (repo NexaPDV, commit aprovado). Carregar as variáveis
+# oficiais de arquivo FORA do repo, permissão 600, shell novo (P2):
+set -a; . "$HOME/.config/nexapdv/oficial.env"; set +a
+# homologação usa arquivo próprio (homologacao.env) em OUTRO shell;
+# nunca carregar os dois no mesmo shell. Valores exatos: IMPLANTACAO-4 §2.
 npm ci
 npm run release:check        # obrigatório; se falhar, parar
 npm run build                # gera .output/
@@ -294,6 +314,38 @@ nexapdv.tech {
 }
 ```
 
+**Manutenção 503 (P1, fonte única).** O bloco do apex importa o
+modo vigente de `/etc/caddy/nexapdv-mode.caddy`; preparar na sexta
+os dois arquivos e deixar a **manutenção ligada por padrão**:
+
+```
+# /etc/caddy/nexapdv-mode-manutencao.caddy
+header Retry-After 600
+respond "Manutencao programada do NexaPDV. Voltamos em breve." 503
+
+# /etc/caddy/nexapdv-mode-live.caddy
+reverse_proxy 127.0.0.1:3000
+```
+
+No `Caddyfile`, trocar a linha `reverse_proxy 127.0.0.1:3000` do
+apex por `import /etc/caddy/nexapdv-mode.caddy` (`www` segue
+redirecionando para o apex, que responde 503). Liga/desliga:
+
+```bash
+# LIGAR (sexta, e de novo como 1º passo de qualquer rollback):
+sudo cp /etc/caddy/nexapdv-mode-manutencao.caddy /etc/caddy/nexapdv-mode.caddy
+sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+# DESLIGAR (só no ponto de decisão verde + resolução externa/2xTTL, §5):
+sudo cp /etc/caddy/nexapdv-mode-live.caddy /etc/caddy/nexapdv-mode.caddy
+sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+curl -sI https://nexapdv.tech/api/health   # 503 em manutenção; 200 liberado
+```
+
+Encaixe: manutenção já ligada **antes** de publicar o DNS no T+40 —
+quem resolver cedo (ou o atalho do Naldo) recebe 503, nunca sistema
+meio-migrado. O smoke do responsável não passa pelo Caddy: é pelo
+túnel SSH (§5), com a manutenção ligada.
+
 Na sexta: escrever o arquivo e validar a sintaxe
 (`sudo caddy validate --config /etc/caddy/Caddyfile`); a tentativa
 de emissão de certificado falhar antes do DNS de sábado é
@@ -339,15 +391,15 @@ T0 = início combinado com o bar fechado. Janela total ~80 min.
 | T−60 | Pré-requisitos conferidos (item 6). Qualquer falha = adiar e avisar o Naldo. |
 | T−30 | Avisar o Naldo: começa em 30 min, sistema indisponível na janela. |
 | T0 | Congelar operação; registrar `T_CUTOVER`. Ninguém vende até liberar. |
-| T+5 | **Backup final do oficial** (além do validado) + conferência de integridade. |
-| T+10 | Migração incremental homologada no oficial (`supabase/implantacao-oficial/`, na ordem do README dela). Nunca `db push`. Erro = parar, não improvisar. |
-| T+20 | Bar do Naldo provisionado no **Essencial**; superadmin oficial novo criado; credenciais trocadas; `platform_staff` conferido (só autorizados). |
-| T+30 | Edge Functions oficiais publicadas (`nexapdv-api`, `nexapdv-fiscal`, `nexapdv-offline-auth`, `nexapdv-outbox-processor`) + segredos por nome (IMPLANTACAO-4 §5); outbox agendada e HTTP 200 conferido. |
-| T+35 | Preservar o **legado isolado e revogado** (4.1); empresas de teste fora do modelo novo. **Não** excluir nada nem rodar o passo 50 no sábado. |
-| T+40 | **Deploy na VPS + DNS só agora**: artefato oficial final (passo 3), `systemctl restart nexapdv` e **só neste momento** publicar o DNS de `nexapdv.tech` e `www` para a VPS (nunca na sexta — §1); aguardar a propagação (TTL 300s), `systemctl reload caddy` para emitir o certificado, `https://nexapdv.tech/api/health` 200 e `www` redirecionando para o apex. Até aqui o domínio servia o sistema antigo. |
-| T+45 | Smoke do responsável: login superadmin, login do Naldo, menu só Essencial (sem Dashboard/financeiro/CRM/compras/integrações/fiscal) e **faixa de desenvolvimento ausente em `nexapdv.tech`** (build com `VITE_APP_ENV=production`). |
+| T+5 | **Backup em duas execuções** (inventário → `--final`, IMPLANTACAO-6 §Backup B1–B3) + hash + cópia externa criptografada. Sem restore completo no sábado. |
+| T+15 | Passo 10 + 66 migrations pelo runner (DEPLOYMENT §4.10) + passos 20/30/40. Nunca `db push`. Erro = parar, não improvisar. |
+| T+25 | Bar do Naldo provisionado no **Essencial**; superadmin oficial novo criado (MFA testado); credenciais trocadas (chaves de API não rotacionam — DEPLOYMENT §6 R4); `platform_staff` conferido. |
+| T+35 | Edge Functions oficiais publicadas + segredos por nome (IMPLANTACAO-4 §5); os **dois** cron jobs agendados e HTTP 200 conferido. |
+| T+38 | Preservar o **legado isolado e revogado** (4.1); empresas de teste fora do modelo novo. **Não** excluir nada nem rodar o passo 50 no sábado. |
+| T+40 | **Deploy na VPS + DNS só agora, manutenção ligada**: artefato oficial final (passo 3), `systemctl restart nexapdv`, manutenção 503 ativa (§4) e **só neste momento** publicar o DNS de `nexapdv.tech` e `www` para a VPS (se o legado era nesta VPS, parar o legado e subir o Caddy só aqui — §1 P4); `systemctl reload caddy` para emitir o certificado. Público recebe 503 até a liberação. |
+| T+45 | **Smoke pelo túnel SSH** (P5): `ssh -L 3000:127.0.0.1:3000 <usuario>@<IP_DA_VPS>`, login superadmin e do Naldo em `http://127.0.0.1:3000`, menu só Essencial, faixa de desenvolvimento ausente. Alternativa de conferência do Caddy sem DNS: `curl --resolve nexapdv.tech:443:<IP_DA_VPS> https://nexapdv.tech/api/health` deve dar **503** (manutenção) — nunca desligar a manutenção para "testar". |
 | T+55 | Checklist de validação do item 6 (caixa, venda de teste, cancelamento, estoque, histórico preservado). |
-| T+75 | **Decisão**: verde → liberar e monitorar; falha crítica → rollback (passo 6). |
+| T+75 | **Decisão + liberação (P5)**: verde **e** resolução externa de apex/`www` no destino novo **e** ≥ 2× o TTL (300s ⇒ ≥ 10 min) desde o T+40 → desligar a manutenção (§4), smoke público `https://nexapdv.tech/api/health` 200 + `www` → apex, e só então avisar o Naldo. Resolução não convergida = manter 503 e aguardar, sem liberar. Falha crítica → rollback (§6). |
 | T+80 | Comunicar o Naldo; registrar commit, `T_CUTOVER`, resultado. |
 | Sáb–dom | Testes com o acesso dele (atalho `.exe` abre o site novo); acompanhar logs `journalctl -u nexapdv` e erros de login. |
 | Segunda | Uso real; acompanhar abertura de caixa do primeiro turno. |
@@ -378,7 +430,10 @@ correção rápida, ou qualquer perda de dado detectada.
 3. **Snapshot da VPS** só para desastre da VPS inteira: restaurar
    apaga releases/configuração posteriores ao snapshot e **não**
    substitui o backup do frontend legado nem o rollback do banco.
-4. **Edge Functions**: republicar a versão anterior das afetadas.
+4. **Edge Functions/Cron/secrets/Vault**: despublicar as 4,
+   `secrets unset`, Vault e os dois cron jobs — DEPLOYMENT §6
+   (R1/R2); não há versão anterior no oficial. Primeiro passo do
+   rollback é religar a manutenção 503 (§4).
 5. Registrar horário, motivo, transações do período e
    reconciliação; comunicar o Naldo (textos no item 6).
 
@@ -409,10 +464,10 @@ sem duplicar aqui. Resumo VPS abaixo.
 - [ ] Essencial provisionado; superadmin novo; credenciais trocadas
 - [ ] Edge Functions + segredos; outbox HTTP 200
 - [ ] Legado isolado/revogado preservado (nada excluído no sábado)
-- [ ] Deploy VPS; DNS apontado só no T+40; HTTPS +
-      `/api/health` 200; `www` → apex; faixa de desenvolvimento
-      ausente em `nexapdv.tech`
-- [ ] Smoke + checklist de validação verdes
+- [ ] Deploy VPS; manutenção 503 ligada; DNS só no T+40; smoke
+      pelo túnel verde; liberação só após resolução externa +
+      ≥ 2× TTL, manutenção desligada e smoke público 200
+- [ ] Checklist de validação verde
 - [ ] Naldo comunicado; monitoramento sábado/domingo combinado
 
 ## O que Miguel precisa ter em mãos

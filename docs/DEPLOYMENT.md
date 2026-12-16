@@ -23,6 +23,13 @@ Regras permanentes:
 - Confirmar que a integração automática GitHub → Supabase está
   **desativada** no projeto oficial (ela já tentou aplicar migrations
   do repositório a cada push). Push no GitHub não pode tocar produção.
+- **Na janela de 19/12/2026 não usar os docs genéricos de backup**
+  (`BACKUP-RESTORE.md`, `BACKUP_AND_DR_RUNBOOK.md`,
+  `ROTEIRO_PUBLICACAO_HOSTINGER_V1_20.md`,
+  `RUNBOOK_RECUPERACAO_V1_20.md`): os comandos `db dump`/`pg_dump`
+  deles não são o backup da virada. Fonte única da janela:
+  `IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md` (backup em duas execuções do
+  `01-export-backup.py`) + este documento (runner §4.10 e rollback §6).
 - Fiscal real, Pix automático e offline comercial continuam
   **bloqueados** para venda até homologação própria (provedor fiscal,
   PSP Pix, terminais físicos). Offline só piloto autorizado.
@@ -135,7 +142,30 @@ antes de tocar produção. Ordem obrigatória:
    venda, cancelamento, estoque, impressão e relatórios; módulos
    experimentais (fiscal real, Pix automático, offline) bloqueados;
    monitoramento da operação inicial.
-9. **Rollback funcional completo** (`90-rollback-copia.sql`, testado
+10. **Runner das 66 migrations (P6, fonte única).** Como `postgres`
+   (conferir `select session_user, current_user;`), conexão do painel
+   guardada fora do git (`DATABASE_URL`, nunca no repo/chat), um
+   arquivo por invocação, em ordem, parando no primeiro erro — nunca
+   `db push`, nunca pular arquivo, nunca continuar após erro:
+
+   ```bash
+   ls supabase/migrations/*.sql | wc -l   # precisa ser exatamente 66
+   for f in supabase/migrations/*.sql; do
+     echo "== $f"
+     psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f" || exit 1
+   done
+   ```
+
+   Os `set_config('implantacao.*', ..., false)` dos passos 10/30/90
+   são **de sessão**: ou rodam na mesma sessão `psql` do passo, ou
+   são repetidos em cada invocação — nunca presumir que persistem
+   entre comandos. As migrations em si não dependem desses
+   parâmetros. **Validar na sexta** este mesmo runner (mesma ordem e
+   flags, sem acrescentar flag nova no sábado) contra a cópia
+   isolada, registrando contagem 66, log por arquivo e duração; erro
+   no sábado = parar com o legado ainda isolado e decidir rollback
+   (§6), não improvisar correção na janela.
+11. **Rollback funcional completo** (`90-rollback-copia.sql`, testado
    na cópia isolada: tabelas, funções, trigger de cadastro, políticas,
    grants e RLS restaurados; RPCs/caixa/venda legada/estoque
    validados). Dois cenários: **(A)** falha antes de novas operações =
@@ -153,14 +183,117 @@ antes de tocar produção. Ordem obrigatória:
 4. Painel Super Admin e ausência de erros críticos em
    `saas_system_logs`.
 
-## 6. Plano de Rollback
+## 6. Plano de Rollback (fonte única R1–R5)
 
-- **Frontend web:** reverter imediatamente para o deployment anterior
-  estável no provedor de hospedagem.
-- **Banco de dados:** script corretivo reverso validado em ambiente
-  isolado, preservando as transações realizadas após a publicação
-  (§4.9). Restore de dump só em desastre, com reconciliação posterior
-  das operações do período.
+Ordem: página de manutenção ligada (roteiro VPS §4) → desagendar cron
+→ despublicar Edge/secrets/Vault → rollback funcional do banco
+(§4.11, cenário A/B) → frontend legado + DNS → revogar sessões →
+histórico de migrations → comunicar. Frontend legado contra banco
+novo (ou o inverso) é proibido; libera-se só o par antigo completo.
+
+- **Frontend web:** symlink só entre releases novas; voltar ao
+  sistema antigo = republicar o artefato legado preservado na sexta
+  e DNS de volta ao destino registrado (roteiro VPS §6).
+- **Banco de dados:** `90-rollback-copia.sql` com cenário declarado,
+  preservando/reconciliando transações novas no cenário B. Restore
+  de dump só em desastre, com reconciliação posterior.
+- **R2 — Cron (os dois jobs, conferir ambos):**
+
+  ```sql
+  select cron.unschedule(jobid) from cron.job
+   where jobname in ('nexapdv-outbox-processor',
+                     'nexapdv-release-expired-reservations');
+  select jobname, active from cron.job
+   where jobname in ('nexapdv-outbox-processor',
+                     'nexapdv-release-expired-reservations');
+  -- esperado: 0 linhas; e nenhum outro job do sistema novo em cron.job
+  ```
+
+  Drenar a outbox antes: processar o legítimo ou registrar
+  pendências para reconciliação — nunca apagar sem registro.
+- **R1 — Edge Functions: despublicar, não "versão anterior"** (no
+  oficial não existia versão anterior das 4):
+
+  ```bash
+  for fn in nexapdv-api nexapdv-fiscal nexapdv-offline-auth nexapdv-outbox-processor; do
+    npx supabase functions delete "$fn" --project-ref ynmigmkgvcdlzwhcoejn
+  done
+  npx supabase secrets unset ALLOWED_ORIGINS OUTBOX_PROCESSOR_TOKEN \
+    SAAS_BILLING_WEBHOOK_SECRET ALLOW_INSECURE_WEBHOOK_HTTP \
+    --project-ref ynmigmkgvcdlzwhcoejn
+  npx supabase functions list --project-ref ynmigmkgvcdlzwhcoejn  # sem as 4
+  ```
+
+  Não remover `SUPABASE_URL`/`SUPABASE_ANON_KEY`/
+  `SUPABASE_SERVICE_ROLE_KEY` (injetadas pelo Supabase). No Vault,
+  apagar os dois segredos do agendamento:
+  `delete from vault.secrets where name in
+  ('nexapdv_outbox_processor_url','nexapdv_outbox_processor_token');`
+  e conferir 0 linhas com esses nomes.
+- **R3 — Pré-condições conferidas na sexta (somente leitura):**
+  extensões `pg_cron`/`pg_net`/Vault e jobs existentes, sem alterar
+  nada na sexta:
+
+  ```sql
+  select extname, extversion from pg_extension
+   where extname in ('pg_cron','pg_net','supabase_vault');
+  select to_regclass('cron.job'), to_regclass('vault.decrypted_secrets');
+  select jobname, active from cron.job;  -- se cron.job existir; registrar
+  ```
+
+  Extensão ausente = habilitar só dentro da janela, antes de
+  agendar. Vault **não é idempotente com `create_secret` repetido**:
+  conferir o nome antes (`select name from vault.secrets where name
+  in (...)`); se já existir, usar `vault.update_secret(id, novo)`;
+  só criar com `vault.create_secret(...)` se não existir (detalhe e
+  nomes em `docs/OUTBOX-WEBHOOKS-FASE38.md` §2).
+  `schedule_outbox_processor()` é idempotente (desagenda e reagenda
+  os dois jobs) e reporta `missing` sem fingir sucesso.
+- **R4 — Credenciais.** Na janela trocam: senha do superadmin novo,
+  senha do Naldo/proprietário e demais usuários, segredos das Edge
+  Functions, token da outbox/Vault, senha do banco e acessos
+  VPS/Hostinger/Supabase/DNS conforme o inventário de sexta.
+  **Decisão operacional registrada: as chaves de API do projeto
+  (anon/service_role) NÃO rotacionam na janela** — o frontend legado
+  preservado depende da anon atual, e rotacionar quebraria o par de
+  rollback; risco aceito e registrado. Rotacionar após os 7–14 dias
+  de estabilidade/descomissionamento do legado, com atualização
+  planejada do frontend — ou imediatamente, se houver vazamento.
+  **MFA do superadmin (checklist):** [ ] TOTP cadastrado na criação
+  da conta; [ ] códigos de recuperação guardados fora da VPS/repo/
+  chat; [ ] login com MFA testado antes da liberação. Sem MFA
+  testado, não liberar.
+- **R5 — Superadmin órfão, sessões e histórico de migrations.** Em
+  rollback, a conta superadmin nova continua no Auth sem perfil no
+  legado (órfã): **desativar/banir** no painel Auth (e excluir se o
+  rollback for definitivo), nunca deixá-la ativa esquecida; registrar
+  a decisão. As senhas novas dos usuários legados continuam valendo
+  (o backup lógico não tem hashes) e o Naldo é avisado. Revogar
+  sessões no congelamento e de novo no rollback:
+
+  ```sql
+  delete from auth.sessions where user_id = '<uuid-do-usuario>';
+  delete from auth.refresh_tokens where user_id = '<uuid-do-usuario>';
+  -- conferir 0 linhas restantes; JWT já emitido vale até expirar
+  -- (≤1h): manter manutenção/congelamento até lá
+  ```
+
+  Histórico das 66 (só registro; `repair` não aplica nem desfaz
+  schema). Gerar a lista dos arquivos, conferir 66, aplicar pós-
+  virada e reverter no rollback:
+
+  ```bash
+  versions=$(ls supabase/migrations/*.sql \
+    | sed -E 's#.*/([0-9]+)_.*#\1#' | tr '\n' ' ')
+  echo "$versions" | wc -w   # exatamente 66
+  # pós-virada:
+  npx supabase migration repair --status applied $versions \
+    --project-ref ynmigmkgvcdlzwhcoejn
+  # rollback ao legado:
+  npx supabase migration repair --status reverted $versions \
+    --project-ref ynmigmkgvcdlzwhcoejn
+  npx supabase migration list --project-ref ynmigmkgvcdlzwhcoejn
+  ```
 
 ## 7. Checklist de implantação (Auditoria Revisão 4 §10)
 
@@ -229,31 +362,26 @@ restauração que o backup não sustenta.
   certificados), copiar para fora do projeto antes da virada e
   registrar hashes; bucket vazio também se registra como fato. O
   backup lógico de tabelas não substitui essa cópia.
-- **Rollback Cron/Outbox/Edge**: ao voltar ao legado, (1) desabilitar
-  as Edge Functions novas no oficial (remover/despublicar as 4, ou
-  trocar os segredos para invalidar chamadas), (2)
-  `select cron.unschedule(jobid) from cron.job where jobname = 'nexapdv-outbox-processor';`
-  e conferir `cron.job` sem jobs do sistema novo, (3) drenar a
-  outbox: listar pendentes, processar o que for legítimo ou marcar
-  para reconciliação manual — nunca apagar pendência sem registro.
-  Frontend legado contra banco novo (ou o inverso) continua proibido.
+- **Rollback Cron/Outbox/Edge**: seguir o §6 (fonte única R1–R5):
+  desagendar **os dois** jobs (`nexapdv-outbox-processor` e
+  `nexapdv-release-expired-reservations`) conferindo 0 linhas,
+  despublicar as 4 Edge Functions + `secrets unset` + Vault (não há
+  "versão anterior" no oficial) e drenar a outbox sem apagar
+  pendência sem registro.
 - **Histórico de migrations do oficial**: hoje 0 registradas
   (integração GitHub falhou sem aplicar). Pós-virada, registrar as
   **66 migrations como aplicadas** no histórico do projeto
   (`supabase_migrations.schema_migrations`, via CLI `migration repair`
   ou registro equivalente conferido no painel) para nenhuma
   ferramenta tentar reaplicá-las; a aplicação em si continua sendo
-  pelos scripts homologados em ordem como postgres, nunca `db push`
-  sobre o legado. Em rollback ao legado, **limpar esse registro**
-  (voltar a 0) junto com o rollback funcional, para o histórico não
-  afirmar um esquema que não está lá.
+  pelo runner do §4.10, nunca `db push` sobre o legado. Comandos
+  exatos de `migration repair` applied/reverted com a lista das 66
+  gerada dos arquivos: §6 (R5).
 - **Auth no rollback**: senhas novas trocadas na janela **continuam
   valendo** (rollback de banco não restaura hashes antigos — o backup
   lógico nem os contém); comunicar ao Naldo que o login novo segue o
-  mesmo. No congelamento, **revogar sessões** ativas
-  (`auth.sessions`/refresh tokens dos usuários afetados ou sign-out
-  global pelo painel) para ninguém operar com sessão antiga durante
-  a troca, e repetir a revogação se houver rollback.
+  mesmo. No congelamento, **revogar sessões** ativas e repetir no
+  rollback — comandos e o limite do JWT já emitido: §6 (R5).
 - **Liberação pós-DNS**: só liberar para o Naldo depois de
   **≥ 2× o TTL** vigente desde o apontamento (TTL baixado a 300s na
   sexta ⇒ aguardar ≥ 10 min), com **resolução externa conferida**

@@ -1,4 +1,11 @@
-﻿# Runbook de Contingência e Recuperação — NexaERP / NexaPDV v1.20.0 (Etapa 40.6)
+# Runbook de Contingência e Recuperação — NexaERP / NexaPDV v1.20.0 (Etapa 40.6)
+
+> **NÃO usar na janela de virada de 19/12/2026.** Os comandos
+> genéricos de `db dump`/`pg_dump` deste documento não são o
+> backup da virada. Fonte única da janela:
+> `docs/IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md` (§Backup B1–B4) +
+> `docs/DEPLOYMENT.md` (§4.10 runner, §6 rollback).
+
 
 ## 1. Artefatos Obrigatórios Antes da Publicação
 1. **Backup lógico do banco:** `pg_dump --format=custom --no-owner --file=backup_pre_v1_20.dump "$PROD_DB_URL"`

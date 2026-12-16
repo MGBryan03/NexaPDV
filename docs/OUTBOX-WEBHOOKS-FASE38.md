@@ -73,7 +73,15 @@ Sem esse secret, o processador só aceita chamada com a service role key no
 1. Habilitar as extensões `pg_cron` e `pg_net` no projeto
    (Dashboard → Database → Extensions, ou `create extension`).
 2. Guardar no **Vault** os dois segredos que o job lê em tempo de execução
-   (o token é o mesmo do passo 1; a URL é a da edge function):
+   (o token é o mesmo do passo 1; a URL é a da edge function).
+   **Idempotência:** `create_secret` repetido com o mesmo nome não
+   atualiza — conferir antes com `select name from vault.secrets
+   where name in ('nexapdv_outbox_processor_url',
+   'nexapdv_outbox_processor_token');`; se o nome já existir, usar
+   `select vault.update_secret(id, '<novo-valor>') from vault.secrets
+   where name = '<nome>';` e só criar o que não existir. Pré-checagem
+   somente leitura de extensões/`cron.job` na sexta da janela:
+   DEPLOYMENT §6 (R3).
 
    ```sql
    select vault.create_secret(
@@ -97,8 +105,8 @@ Sem esse secret, o processador só aceita chamada com a service role key no
 
    Jobs criados (a cada minuto): `nexapdv-outbox-processor` (chama a edge
    function via `net.http_post` com o token lido do Vault) e
-   `nexapdv-release-expired-reservations`. Para pausar:
-   `select cron.unschedule('nexapdv-outbox-processor');`
+   `nexapdv-release-expired-reservations`. Para pausar/rollback,
+   desagendar **os dois** jobs e conferir 0 linhas (DEPLOYMENT §6 R2).
 
 ### 3. Opção B — worker/cron externo
 

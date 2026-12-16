@@ -1,5 +1,12 @@
 # Política de Backup, Retenção e Restauração (Disaster Recovery) — NexaPDV v1.20.0
 
+> **NÃO usar na janela de virada de 19/12/2026.** Os comandos
+> genéricos de `db dump`/`pg_dump` deste documento não são o
+> backup da virada. Fonte única da janela:
+> `docs/IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md` (§Backup B1–B4) +
+> `docs/DEPLOYMENT.md` (§4.10 runner, §6 rollback).
+
+
 > **Estado real (16/12/2026) — não confundir com a política futura:**
 > o projeto oficial **não tem** backup diário listado no painel e o
 > **PITR está desligado**. Miguel decidiu em 16/12/2026 **não

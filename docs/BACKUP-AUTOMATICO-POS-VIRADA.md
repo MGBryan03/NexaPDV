@@ -39,6 +39,15 @@
   contratual, incidente com perda, ou volume em que perder até 6h
   seja inaceitável (DEPLOYMENT §7B).
 
+## Interino manual até a ativação (B4)
+
+Entre a virada (19/12) e a ativação do automático, vale o backup
+manual do schema novo de domingo e segunda (e antes de qualquer
+corretivo), com hash e cópia externa criptografada — procedimento em
+`docs/IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md` §Backup (B4). Se a
+ativação atrasar além de 22/12, o manual passa a diário até lá; o
+RPO interino é o último manual válido.
+
 ## Ativação (depois do check-in de 22/12/2026)
 
 1. Decidir destino externo e custo; criar credencial só de escrita

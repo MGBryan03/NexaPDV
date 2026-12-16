@@ -1,4 +1,11 @@
 # Roteiro Oficial de Publicação Controlada na Hostinger — NexaERP / NexaPDV v1.20.0 (Etapa 40.18)
+
+> **NÃO usar na janela de virada de 19/12/2026.** Os comandos
+> genéricos de `db dump`/`pg_dump` deste documento não são o
+> backup da virada. Fonte única da janela:
+> `docs/IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md` (§Backup B1–B4) +
+> `docs/DEPLOYMENT.md` (§4.10 runner, §6 rollback).
+
 **Regra de Governança:** É estritamente proibido publicar alterações recém-escritas diretamente na Hostinger sem passar pela sequência completa de 12 etapas e pela aprovação da versão candidata.  
 **Arquitetura real do build (auditoria v1.20.0 §4.4):** TanStack Start + Nitro/SSR. `npm run build` gera `.output/` com runtime Node (`.output/server/index.mjs`, incluindo `/api/health`) + assets em `.output/public/` — **não é uma SPA estática em `dist/`**. Publicar exige hospedagem com processo Node.js compatível (confirmar o plano Hostinger contratado antes); hospedagem apenas estática não executa SSR nem `/api/health`. Não mudar a arquitetura para caber na hospedagem antiga.
 

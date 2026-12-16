@@ -56,9 +56,9 @@ ambiente de build oficial):
 | `VITE_SUPABASE_URL` | URL do projeto **oficial** |
 | `VITE_SUPABASE_PROJECT_REF` | ref do oficial; deve conferir com a URL |
 | `VITE_SUPABASE_ANON_KEY` | chave pública (anon/publishable) do oficial |
-| `VITE_PAYMENT_GATEWAY_MODE` | manter fora de `live` enquanto Pix automático bloqueado |
-| `VITE_FISCAL_DEFAULT_ENV` | manter fora de `producao` enquanto fiscal bloqueado |
-| `VITE_NOTIFICATIONS_MODE` | `disabled` até decisão contrária |
+| `VITE_PAYMENT_GATEWAY_MODE` | **`sandbox`** (exato; nunca `live` enquanto Pix automático bloqueado) |
+| `VITE_FISCAL_DEFAULT_ENV` | **`homologacao`** (exato; nunca `producao` enquanto fiscal bloqueado) |
+| `VITE_NOTIFICATIONS_MODE` | **`disabled`** (exato) até decisão contrária |
 | `VITE_NOTIFICATIONS_TEST_SINK` | só se notificações forem ligadas em teste |
 
 Nunca no frontend/Hostinger web: `SUPABASE_SERVICE_ROLE_KEY`,
@@ -66,6 +66,15 @@ Nunca no frontend/Hostinger web: `SUPABASE_SERVICE_ROLE_KEY`,
 
 - [ ] Conferir nome a nome no painel, sem colar valores em documento.
 - [ ] Confirmar que nenhuma variável aponta para dev/homologação.
+
+Carregamento no build (P2, fonte única): arquivo fora do repo,
+permissão `600`, um shell por ambiente — nunca oficial e homologação
+no mesmo shell:
+
+```bash
+set -a; . "$HOME/.config/nexapdv/oficial.env"; set +a
+npm run release:check
+```
 
 ## 3. `release:check` (obrigatório antes do build oficial)
 
@@ -118,11 +127,18 @@ NOME=...`, valores fora do repo/chat):
 | Nome | Uso |
 |---|---|
 | `SUPABASE_URL` / `SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` | injetadas pelo Supabase; conferir presença |
-| `ALLOWED_ORIGINS` | origens permitidas (domínio oficial) |
+| `ALLOWED_ORIGINS` | **exato:** `https://nexapdv.tech,https://www.nexapdv.tech` — sem barra no fim, sem `localhost`, sem curinga |
 | `OUTBOX_PROCESSOR_TOKEN` | token server-to-server do `nexapdv-outbox-processor` |
 | `SAAS_BILLING_WEBHOOK_SECRET` | webhook de billing SaaS |
 | `ALLOW_INSECURE_WEBHOOK_HTTP` | manter desligado em produção |
 
+- [ ] **Segredos Pix/fiscal ausentes de propósito (P3):**
+      `PIX_VERIFY_URL_*`, `PIX_VERIFY_TOKEN_*`,
+      `PIX_WEBHOOK_SECRET_*` e qualquer segredo de provedor fiscal
+      **não** são configurados nesta virada — a ausência mantém Pix
+      automático e fiscal bloqueados/não verificados. Não inventar
+      valor para "completar a lista"; configurar só na homologação
+      própria de cada um.
 - [ ] Deploy das 4 funções no oficial só dentro da janela
       (item 6), depois da migração incremental homologada.
 - [ ] Agendamento da outbox (pg_cron + pg_net + Vault) reconfigurado
@@ -139,8 +155,10 @@ NOME=...`, valores fora do repo/chat):
 - [ ] `/api/health` respondendo 200 pelo domínio público.
 - [ ] `/site`, `/auth` e `/download` carregando; login sem banner de
       homologação.
-- [ ] `ALLOWED_ORIGINS` incluindo exatamente as origens públicas
-      finais (sem curingas amplos).
+- [ ] `ALLOWED_ORIGINS` exatamente
+      `https://nexapdv.tech,https://www.nexapdv.tech` (sem barra
+      final — origem de navegador não tem barra; com barra, o CORS
+      nunca casa).
 
 ## 7. Rollback preservando transações novas
 
@@ -152,10 +170,11 @@ Se a validação pós-publicação falhar (item 6):
    isolada. **Nunca** restaurar o backup pré-publicação por cima do
    oficial: vendas, caixas e movimentações criados depois da virada
    são legítimos e devem ser preservados e reconciliados
-   (DEPLOYMENT §4.9/§6).
-3. **Edge Functions:** republicar a versão anterior das funções
-   afetadas; segredos novos permanecem (não voltar a segredo vazado/
-   antigo sem decisão explícita).
+   (DEPLOYMENT §4.11/§6).
+3. **Edge Functions/Cron/secrets/Vault:** despublicar as 4,
+   `secrets unset`, apagar segredos do Vault e desagendar os dois
+   cron jobs — comandos em DEPLOYMENT §6 (R1/R2). Não existe versão
+   anterior no oficial para republicar.
 4. Registrar horário do rollback, motivo, transações do período e
    reconciliação feita; comunicar o cliente (texto no item 6).
 
@@ -167,4 +186,7 @@ das operações do período — decisão do responsável, nunca automática.
 Confirmar plano Node/Nitro da Hostinger; fornecer/configurar os
 valores das variáveis e segredos oficiais (por painel, nunca chat);
 desativar integração GitHub→Supabase no oficial; aprovar commit/build;
-executar os passos 3–7 dentro da janela do item 6.
+executar os passos 3–7 dentro da janela do item 6. Credenciais:
+lista, decisão de **não rotacionar as chaves de API na janela**
+(preserva o rollback legado) e checklist de MFA do superadmin em
+DEPLOYMENT §6 (R4).
