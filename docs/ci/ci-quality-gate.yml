@@ -2,47 +2,35 @@
 # NexaPDV — Quality Gate completo (Fase 39.18 + auditoria v1.20.0 §5 +
 # correções residuais pré-piloto §4.4, Unidade 3 — versão FINAL revisada)
 #
-# Revisão 3 §10-A item 8 (15/12/2026): service container PostgreSQL
-# conectado ao job database (PHASE39_PG_*). Esta versão vive em
-# docs/ci/ até você copiar por cima de .github/workflows/ (passo 1).
+# ESTADO (16/12/2026): este workflow JÁ ESTÁ ATIVO — a cópia em
+# .github/workflows/ci-quality-gate.yml é idêntica a este arquivo
+# (conferido por diff) e a CI roda nos pushes (run #125 verde
+# confirmado em 16/12/2026). Este arquivo em docs/ci/ é a referência
+# versionada; qualquer alteração aqui só vale depois de copiada para
+# .github/workflows/ pelo responsável (a integração do agente não tem
+# permissão `workflows`) e de uma CI verde do commit resultante.
+# Para a janela de virada: CI definitiva é a do commit fechado na
+# sexta, já com as 66 migrations homologadas no harness da cópia
+# (docs/IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md, itens 11c/11d).
 #
-# PASSO EXATO PARA ATIVAR (Miguel — a integração do agente não tem
-# permissão `workflows`, por isso este arquivo vive em docs/ci/ e NÃO
-# está ativo; nada aqui roda sozinho até você copiar):
-#   1. No seu clone local atualizado (git pull), copie por cima:
-#        cp docs/ci/ci-quality-gate.yml .github/workflows/ci-quality-gate.yml
-#        cp docs/ci/desktop-windows.yml .github/workflows/desktop-windows.yml
-#      (Windows PowerShell: Copy-Item docs\ci\ci-quality-gate.yml .github\workflows\ -Force)
-#   2. git add .github/workflows && git commit -m "ci: ativa quality gate revisado (pre-piloto 4.4)" && git push
-#   3. GitHub > Settings > Secrets and variables > Actions:
-#      - Secrets: E2E_USER_EMAIL / E2E_USER_PASSWORD (usuário de
-#        HOMOLOGAÇÃO, nunca produção) — sem eles o Playwright autenticado
-#        é ignorado e o gate reprova a aprovação comercial;
-#      - Variables: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (chave
-#        pública anon/publishable do projeto de HOMOLOGAÇÃO) e
-#        VITE_SUPABASE_PROJECT_REF (ref desse projeto). Revisão 2 §5.1:
-#        homologação é um TERCEIRO projeto isolado — staging não pode
-#        ser o oficial de produção (ynmigmkgvcdlzwhcoejn) nem o de
-#        desenvolvimento (egfnckltqroptiefzacz); check-env bloqueia.
-#        As mesmas variáveis alimentam o build staging E o job
-#        Playwright (§5.4), que sobe o próprio Vite.
-#      - Variables de PRODUÇÃO (só desktop-windows/release):
-#        PROD_VITE_SUPABASE_URL=https://ynmigmkgvcdlzwhcoejn.supabase.co,
-#        PROD_VITE_SUPABASE_ANON_KEY (anon/publishable do oficial) e
-#        PROD_VITE_SUPABASE_PROJECT_REF=ynmigmkgvcdlzwhcoejn.
-#   4. GitHub > Settings > Environments > New environment:
-#      nome exato "commercial-approval"; marque "Required reviewers" e
-#      adicione você (Miguel); em "Deployment branches" limite a main e
-#      release/* se quiser. Sem esse environment configurado, o job de
-#      aprovação NÃO é aprovação humana de verdade.
-#   5. GitHub > Settings > Branches > regra da main > "Require status
-#      checks to pass": marque os jobs "Install, Typecheck, Lint,
-#      Unitários, Build & Audit", "Banco isolado, Migrations, RLS,
-#      Integração & Concorrência" e "Playwright (...)". É isso que faz
-#      falha crítica bloquear o merge.
-#   6. Rode uma vez via Actions > NexaPDV Quality Gate > Run workflow e
-#      confirme: suíte completa sem skipped, Playwright sem ignorados e
-#      o job final aguardando a sua aprovação no environment.
+# Configuração que continua valendo no GitHub (já feita; conferir, não
+# refazer às cegas):
+#   - Secrets: E2E_USER_EMAIL / E2E_USER_PASSWORD (usuário de
+#     HOMOLOGAÇÃO, nunca produção) — sem eles o Playwright autenticado
+#     é ignorado e o gate reprova a aprovação comercial.
+#   - Variables: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (chave
+#     pública anon/publishable do projeto de HOMOLOGAÇÃO) e
+#     VITE_SUPABASE_PROJECT_REF (ref desse projeto). Revisão 2 §5.1:
+#     homologação é um TERCEIRO projeto isolado — staging não pode
+#     ser o oficial de produção nem o de desenvolvimento; check-env
+#     bloqueia. As mesmas variáveis alimentam o build staging E o job
+#     Playwright (§5.4), que sobe o próprio Vite.
+#   - Variables de PRODUÇÃO (só desktop-windows/release):
+#     PROD_VITE_SUPABASE_URL / PROD_VITE_SUPABASE_ANON_KEY /
+#     PROD_VITE_SUPABASE_PROJECT_REF do projeto oficial.
+#   - Environment "commercial-approval" com Required reviewers
+#     (Miguel); sem ele o job de aprovação não é aprovação humana.
+#   - Branch protection da main exigindo os jobs deste gate.
 # =============================================================================
 name: NexaPDV Quality Gate (Fase 39)
 

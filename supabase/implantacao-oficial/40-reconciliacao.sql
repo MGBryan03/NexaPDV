@@ -1,6 +1,9 @@
 -- Implantacao oficial NexaPDV - passo 40: reconciliacao antes/depois.
 -- Somente leitura. Comparar legado_oficial (Bar do Naldo) com o modelo
 -- novo; todas as diferencas devem ser zero na janela; o passo 50 e posterior (7-14 dias apos estabilidade, 4.1), nao da janela.
+-- 7.3: inclui amount_paid e saldo pendente historico
+-- (greatest(total-amount_paid,0) no legado x remaining_amount no novo);
+-- diferenca de saldo <> 0 = fiado/parcial perdido na importacao: parar.
 -- As empresas de teste aparecem apenas no legado: nao importadas ao modelo novo e preservadas no legado isolado (4.1).
 
 with naldo as (
@@ -14,6 +17,10 @@ antes as (
     (select coalesce(sum(stock), 0) from legado_oficial.products p, naldo n where p.company_id = n.id) as estoque_soma,
     (select count(*) from legado_oficial.sales s, naldo n where s.company_id = n.id) as vendas,
     (select coalesce(sum(total_amount), 0) from legado_oficial.sales s, naldo n where s.company_id = n.id) as vendas_soma,
+    (select coalesce(sum(amount_paid), 0) from legado_oficial.sales s, naldo n where s.company_id = n.id) as amount_paid_soma,
+    (select coalesce(sum(greatest(total_amount - amount_paid, 0)), 0) from legado_oficial.sales s, naldo n where s.company_id = n.id) as saldo_pendente_soma,
+    (select count(*) from legado_oficial.sales s, naldo n where s.company_id = n.id and s.amount_paid < s.total_amount - 0.005) as vendas_com_saldo,
+    (select coalesce(sum(least(amount_paid, total_amount)), 0) from legado_oficial.sales s, naldo n where s.company_id = n.id and s.amount_paid > 0) as pagamentos_esperado_soma,
     (select count(*) from legado_oficial.sale_items i
        join legado_oficial.sales s on s.id = i.sale_id, naldo n
       where s.company_id = n.id) as itens,
@@ -33,6 +40,9 @@ depois as (
     (select coalesce(sum(stock), 0) from public.products p, naldo n where p.company_id = n.id) as estoque_soma,
     (select count(*) from public.sales s, naldo n where s.company_id = n.id) as vendas,
     (select coalesce(sum(total_amount), 0) from public.sales s, naldo n where s.company_id = n.id) as vendas_soma,
+    (select coalesce(sum(amount_paid), 0) from public.sales s, naldo n where s.company_id = n.id) as amount_paid_soma,
+    (select coalesce(sum(remaining_amount), 0) from public.sales s, naldo n where s.company_id = n.id) as saldo_pendente_soma,
+    (select count(*) from public.sales s, naldo n where s.company_id = n.id and s.remaining_amount > 0.005) as vendas_com_saldo,
     (select count(*) from public.sale_items i
        join public.sales s on s.id = i.sale_id, naldo n
       where s.company_id = n.id) as itens,
@@ -55,6 +65,10 @@ select jsonb_build_object(
     'estoque_soma', (select d.estoque_soma - a.estoque_soma from antes a, depois d),
     'vendas', (select d.vendas - a.vendas from antes a, depois d),
     'vendas_soma', (select d.vendas_soma - a.vendas_soma from antes a, depois d),
+    'amount_paid_soma', (select d.amount_paid_soma - a.amount_paid_soma from antes a, depois d),
+    'saldo_pendente_soma', (select d.saldo_pendente_soma - a.saldo_pendente_soma from antes a, depois d),
+    'vendas_com_saldo', (select d.vendas_com_saldo - a.vendas_com_saldo from antes a, depois d),
+    'pagamentos_soma', (select d.pagamentos_soma - a.pagamentos_esperado_soma from antes a, depois d),
     'itens', (select d.itens - a.itens from antes a, depois d),
     'itens_soma', (select d.itens_soma - a.itens_soma from antes a, depois d),
     'caixas', (select d.caixas - a.caixas from antes a, depois d),

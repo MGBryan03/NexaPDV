@@ -1,7 +1,7 @@
 # Implantação oficial — migração incremental do legado (Bar do Naldo)
 
 Scripts da virada do Supabase oficial (`ynmigmkgvcdlzwhcoejn`, esquema
-legado de 7 tabelas) para o modelo atual (65 migrations), desenhados a
+legado de 7 tabelas) para o modelo atual (66 migrations), desenhados a
 partir do inventário somente leitura de 16/12/2026 e **testados sobre
 cópia isolada descartável** (PGlite local, sem projeto Supabase pago).
 Nada aqui foi aplicado no oficial. Procedimento geral: `docs/DEPLOYMENT.md` §4.
@@ -48,14 +48,16 @@ Decisões de Miguel (16/12/2026) + Relatório Final de Implantação v1.20
 | 01 | `01-export-backup.py` | Somente leitura no oficial (helper RO); pasta nova `backup-<timestamp>/` fora do git; `--final` exige operações congeladas + `--expected-file` do inventário do congelamento (4.3) |
 | 02 | `02-restore-legado.mjs` | Cópia local: restore fiel do backup (prova) |
 | 10 | `10-renomear-legado.sql` | Exige `implantacao.empresa_real_uuid` confirmado (4.5); grava snapshot de rollback (4.2); isola as 7 tabelas + todas as funções legadas em `legado_oficial` revogado, remove os triggers legados de signup (restauráveis) |
-| — | `../migrations/*.sql` (65, em ordem) | Sobre o `public` vazio. Nunca sobre o legado sem o passo 10 |
+| — | `../migrations/*.sql` (66, em ordem, como postgres) | Sobre o `public` vazio. Nunca sobre o legado sem o passo 10. O harness reprova se o total de arquivos ≠ 66 homologadas: migration nova exige atualizar a homologação antes da CI definitiva |
 | 20 | `20-dados-bar-do-naldo.sql` | Migra empresa/licença Essencial/perfil/caixa/produtos/estoque/vendas/itens/pagamentos preservando IDs e datas |
 | 30 | `30-provisionamento-superadmin.sql` | Exige `implantacao.empresa_real_uuid`; confere módulos do Essencial; concede personalização de comprovantes só ao Bar do Naldo (combinado no Essencial, `company_feature_concessions`); registra `platform_staff` do superadmin novo (UUID via `implantacao.superadmin_user_id`) |
 | 40 | `40-reconciliacao.sql` | Somente leitura: antes/depois, diferenças devem ser zero |
 | 50 | `50-finalizar-excluir-legado.sql` | **Posterior à janela** (7–14 dias após estabilidade, 4.1): derruba `legado_oficial`. Travas: confirmação + retenção atestada + lista exata de UUIDs de teste (4.5); sem qualquer uma, aborta |
 | 90 | `90-rollback-copia.sql` | Rollback funcional completo (4.2): tabelas, funções, trigger de cadastro, políticas, grants e RLS originais; exige cenário declarado (antes de novas operações × após reconciliar transações novas) |
 
-Executar 10–50 como **postgres** (SQL editor/psql). Nenhum trigger é
+Executar 10–50 como **postgres** (SQL editor/psql) — o passo 20
+verifica `session_user = 'postgres'` e aborta fora disso (7.3).
+Nenhum trigger é
 desabilitado: saldo de abertura entra pelo ledger
 (`apply_stock_movement_tx`), sessões históricas entram abertas e fecham
 depois dos movimentos, e os guards reconhecem a mutação confiável.
@@ -68,8 +70,20 @@ depois dos movimentos, e os guards reconhecem a mutação confiável.
   autorizado no ledger (`opening` exige entrada).
 - Custo histórico do item não existia no legado: usa o custo atual com
   `cost_source='estimated_current'`, `cost_is_estimated=true`.
-- Pagamento histórico: um por venda, `manual_registered`, não verificado
-  por provedor (legado não tinha conciliação).
+- Pagamento histórico: um por venda **com pagamento**,
+  `manual_registered`, não verificado por provedor (legado não tinha
+  conciliação). **Saldo histórico (7.3)**: `amount_paid` legado é
+  preservado; `remaining_amount`/`remaining_balance` =
+  `greatest(total - amount_paid, 0)`; pagamento `amount` = pago
+  aplicado (`amount_paid` limitado ao total quando há troco),
+  `amount_received` = `amount_paid` integral. Fiado integral
+  (`amount_paid = 0`) não ganha pagamento fictício — fica só o saldo,
+  consultável no Essencial; fiado **novo** continua recusado no
+  Essencial (guard de plano, provado no harness). O legado **não tem**
+  coluna `status` nem `remaining_amount` em `sales` (catálogo do
+  backup de 16/12/2026), por isso o status destino é `concluida` e o
+  saldo é derivado; se o backup final trouxer essas colunas, o passo
+  20 aborta para revisar o mapeamento em vez de forçar `concluida`.
 - Cliente da venda fica nos campos snapshot; nenhum cadastro de cliente
   é fabricado a partir de nome livre (Essencial não tem CRM).
 - `user_id` de vendas/caixas legado era nulo: atribuído ao proprietário.
@@ -81,19 +95,53 @@ depois dos movimentos, e os guards reconhecem a mutação confiável.
   existentes continuam no oficial (não são recriados); o backup serve
   para dados/esquema. Login real não é restaurável só deste backup.
 
+## Consulta pré-voo somente-leitura (sexta e congelamento de sábado)
+
+Antes da janela, no oficial **somente leitura** (ou sobre o backup
+final), conferir o saldo histórico que será importado — sem gravar
+nada, sem UUID no resultado compartilhado:
+
+```sql
+-- metodos de pagamento distintos e volume
+select payment_method, count(*) as vendas,
+       sum(total_amount) as total, sum(amount_paid) as pago
+from public.sales group by payment_method order by 2 desc;
+-- vendas com saldo pendente (fiado/parcial historico)
+select count(*) as vendas_com_saldo,
+       coalesce(sum(total_amount - amount_paid), 0) as saldo_pendente
+from public.sales where amount_paid < total_amount - 0.005;
+-- esquema: status/remaining_amount existem no legado? (esperado: nao)
+select column_name from information_schema.columns
+where table_schema = 'public' and table_name = 'sales'
+  and column_name in ('status', 'remaining_amount');
+```
+
+Se `vendas_com_saldo > 0`, o passo 40 tem de reconciliar
+`amount_paid_soma`/`saldo_pendente_soma`/`vendas_com_saldo` com
+diferença zero no sábado; saldo divergente = parar, não liberar.
+Se a terceira consulta retornar linhas, o passo 20 aborta de
+propósito: revisar o mapeamento de status/saldo antes da janela.
+
 ## Prova na cópia isolada (atualizada 16/12/2026, itens 4.1/4.2/4.3/4.5)
 
 `harness-copia.mjs` (requer `@electric-sql/pglite` numa pasta
 descartável, `NEXA_BACKUP_DIR` para o backup fora do git e
 `NEXA_EMPRESA_REAL_UUID` confirmado fora do git). Expectativas
 derivadas do manifesto/dados do backup — nenhuma contagem hardcoded.
-**36 verificações PASS**, incluindo:
+Verificações PASS incluindo (contagem atual na execução de sexta, com as 66 migrations):
 
 - Restore fiel e somas conferindo com o backup; passo 10 **recusa sem
   UUID confirmado** e é idempotente com ele; migrations sobre o
   `public` vazio; reconciliação com **diferenças zero**; só a empresa
   real no modelo novo e as de teste preservadas no legado; Essencial
   exato; sem política permissiva no `public` novo; RLS sem sessão = 0.
+- **Saldo histórico 7.3**: venda sintética fiado/parcial no legado
+  (total 100, pago 40) importa com `remaining_amount = 60` e
+  pagamento de 40, consultável pelo proprietário no Essencial via
+  RLS, reconciliação de saldo com diferença zero, e checkout fiado
+  **novo** do proprietário recusado pelo guard de plano (`crm`).
+  Provado também em cópia sintética sem backup real em 16/12/2026
+  (parcial, fiado integral sem pagamento fictício e troco).
 - Legado revogado de anon/authenticated/service_role durante a
   retenção; passo 50 **recusa sem travas e com lista de UUIDs
   divergente**, e só exclui com retenção atestada + lista exata

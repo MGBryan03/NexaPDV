@@ -21,7 +21,11 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { getCurrentCompanyId } from "@/integrations/supabase/client";
 import { usePermissions } from "@/hooks/usePermissions";
-import { resolveInvoiceDisplay, resolvePlanCardState } from "@/lib/subscription-state";
+import {
+  resolveInvoiceDisplay,
+  resolveLicenseState,
+  resolvePlanCardState,
+} from "@/lib/subscription-state";
 import {
   getSubscriptionDashboard,
   applyPromoCoupon,
@@ -125,10 +129,17 @@ function MinhaAssinaturaPage() {
     return Math.ceil(diff / (1000 * 60 * 60 * 24));
   }, [sub?.expires_at]);
 
+  // Estado efetivo canônico (mesma máquina do Superadmin/banco):
+  // badge, banners e cards não derivam cada um do status bruto.
+  const license = useMemo(() => (sub ? resolveLicenseState(sub) : null), [sub]);
+
   const isTrialActive = useMemo(() => {
-    if (!sub?.trial_ends_at) return false;
+    if (!sub?.trial_ends_at || !license) return false;
+    // Trial só é "avaliação ativa" com licença vigente em avaliação/
+    // ativa; suspensa/aguardando/vencida não exibe banner de trial.
+    if (license.effective !== "trialing" && license.effective !== "active") return false;
     return new Date(sub.trial_ends_at).getTime() > Date.now();
-  }, [sub?.trial_ends_at]);
+  }, [sub?.trial_ends_at, license]);
 
   async function handleApplyCoupon() {
     if (!data?.companyId) return;
@@ -207,7 +218,7 @@ function MinhaAssinaturaPage() {
         </div>
       )}
 
-      {daysRemaining !== null && daysRemaining <= 5 && daysRemaining >= 0 && (
+      {license?.isVigente && daysRemaining !== null && daysRemaining <= 5 && daysRemaining >= 0 && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 flex items-center gap-2.5 text-xs text-amber-300">
           <Clock className="h-4 w-4 shrink-0" />
           <span>
@@ -218,7 +229,7 @@ function MinhaAssinaturaPage() {
         </div>
       )}
 
-      {sub.status === "past_due" && (
+      {license?.effective === "grace_period" && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 flex items-center gap-2.5 text-xs text-rose-300">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>
@@ -237,15 +248,7 @@ function MinhaAssinaturaPage() {
           <div className="flex items-center gap-2">
             <CreditCard className="h-5 w-5 text-emerald-500" />
             <h1 className="text-xl font-bold tracking-tight">Minha Assinatura</h1>
-            <Badge variant={sub.status === "active" ? "default" : "destructive"}>
-              {sub.status === "active"
-                ? "Ativa"
-                : sub.status === "past_due"
-                  ? "Em Tolerância"
-                  : sub.status === "pending_activation"
-                    ? "Aguardando Ativação"
-                    : "Suspensa"}
-            </Badge>
+            {license && <Badge variant={license.variant}>{license.label}</Badge>}
           </div>
           <p className="text-xs text-muted-foreground mt-1">
             Plano atual: <strong className="uppercase">{sub.plan_code}</strong> • Ciclo:{" "}
@@ -274,6 +277,11 @@ function MinhaAssinaturaPage() {
           Renovação automática
         </label>
       </div>
+      {license?.divergence && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-300">
+          {license.divergence}
+        </div>
+      )}
       {isSuperadmin && (
         <div className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-3.5 text-xs text-sky-300">
           <strong>Visão superadmin:</strong> esta tela mostra a assinatura da empresa selecionada.
@@ -363,7 +371,9 @@ function MinhaAssinaturaPage() {
                 <div className="flex items-start justify-between gap-2">
                   <h2 className="text-base font-bold">{plan.name}</h2>
                   {isCurrent ? (
-                    <Badge variant="default">Plano Atual</Badge>
+                    <Badge variant={license?.isVigente ? "default" : "outline"}>
+                      {license?.isVigente ? "Plano Atual" : "Plano contratado"}
+                    </Badge>
                   ) : plan.badge ? (
                     <Badge variant="secondary">{plan.badge}</Badge>
                   ) : null}
@@ -465,9 +475,9 @@ function MinhaAssinaturaPage() {
                       {Number(inv.final_amount).toFixed(2).replace(".", ",")}
                       <Badge
                         variant={
-                          inv.status === "paid"
+                          display.kind === "paid"
                             ? "default"
-                            : inv.status === "overdue"
+                            : inv.status === "overdue" || display.kind === "unknown"
                               ? "destructive"
                               : "outline"
                         }

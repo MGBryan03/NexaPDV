@@ -196,13 +196,73 @@ antes de tocar produção. Ordem obrigatória:
 - [x] Exportar o esquema oficial — catálogo completo no backup lógico (fora do git)
 - [x] Realizar backup verdadeiro — lógico somente leitura 16/12/2026 com manifesto/checksums; repetir imediatamente antes da janela (sistema em uso) e sem hashes de senha
 - [x] Restaurar o backup em ambiente isolado — cópia descartável local (PGlite), contagens/somas conferidas
-- [x] Comparar os esquemas antigo e atualizado — legado 7 tabelas × 65 migrations
+- [x] Comparar os esquemas antigo e atualizado — legado 7 tabelas × 66 migrations
 - [x] Preparar migração incremental — `supabase/implantacao-oficial/` (Relatório Final v1.20: legado preservado isolado 7–14 dias, empresas de teste não importadas e exclusão só posterior com lista de UUIDs conferida; rollback funcional completo testado na cópia; backup sem contagens hardcoded; empresa real por UUID confirmado; Bar do Naldo no Essencial R$ 100/mês)
 - [x] Testar a migração sobre os dados isolados — harness da cópia verde, idempotente, rollback provado
 - [x] Reconciliar vendas, estoque, usuários e caixa — diferenças zero na cópia; repetir na janela com backup novo
 - [x] UUIDs conferidos contra o oficial somente leitura em 16/12/2026 — empresa real e 8 de teste batem com o arquivo privado fora do git (nenhum UUID no repo); reconferir contra o backup final do congelamento no sábado
 - [x] Auth oficial corrigido em 16/12/2026 (autorizado pelo responsável) — `site_url=https://nexapdv.tech`, redirects `https://nexapdv.tech/**` e `https://www.nexapdv.tech/**`, confirmado por releitura; antes era `http://localhost:3000` com allow-list vazia ("esqueci a senha" quebrado)
-- [ ] Backup do painel/PITR — verificado em 16/12/2026: nenhum backup diário listado e PITR desligado; PITR é add-on pago (a partir de US$ 100/mês por 7 dias) e NÃO foi ativado sem decisão do responsável. Até lá, a proteção é o backup lógico validado + backup final do congelamento
+- [x] Backup do painel/PITR — **decisão de Miguel em 16/12/2026: não contratar o PITR** (add-on a partir de US$ 100/mês por 7 dias; nenhum backup diário listado no painel e PITR desligado). **RPO aceito**: até o último backup lógico válido — na janela, o backup final do congelamento; pós-virada, até 6h com o backup próprio especificado em `docs/BACKUP-AUTOMATICO-POS-VIRADA.md` (check-in terça 22/12/2026). **Gatilhos de reavaliação do PITR**: segundo cliente pagante, receita recorrente que cubra o add-on sem apertar o caixa, exigência contratual/compliance de cliente, incidente com perda de dados, ou volume de vendas/dia em que perder até 6h seja inaceitável. Reavaliar nesses gatilhos, não por calendário vago.
+
+#### Recuperação sem PITR — cenários (7.1/7.4, PDF de consolidação)
+
+**Backup lógico ≠ cópia integral do projeto.** O backup lógico
+(exportação somente leitura + manifesto/checksums) cobre esquema e
+dados das tabelas exportadas; **não** contém hashes de senha do Auth,
+binários do Storage, segredos/variáveis, Edge Functions publicadas,
+agendamentos Cron, configurações do painel nem DNS. Cada cenário
+abaixo diz o que volta, o que não volta e o RPO real — sem prometer
+restauração que o backup não sustenta.
+
+| Cenário | Fonte de recuperação | O que volta | O que NÃO volta / ação manual | RPO aceito |
+|---|---|---|---|---|
+| Falha na janela antes de novas operações | Legado isolado + snapshot do passo 10 (rollback 90) | Tabelas, funções, trigger de cadastro, políticas/grants/RLS legados | Edge/Cron/DNS voltam pelo roteiro de rollback (abaixo); senhas novas já trocadas continuam valendo | Zero (congelado) |
+| Falha após novas vendas no sistema novo | Reconciliação das transações novas + legado isolado | Legado + vendas novas preservadas/reconciliadas | Nunca restaurar backup por cima apagando operação legítima | Zero para o reconciliado |
+| Corrupção/exclusão acidental de dados pós-virada | Último backup lógico válido (próprio, 6h) restaurado em ambiente isolado e reconciliado | Dados até o backup | Operações entre o backup e o incidente: reconciliar por comprovantes/caixa, não inventar | Até 6h |
+| Perda do projeto Supabase oficial | Backup lógico fora do projeto + repo (migrations/Edge) + cofre de segredos | Esquema/dados exportados em projeto novo | Hashes de senha (redefinir senhas), Storage (só o inventariado/copiado), segredos (repor do cofre), Cron/Edge (republicar), DNS/Auth URLs (reconfigurar) | Até 6h (dados); maior para o manual |
+| Perda da VPS/Hostinger | Snapshot da VPS (sexta) + artefato com hash + Caddyfile/unit versionados | Frontend novo em VPS nova | DNS reapontado; banco Supabase não é afetado | Zero (banco fora da VPS) |
+| Segredo vazado/credencial comprometida | Troca de credenciais + revogação de sessões | Acesso com credenciais novas | Sessões antigas revogadas; investigar `saas_system_logs` | — |
+
+- **Storage**: inventariar buckets/objetos na **sexta** e de novo no
+  **congelamento de sábado** (contagem e tamanho por bucket, sem
+  baixar binário para o git). Se houver objetos (logos, comprovantes,
+  certificados), copiar para fora do projeto antes da virada e
+  registrar hashes; bucket vazio também se registra como fato. O
+  backup lógico de tabelas não substitui essa cópia.
+- **Rollback Cron/Outbox/Edge**: ao voltar ao legado, (1) desabilitar
+  as Edge Functions novas no oficial (remover/despublicar as 4, ou
+  trocar os segredos para invalidar chamadas), (2)
+  `select cron.unschedule(jobid) from cron.job where jobname = 'nexapdv-outbox-processor';`
+  e conferir `cron.job` sem jobs do sistema novo, (3) drenar a
+  outbox: listar pendentes, processar o que for legítimo ou marcar
+  para reconciliação manual — nunca apagar pendência sem registro.
+  Frontend legado contra banco novo (ou o inverso) continua proibido.
+- **Histórico de migrations do oficial**: hoje 0 registradas
+  (integração GitHub falhou sem aplicar). Pós-virada, registrar as
+  **66 migrations como aplicadas** no histórico do projeto
+  (`supabase_migrations.schema_migrations`, via CLI `migration repair`
+  ou registro equivalente conferido no painel) para nenhuma
+  ferramenta tentar reaplicá-las; a aplicação em si continua sendo
+  pelos scripts homologados em ordem como postgres, nunca `db push`
+  sobre o legado. Em rollback ao legado, **limpar esse registro**
+  (voltar a 0) junto com o rollback funcional, para o histórico não
+  afirmar um esquema que não está lá.
+- **Auth no rollback**: senhas novas trocadas na janela **continuam
+  valendo** (rollback de banco não restaura hashes antigos — o backup
+  lógico nem os contém); comunicar ao Naldo que o login novo segue o
+  mesmo. No congelamento, **revogar sessões** ativas
+  (`auth.sessions`/refresh tokens dos usuários afetados ou sign-out
+  global pelo painel) para ninguém operar com sessão antiga durante
+  a troca, e repetir a revogação se houver rollback.
+- **Liberação pós-DNS**: só liberar para o Naldo depois de
+  **≥ 2× o TTL** vigente desde o apontamento (TTL baixado a 300s na
+  sexta ⇒ aguardar ≥ 10 min), com **resolução externa conferida**
+  (resolvedor público/fora da VPS mostrando o destino novo para apex
+  e `www`), HTTPS válido, `www` → apex e `/api/health` 200 pelo
+  domínio. Da troca de DNS (T0 do apontamento) até a liberação, o
+  Caddy serve **página de manutenção** para o tráfego do cliente
+  (o atalho do Naldo não pode cair em sistema meio-migrado); a
+  manutenção só sai no ponto de decisão verde.
 
 ### C — Hostinger e distribuição (operacional, pendente)
 

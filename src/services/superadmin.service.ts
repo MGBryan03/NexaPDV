@@ -1,7 +1,18 @@
 import { supabase } from "@/integrations/supabase/client";
 import { planCatalogEntry } from "@/lib/commercial-catalog";
+import {
+  normalizeSubscriptionStatus,
+  type CanonicalSubscriptionStatus,
+} from "@/lib/subscription-state";
 
-export type SubscriptionStatus = "pending_activation" | "active" | "past_due" | "suspended";
+/**
+ * Status bruto canônico gravável em saas_subscriptions.status.
+ * "trialing" só é preservado quando já é o estado atual da empresa;
+ * o formulário não o oferece como troca. Valores fora deste conjunto
+ * (legado/desconhecido) chegam como string bruta em SaasCompanyRow e
+ * são exibidos como desconhecidos — nunca convertidos em silêncio.
+ */
+export type SubscriptionStatus = CanonicalSubscriptionStatus;
 
 export interface SaasCompanyRow {
   id: string;
@@ -10,8 +21,12 @@ export interface SaasCompanyRow {
   plan_code: string;
   plan_name: string;
   monthly_price: number;
-  status: SubscriptionStatus;
+  /** Status bruto do banco; derivar exibição via resolveLicenseState. */
+  status: string;
   expires_at: string | null;
+  trial_ends_at?: string | null;
+  grace_until?: string | null;
+  grace_period_days?: number | null;
   notes: string | null;
   owner_name: string | null;
   owner_document: string | null;
@@ -128,6 +143,15 @@ export async function updateSaasSubscription(params: {
   ownerEmail?: string;
   contractAddress?: string;
 }): Promise<void> {
+  if (
+    !normalizeSubscriptionStatus(params.status) ||
+    params.status !== normalizeSubscriptionStatus(params.status)
+  ) {
+    throw new Error(
+      `Status de licença fora do conjunto canônico: "${params.status}". ` +
+        "Escolha Ativo, Aguardando ativação, Inadimplente ou Suspenso.",
+    );
+  }
   const { error } = await supabase.rpc("superadmin_update_subscription", {
     _company_id: params.companyId,
     _status: params.status,

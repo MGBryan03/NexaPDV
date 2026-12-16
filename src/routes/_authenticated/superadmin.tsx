@@ -48,6 +48,11 @@ import {
   startAdminTotpEnrollment,
   verifyAdminTotpCode,
 } from "@/services/superadmin.service";
+import {
+  normalizeSubscriptionStatus,
+  resolveLicenseState,
+  summarizeLicenseStates,
+} from "@/lib/subscription-state";
 
 export const Route = createFileRoute("/_authenticated/superadmin")({
   component: SuperAdminPage,
@@ -56,15 +61,18 @@ export const Route = createFileRoute("/_authenticated/superadmin")({
 type AdminTab =
   "companies" | "plans" | "billing" | "tickets" | "announcements" | "monitoring" | "audit";
 
-const STATUS_BADGE: Record<
-  SubscriptionStatus,
-  { label: string; variant: "default" | "secondary" | "destructive" | "outline" }
-> = {
-  active: { label: "Ativo", variant: "default" },
-  pending_activation: { label: "Pendente", variant: "outline" },
-  past_due: { label: "Inadimplente", variant: "destructive" },
-  suspended: { label: "Suspenso", variant: "secondary" },
-};
+// Badge/filtro/contadores/formulário derivam TODOS de
+// resolveLicenseState (src/lib/subscription-state), a máquina
+// canônica que espelha get_company_license_state no banco. Sem
+// fallback local: status fora do enum aparece como desconhecido,
+// nunca como "Pendente" na lista e "Ativo" no formulário (print
+// 16/12/2026).
+const EDITABLE_STATUS_OPTIONS: Array<{ value: SubscriptionStatus; label: string }> = [
+  { value: "active", label: "Ativo" },
+  { value: "pending_activation", label: "Aguardando ativação" },
+  { value: "past_due", label: "Inadimplente" },
+  { value: "suspended", label: "Suspenso" },
+];
 
 function SuperAdminPage() {
   const qc = useQueryClient();
@@ -183,21 +191,12 @@ function SuperAdminPage() {
   const logs = overview?.logs || [];
   const audits = overview?.audits || [];
 
-  const stats = useMemo(() => {
-    return {
-      total: companies.length,
-      active: companies.filter((c) => c.status === "active").length,
-      pending: companies.filter((c) => c.status === "pending_activation").length,
-      suspendedOrPastDue: companies.filter(
-        (c) => c.status === "suspended" || c.status === "past_due",
-      ).length,
-    };
-  }, [companies]);
+  const stats = useMemo(() => summarizeLicenseStates(companies), [companies]);
 
   const filteredCompanies = useMemo(() => {
     const term = search.trim().toLowerCase();
     return companies.filter((c) => {
-      if (statusFilter !== "all" && c.status !== statusFilter) return false;
+      if (statusFilter !== "all" && resolveLicenseState(c).effective !== statusFilter) return false;
       if (!term) return true;
       return (
         c.name.toLowerCase().includes(term) ||
@@ -208,7 +207,10 @@ function SuperAdminPage() {
   }, [companies, search, statusFilter]);
 
   const [selectedCompany, setSelectedCompany] = useState<SaasCompanyRow | null>(null);
-  const [editStatus, setEditStatus] = useState<SubscriptionStatus>("active");
+  // Rascunho do status bruto: pode ser o valor atual fora das opções
+  // editáveis (trialing/desconhecido) para o <select> exibir o estado
+  // real em vez da primeira opção ("Ativo").
+  const [editStatus, setEditStatus] = useState<string>("active");
   const [editPlan, setEditPlan] = useState("essencial");
   const [editSegment, setEditSegment] = useState<BusinessSegmentId>("general_retail");
   const [editExpiresAt, setEditExpiresAt] = useState("");
@@ -344,7 +346,12 @@ function SuperAdminPage() {
 
   function openManageCompany(c: SaasCompanyRow) {
     setSelectedCompany(c);
-    setEditStatus(c.status);
+    setEditStatus(
+      normalizeSubscriptionStatus(c.status) ??
+        String(c.status ?? "")
+          .trim()
+          .toLowerCase(),
+    );
     setEditPlan(c.plan_code || "essencial");
     setEditSegment(
       (c as SaasCompanyRow & { business_segment?: BusinessSegmentId }).business_segment ||
@@ -374,11 +381,20 @@ function SuperAdminPage() {
 
   async function handleSaveCompanyLicense() {
     if (!selectedCompany) return;
+    if (
+      !normalizeSubscriptionStatus(editStatus) ||
+      editStatus !== normalizeSubscriptionStatus(editStatus)
+    ) {
+      return toast.error(
+        `Status atual "${editStatus || "(vazio)"}" está fora do conjunto canônico. ` +
+          "Escolha Ativo, Aguardando ativação, Inadimplente ou Suspenso antes de salvar.",
+      );
+    }
     setActionBusy(true);
     try {
       await updateSaasSubscription({
         companyId: selectedCompany.id,
-        status: editStatus,
+        status: editStatus as SubscriptionStatus,
         planCode: editPlan,
         expiresAt: editExpiresAt ? `${editExpiresAt}T23:59:59Z` : null,
         notes: editNotes,
@@ -536,6 +552,19 @@ function SuperAdminPage() {
       ) || null
     );
   }, [overview?.support_sessions, selectedCompany]);
+
+  // Linha viva da empresa aberta: se a lista refizer a busca, o
+  // estado salvo exibido no formulário acompanha a lista; o
+  // rascunho (editStatus/editPlan) só muda ao salvar.
+  const liveSelectedCompany = selectedCompany
+    ? (companies.find((c) => c.id === selectedCompany.id) ?? selectedCompany)
+    : null;
+  const selectedLicense = liveSelectedCompany ? resolveLicenseState(liveSelectedCompany) : null;
+  const licenseDraftDirty = Boolean(
+    liveSelectedCompany &&
+    (editStatus !== (selectedLicense?.normalizedStatus ?? selectedLicense?.rawStatus) ||
+      editPlan !== (liveSelectedCompany.plan_code || "essencial")),
+  );
 
   if (isLoading) {
     return (
@@ -718,17 +747,24 @@ function SuperAdminPage() {
             >
               <option value="all">Todos os status</option>
               <option value="active">Ativo</option>
-              <option value="pending_activation">Pendente</option>
-              <option value="past_due">Inadimplente</option>
+              <option value="trialing">Em avaliação</option>
+              <option value="pending_activation">Aguardando ativação</option>
+              <option value="grace_period">Em tolerância</option>
+              <option value="expired">Vencido</option>
               <option value="suspended">Suspenso</option>
+              <option value="unknown">Status desconhecido</option>
             </select>
           </div>
 
           {selectedCompany && (
             <div className="p-4 bg-muted/40 space-y-3 border-b">
               <div className="flex items-center justify-between">
-                <div className="font-bold text-sm">
+                <div className="font-bold text-sm flex flex-wrap items-center gap-2">
                   Administrar Estabelecimento: {selectedCompany.name}
+                  {selectedLicense && (
+                    <Badge variant={selectedLicense.variant}>{selectedLicense.label}</Badge>
+                  )}
+                  {licenseDraftDirty && <Badge variant="outline">Alterações não salvas</Badge>}
                 </div>
                 <Button size="sm" variant="ghost" onClick={() => setSelectedCompany(null)}>
                   Fechar
@@ -741,13 +777,32 @@ function SuperAdminPage() {
                   <select
                     className="w-full rounded-md border bg-background px-2.5 py-2 text-xs"
                     value={editStatus}
-                    onChange={(e) => setEditStatus(e.target.value as SubscriptionStatus)}
+                    onChange={(e) => setEditStatus(e.target.value)}
                   >
-                    <option value="active">Ativo</option>
-                    <option value="pending_activation">Aguardando Ativação</option>
-                    <option value="past_due">Inadimplente</option>
-                    <option value="suspended">Suspenso</option>
+                    {!EDITABLE_STATUS_OPTIONS.some((o) => o.value === editStatus) && (
+                      <option value={editStatus} disabled={editStatus !== "trialing"}>
+                        {editStatus === "trialing"
+                          ? "Em avaliação (atual)"
+                          : `Status desconhecido: ${editStatus || "(vazio)"} — escolha um status canônico`}
+                      </option>
+                    )}
+                    {EDITABLE_STATUS_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
                   </select>
+                  {selectedLicense?.divergence && (
+                    <div className="mt-1 text-[11px] text-amber-400">
+                      {selectedLicense.divergence}
+                    </div>
+                  )}
+                  {licenseDraftDirty && (
+                    <div className="mt-1 text-[11px] text-muted-foreground">
+                      Rascunho não salvo: a lista abaixo mostra o estado salvo (
+                      {selectedLicense?.label}) até clicar em Salvar.
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -757,6 +812,11 @@ function SuperAdminPage() {
                     value={editPlan}
                     onChange={(e) => setEditPlan(e.target.value)}
                   >
+                    {!plans.some((p) => p.code === editPlan) && (
+                      <option value={editPlan}>
+                        {editPlan} (plano atual, fora da lista ativa)
+                      </option>
+                    )}
                     {plans.map((p) => (
                       <option key={p.code} value={p.code}>
                         {p.name} — R$ {Number(p.monthly_price).toFixed(2)}/mês
@@ -784,6 +844,9 @@ function SuperAdminPage() {
                       value={editSegment}
                       onChange={(e) => setEditSegment(e.target.value as BusinessSegmentId)}
                     >
+                      {!BUSINESS_SEGMENT_LIST.some((seg) => seg.id === editSegment) && (
+                        <option value={editSegment}>{editSegment} (segmento atual)</option>
+                      )}
                       {BUSINESS_SEGMENT_LIST.map((seg) => (
                         <option key={seg.id} value={seg.id}>
                           {seg.label}
@@ -993,13 +1056,13 @@ function SuperAdminPage() {
             <div className="p-6 text-center text-muted-foreground">Nenhuma empresa encontrada.</div>
           ) : (
             filteredCompanies.map((c) => {
-              const badge = STATUS_BADGE[c.status] || STATUS_BADGE.pending_activation;
+              const license = resolveLicenseState(c);
               return (
                 <div key={c.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="font-bold text-sm flex items-center gap-2">
                       {c.name}
-                      <Badge variant={badge.variant}>{badge.label}</Badge>
+                      <Badge variant={license.variant}>{license.label}</Badge>
                     </div>
                     <div className="text-muted-foreground mt-0.5">
                       Plano: <strong>{c.plan_name}</strong> • Usuários: {c.members_count} • Vendas:{" "}
@@ -1214,16 +1277,16 @@ function SuperAdminPage() {
       {/* ABA: DADOS BANCÁRIOS & CHAVE PIX DO SAAS */}
       {tab === "billing" && currentBilling && (
         <div className="space-y-4 text-xs">
-          {/* Fila de Pagamentos PIX Aguardando Aprovação */}
+          {/* Fila de Pagamentos Aguardando Aprovação */}
           <div className="rounded-xl border bg-card p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <div className="font-bold text-sm">Pagamentos PIX Aguardando Aprovação</div>
+                <div className="font-bold text-sm">Pagamentos Aguardando Aprovação</div>
                 <div className="text-muted-foreground">
                   Confira o recebimento no seu banco antes de liberar o plano da empresa.
                 </div>
               </div>
-              <Badge variant="outline">{pendingInvoices.length} pendente(s)</Badge>
+              <Badge variant="outline">{pendingInvoices.length} aguardando</Badge>
             </div>
 
             {pendingInvoices.length === 0 ? (

@@ -113,7 +113,8 @@ export interface PlanFeatureCard {
 export interface CompanySubscriptionDetails {
   company_id: string;
   plan_code: string;
-  status: "pending_activation" | "active" | "past_due" | "suspended";
+  /** Status bruto; exibição deriva de resolveLicenseState. */
+  status: string;
   billing_cycle: "monthly" | "yearly";
   auto_renew: boolean;
   expires_at: string | null;
@@ -130,7 +131,7 @@ export interface SaasInvoiceRow {
   amount: number;
   discount_amount: number;
   final_amount: number;
-  status: "pending" | "paid" | "overdue" | "refunded";
+  status: "pending" | "paid" | "overdue" | "refunded" | "awaiting_approval";
   payment_method: string;
   due_date: string;
   paid_at: string | null;

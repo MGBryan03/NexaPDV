@@ -130,7 +130,15 @@ históricos sem correção homologada dentro da janela.
    restaurar o legado integral. Cenário B (após novas vendas):
    preservar/reconciliar as transações novas antes de recuperar;
    nunca restaurar backup por cima.
-5. Comunicar o cliente com o texto de rollback, registrar motivo,
+5. **Cron/Outbox/Edge no rollback**: desabilitar as 4 Edge Functions
+   novas no oficial (despublicar ou invalidar segredos),
+   `cron.unschedule` do job `nexapdv-outbox-processor` conferindo
+   `cron.job` limpo, e drenar a outbox (processar o legítimo ou
+   registrar pendências para reconciliação — nunca apagar sem
+   registro). Limpar o registro das 66 migrations do histórico
+   oficial (voltar a 0) e revogar sessões Auth; as senhas novas
+   continuam valendo e o Naldo é avisado disso.
+6. Comunicar o cliente com o texto de rollback, registrar motivo,
    horários e reconciliação; nova janela só após causa corrigida e
    re-homologada sobre cópia.
 
@@ -200,7 +208,7 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
 | Cenário de rollback, se houver (A/B)   |       |
 | Decisão final e comunicação ao Naldo   |       |
 
-### Sexta 18/12/2026 — preparação (11)
+### Sexta 18/12/2026 — preparação (11 + 11a–11e)
 
 - [ ] 1. Commit definitivo registrado e CI verde desse commit.
 - [ ] 2. UUID da empresa real confirmado manualmente (arquivo privado
@@ -227,8 +235,28 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
       real na segunda; contato confirmado.
 - [ ] 11. Plano de congelamento definido, incluindo integrações que
       escrevem; responsáveis e horários registrados.
+- [ ] 11a. **Auth (sexta)**: `site_url`/redirects oficiais conferidos
+      no painel, plano de revogação de sessões no congelamento e
+      senhas novas preparadas fora de chat/git; lembrar que, em
+      rollback, as senhas novas continuam valendo (DEPLOYMENT §7B).
+- [ ] 11b. **Storage (sexta)**: inventário de buckets/objetos do
+      oficial (contagem e tamanho por bucket; vazio também se
+      registra) e cópia externa do que existir, com hashes — o
+      backup lógico de tabelas não contém binários.
+- [ ] 11c. **Homologação às 66 migrations**: harness da cópia verde
+      com o total de arquivos = 66 homologadas (incl. caso sintético
+      de saldo histórico 7.3) **antes** de fechar o commit da CI
+      definitiva; migration nova depois disso reabre a homologação.
+- [ ] 11d. **CI definitiva (sexta)**: CI verde do commit definitivo
+      registrada (run + commit no registro da janela); build oficial
+      só desse commit, hash do artefato anotado.
+- [ ] 11e. **Pré-voo de saldo (sexta, somente leitura)**: consulta do
+      README de `supabase/implantacao-oficial/` executada —
+      `payment_method` distintos, vendas com `amount_paid < total` e
+      saldo pendente, ausência de `status`/`remaining_amount` no
+      legado; resultado registrado sem UUIDs.
 
-### Sábado 19/12/2026 — virada, bar fechado (20)
+### Sábado 19/12/2026 — virada, bar fechado (20 + 21a–21d)
 
 - [ ] 12. T0 registrado; operação congelada (incl. integrações).
 - [ ] 13. Inventário do congelamento gerado (contagens atuais).
@@ -238,18 +266,35 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
 - [ ] 16. UUID real reconferido contra o backup final.
 - [ ] 17. Passo 10 com UUID confirmado (legado isolado + snapshot
       de rollback gravado).
-- [ ] 18. Migrations aplicadas em ordem (nunca `db push`).
+- [ ] 18. **66 migrations em ordem, como postgres**, sobre o `public` vazio (nunca `db push` sobre o legado); contagem conferida arquivo a arquivo.
 - [ ] 19. Passo 20: dados do Bar do Naldo no Essencial.
 - [ ] 20. Passo 30: superadmin oficial novo; `platform_staff` único.
-- [ ] 21. Passo 40: reconciliação com diferenças zero, registrada.
+- [ ] 21. Passo 40: reconciliação com diferenças zero — incluindo
+      `amount_paid_soma`, `saldo_pendente_soma` e `vendas_com_saldo`
+      (7.3) — registrada; saldo divergente = não liberar.
+- [ ] 21a. **Hashes explícitos (sábado)**: SHA-256 do backup final,
+      do artefato oficial deployado e do Caddyfile/unit conferidos
+      contra os registrados na sexta e anotados no registro da
+      janela; divergência = parar.
+- [ ] 21b. **Storage no congelamento**: inventário repetido e
+      conferido contra o de sexta; objetos novos copiados com hash.
+- [ ] 21c. **Auth no congelamento**: sessões ativas revogadas antes
+      da troca; login novo do Naldo e do superadmin testados só na
+      validação pós-virada.
+- [ ] 21d. **Histórico de migrations**: pós-virada, registrar as 66
+      como aplicadas no histórico do oficial (nenhuma ferramenta pode
+      tentar reaplicar); em rollback, limpar o registro (voltar a 0).
 - [ ] 22. Legado preservado e revogado; passo 50 **não** executado;
       empresas de teste fora do modelo novo, nada excluído.
 - [ ] 23. Edge Functions publicadas; segredos oficiais por nome.
 - [ ] 24. Outbox agendada e HTTP 200 conferido.
 - [ ] 25. Deploy na VPS com o artefato **oficial** de hash
       conferido (nunca o de homologação); restart OK.
-- [ ] 26. DNS apontado para a VPS só agora (T+40); HTTPS no
-      domínio, `www` → apex, `/api/health` 200.
+- [ ] 26. DNS apontado para a VPS só agora (T+40), com **página de
+      manutenção no Caddy** do apontamento até a liberação; HTTPS no
+      domínio, `www` → apex, `/api/health` 200. Liberação só após
+      **≥ 2× o TTL** (300s ⇒ ≥ 10 min) e **resolução externa**
+      conferida (apex e `www` no destino novo fora da VPS).
 - [ ] 27. Smoke login superadmin.
 - [ ] 28. Login do Naldo: menu só Essencial, fiscal invisível.
 - [ ] 29. Abertura de caixa + venda de teste controlada +

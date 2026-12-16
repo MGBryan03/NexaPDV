@@ -1,9 +1,13 @@
 -- Implantacao oficial NexaPDV - passo 20: migrar os dados do Bar do Naldo.
 --
--- Pre-requisitos: passo 10 executado e as 65 migrations de
+-- Pre-requisitos: passo 10 executado e as 66 migrations de
 -- supabase/migrations aplicadas nesta ordem sobre o public vazio
 -- (testado na copia isolada; nunca aplicar as migrations sobre o legado
--- sem o passo 10). Executar como postgres. Nenhum trigger e desabilitado:
+-- sem o passo 10). Executar como postgres (pre-condicao verificada
+-- abaixo: session_user = 'postgres'; e esse contexto, sem auth.uid(),
+-- que o guard de plano reconhece como importacao historica confiavel --
+-- venda fiado NOVA do Essencial continua recusada para authenticated).
+-- Nenhum trigger e desabilitado:
 -- estoque de abertura entra por apply_stock_movement_tx (ledger), como
 -- manda o guard 38.2.
 --
@@ -21,6 +25,27 @@ do $$
 declare
   v_count integer;
 begin
+  -- 7.3 (PDF de consolidacao): importacao historica so como postgres.
+  -- Sem isso, venda historica com saldo pendente (fiado/parcial) seria
+  -- recusada pelo guard de plano do Essencial -- ou pior, importada
+  -- zerando o saldo. Falha fechada, antes de gravar qualquer coisa.
+  if session_user <> 'postgres' then
+    raise exception 'Passo 20 exige session_user=postgres (atual: %); nao importar historico como authenticated/service_role', session_user;
+  end if;
+  -- Esquema legado conferido no backup/catalogo (16/12/2026):
+  -- legado_oficial.sales NAO tem coluna status nem remaining_amount
+  -- (colunas: id, total_amount, amount_paid, discount, payment_method,
+  -- created_at, cash_session_id, company_id, customer_name,
+  -- customer_address, customer_phone). Por isso o status destino e
+  -- 'concluida' (unico fato conhecido: venda registrada no legado) e o
+  -- saldo e derivado de total_amount - amount_paid. Se o backup final
+  -- do congelamento trouxer status/remaining_amount, NAO forcar
+  -- 'concluida' nem derivar por cima: abortar e revisar o mapeamento.
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'legado_oficial' and table_name = 'sales'
+                and column_name in ('status', 'remaining_amount')) then
+    raise exception 'Legado sales com status/remaining_amount: revisar mapeamento 7.3 antes de importar (nao forcar concluida)';
+  end if;
   -- Empresas de teste tem o mesmo nome; a real vem da view do passo 10, que so expoe o UUID confirmado manualmente (4.5), nao nome+volume
   -- (maior volume de vendas, sem empate).
   select count(*) into v_count from legado_oficial.empresa_real;
@@ -158,11 +183,15 @@ end $$;
 
 -- 9. Vendas (mesmos IDs e datas; numero sequencial por ordem cronologica;
 --    cliente preservado nos campos snapshot da venda, sem fabricar
---    cadastro de cliente a partir de nome livre) ------------------------------
+--    cadastro de cliente a partir de nome livre; amount_paid legado
+--    preservado e remaining_amount/remaining_balance =
+--    greatest(total - amount_paid, 0) -- saldo fiado/parcial historico
+--    consultavel no Essencial, sem liberar fiado novo) ----------------------
 insert into public.sales
   (id, number, company_id, session_id, cash_session_id, user_id,
    subtotal, discount, total, total_amount, payment_method, amount_paid,
-   change_amount, customer_name, customer_address, customer_phone,
+   change_amount, remaining_amount, remaining_balance,
+   customer_name, customer_address, customer_phone,
    status, created_at)
 select s.id,
        row_number() over (order by s.created_at, s.id),
@@ -172,6 +201,9 @@ select s.id,
        s.total_amount + coalesce(s.discount, 0), coalesce(s.discount, 0),
        s.total_amount, s.total_amount, s.payment_method, s.amount_paid,
        greatest(s.amount_paid - s.total_amount, 0),
+       -- 7.3: saldo historico preservado (fiado/parcial nao vira quitado).
+       greatest(s.total_amount - s.amount_paid, 0),
+       greatest(s.total_amount - s.amount_paid, 0),
        s.customer_name, s.customer_address, s.customer_phone,
        'concluida', s.created_at
 from legado_oficial.sales s
@@ -195,17 +227,25 @@ join public.sales s on s.id = i.sale_id
 join legado_oficial.products p on p.id = i.product_id
 on conflict (id) do nothing;
 
--- 11. Pagamento historico: um por venda, manual, nao verificado por
---     provedor (o legado nao tinha conciliacao) -------------------------------
+-- 11. Pagamento historico: um por venda COM pagamento, manual, nao
+--     verificado por provedor (o legado nao tinha conciliacao).
+--     7.3: amount = valor efetivamente pago aplicado a venda
+--     (amount_paid legado, limitado ao total quando houve troco);
+--     amount_received = amount_paid integral (inclui o troco);
+--     change_amount = excedente. Venda fiado integral
+--     (amount_paid = 0) NAO ganha pagamento ficticio: fica so o saldo
+--     em remaining_amount. Pagamento parcial mantem
+--     amount = amount_paid e o restante em remaining_amount. --------------
 insert into public.sale_payments
   (company_id, sale_id, payment_method, method, amount, amount_received,
    change_amount, status, capture_mode, verified_by_provider, created_at)
 select s.company_id, s.id, s.payment_method, s.payment_method,
-       s.total_amount, s.amount_paid,
+       least(s.amount_paid, s.total_amount), s.amount_paid,
        greatest(s.amount_paid - s.total_amount, 0),
        'manual_registered', 'manual', false, s.created_at
 from public.sales s
 join legado_oficial.empresa_real c on c.id = s.company_id
-where not exists (
-  select 1 from public.sale_payments sp where sp.sale_id = s.id
-);
+where s.amount_paid > 0
+  and not exists (
+    select 1 from public.sale_payments sp where sp.sale_id = s.id
+  );

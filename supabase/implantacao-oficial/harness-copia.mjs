@@ -12,7 +12,10 @@
 //      legado revogado de anon/authenticated/service_role;
 //   6. passo 50 RECUSA sem as travas (nao roda por acidente na janela)
 //      e so exclui com retencao atestada + lista exata de UUIDs (4.1/4.5);
-//   7. rollback funcional completo (4.2, segunda copia): estrutura
+//   7. saldo historico 7.3: venda sintetica fiado/parcial no legado
+//      importa com remaining_amount preservado e consultavel no
+//      Essencial; fiado NOVO via checkout do proprietario e recusado;
+//   8. rollback funcional completo (4.2, segunda copia): estrutura
 //      (tabelas/funcoes/trigger de cadastro/politicas/grants/RLS),
 //      auth.users preservado, RPCs legadas executaveis, abertura de
 //      caixa, venda legada, ajuste de estoque e permissoes reais.
@@ -106,11 +109,17 @@ async function freshCopy() {
   const counts = await restoreLegacy(db, BACKUP);
   return { db, counts };
 }
+// Total homologado para a janela: se uma migration nova entrar, o
+// harness reprova de proposito -- atualizar a homologacao (e este
+// numero) antes da CI definitiva, nunca aplicar a mais no oficial.
+const EXPECTED_MIGRATIONS = 66;
 async function applyMigrations(db) {
   const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort();
   for (const f of files) await db.exec(readFileSync(join(MIGRATIONS, f), "utf8"));
   return files.length;
 }
+const migrationFileCount = () =>
+  readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).length;
 async function expectRefusal(db, label, fn) {
   try {
     await fn();
@@ -153,7 +162,11 @@ const setRealUuid = (db) =>
   check("passo 10 idempotente com UUID confirmado", true);
 
   const nMig = await applyMigrations(db);
-  check(`migrations aplicadas sobre public vazio (${nMig})`, nMig > 0);
+  check(
+    `migrations aplicadas = total de arquivos = ${EXPECTED_MIGRATIONS} homologadas`,
+    nMig === migrationFileCount() && nMig === EXPECTED_MIGRATIONS,
+    `aplicadas=${nMig} arquivos=${migrationFileCount()}`,
+  );
 
   await db.exec(sqlFile("20-dados-bar-do-naldo.sql"));
   const fakeAdmin = "00000000-0000-4000-8000-000000000001";
@@ -199,9 +212,13 @@ const setRealUuid = (db) =>
   );
   check("sem politica permissiva no public novo", num(rec1.politicas_permissivas_public) === 0);
   check(
-    "pagamentos historicos = vendas e soma confere",
-    num(rec1.depois_novo.pagamentos) === num(rec1.depois_novo.vendas) &&
-      approx(rec1.depois_novo.pagamentos_soma, rec1.depois_novo.vendas_soma),
+    "pagamentos historicos = vendas com pagamento e soma = pago aplicado (7.3)",
+    num(rec1.depois_novo.pagamentos) ===
+      realSales.filter((x) => Number(x.amount_paid) > 0).length &&
+      approx(rec1.depois_novo.pagamentos_soma, rec1.antes_legado.pagamentos_esperado_soma) &&
+      approx(rec1.diferencas.amount_paid_soma, 0) &&
+      approx(rec1.diferencas.saldo_pendente_soma, 0) &&
+      num(rec1.diferencas.vendas_com_saldo) === 0,
   );
   check("aberturas de estoque no ledger", num(rec1.depois_novo.aberturas_estoque) > 0);
 
@@ -214,6 +231,98 @@ const setRealUuid = (db) =>
   const seen = await db.query(`select count(*)::int n from public.sales`);
   await db.exec(`reset role`);
   check("RLS: authenticated anonimo ve 0 vendas", num(seen.rows[0].n) === 0);
+
+
+  // 7.3: venda historica sintetica fiado/parcial (total 100, pago 40)
+  // no legado importa preservando o saldo, consultavel no Essencial;
+  // fiado NOVO do proprietario via checkout continua recusado.
+  {
+    const synthId = "00000000-0000-4000-8000-000000000731";
+    await db.query(
+      `insert into legado_oficial.sales
+         (id, total_amount, amount_paid, discount, payment_method, created_at,
+          cash_session_id, company_id, customer_name)
+       values ($1, 100, 40, 0, 'fiado', now(), null, $2, 'Cliente sintetico 7.3')`,
+      [synthId, REAL_UUID],
+    );
+    await db.exec(sqlFile("20-dados-bar-do-naldo.sql"));
+    const imported = await db.query(
+      `select amount_paid, remaining_amount, remaining_balance, status,
+              (select amount from public.sale_payments sp where sp.sale_id = s.id) pagamento
+         from public.sales s where s.id = $1`,
+      [synthId],
+    );
+    check(
+      "7.3 historico fiado/parcial importa com saldo preservado (pago 40, saldo 60)",
+      imported.rows.length === 1 &&
+        approx(imported.rows[0].amount_paid, 40) &&
+        approx(imported.rows[0].remaining_amount, 60) &&
+        approx(imported.rows[0].remaining_balance, 60) &&
+        approx(imported.rows[0].pagamento, 40),
+      JSON.stringify(imported.rows[0] ?? null),
+    );
+    const recSynth = (await db.query(sqlFile("40-reconciliacao.sql"))).rows[0].reconciliacao;
+    check(
+      "7.3 reconciliacao com saldo: diferencas amount_paid/saldo zero",
+      approx(recSynth.diferencas.amount_paid_soma, 0) &&
+        approx(recSynth.diferencas.saldo_pendente_soma, 0) &&
+        num(recSynth.diferencas.vendas_com_saldo) === 0 &&
+        approx(recSynth.depois_novo.saldo_pendente_soma, 60),
+    );
+    // Consultavel pelo proprietario (Essencial) via RLS real.
+    const owner = (
+      await db.query(
+        `select id from public.user_profiles where company_id = $1 and role = 'proprietario' limit 1`,
+        [REAL_UUID],
+      )
+    ).rows[0].id;
+    await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [owner]);
+    await db.query(`select set_config('request.jwt.claim.role', 'authenticated', false)`);
+    await db.exec(`set role authenticated`);
+    const visible = await db.query(
+      `select remaining_amount from public.sales where id = $1`,
+      [synthId],
+    );
+    await db.exec(`reset role`);
+    check(
+      "7.3 saldo historico consultavel pelo proprietario no Essencial (RLS)",
+      visible.rows.length === 1 && approx(visible.rows[0].remaining_amount, 60),
+    );
+    // Fiado NOVO: checkout parcial do proprietario recusado (crm).
+    const prod = (
+      await db.query(
+        `select id, price from public.products where company_id = $1 and stock >= 1 order by stock desc limit 1`,
+        [REAL_UUID],
+      )
+    ).rows[0];
+    // Sessao aberta direta como postgres (andaime do teste): a RPC de
+    // abertura grava audit log com extensions.digest, ausente na copia.
+    await db.query(
+      `insert into public.cash_sessions (company_id, user_id, opened_at, opening_amount, status, register_id)
+       select $1, $2, now(), 0, 'open', id from public.cash_registers where company_id = $1 limit 1`,
+      [REAL_UUID, owner],
+    );
+    const op = "00000000-0000-4000-8000-000000000732";
+    await expectRefusal(db, "7.3 fiado novo no Essencial recusado no checkout", () =>
+      db.query(
+        `select * from public.checkout_sale_v2(
+           _items => $1::jsonb, _payments => $2::jsonb,
+           _delivery_fee => 0::numeric, _service_fee => 0::numeric, _allow_partial => true,
+           _idempotency_key => $3, _client_operation_id => $3)`,
+        [
+          JSON.stringify([{ id: prod.id, qty: 1, price: Number(prod.price) || 10 }]),
+          JSON.stringify([{ method: "fiado", amount: Number(prod.price) || 10, status: "manual_registered" }]),
+          op,
+        ],
+      ),
+    );
+    await db.query(`select set_config('request.jwt.claim.sub', '', false)`);
+    await db.query(`select set_config('request.jwt.claim.role', '', false)`);
+    // Limpeza do sintetico: contagens do passo 50 voltam ao backup.
+    await db.query(`delete from public.sale_payments where sale_id = $1`, [synthId]);
+    await db.query(`delete from public.sales where id = $1`, [synthId]);
+    await db.query(`delete from legado_oficial.sales where id = $1`, [synthId]);
+  }
 
   // 4.1: legado isolado/protegido durante a retencao.
   const priv = await db.query(
@@ -318,7 +427,11 @@ const setRealUuid = (db) =>
 
   await setRealUuid(db);
   await db.exec(sqlFile("10-renomear-legado.sql"));
-  await applyMigrations(db);
+  const nMig2 = await applyMigrations(db);
+  check(
+    `copia 2: migrations = total de arquivos = ${EXPECTED_MIGRATIONS}`,
+    nMig2 === migrationFileCount() && nMig2 === EXPECTED_MIGRATIONS,
+  );
   await db.exec(sqlFile("20-dados-bar-do-naldo.sql"));
 
   // Rollback recusa sem cenario declarado (protecao transacoes novas).
