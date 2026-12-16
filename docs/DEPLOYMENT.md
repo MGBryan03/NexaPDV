@@ -188,16 +188,16 @@ antes de tocar produção. Ordem obrigatória:
 
 ### B — Supabase oficial (operacional, pendente)
 
-- [ ] Confirmar o identificador do projeto oficial
-- [ ] Confirmar que a integração automática com GitHub está desativada
-- [ ] Conferir o histórico de migrations da produção
-- [ ] Exportar o esquema oficial
-- [ ] Realizar backup verdadeiro
-- [ ] Restaurar o backup em ambiente isolado
-- [ ] Comparar os esquemas antigo e atualizado
-- [ ] Preparar migração incremental
-- [ ] Testar a migração sobre os dados isolados
-- [ ] Reconciliar vendas, estoque, usuários e caixa
+- [x] Confirmar o identificador do projeto oficial — `ynmigmkgvcdlzwhcoejn` (inventário somente leitura 16/12/2026)
+- [ ] Confirmar que a integração automática com GitHub está desativada (painel; a API não expõe o interruptor)
+- [x] Conferir o histórico de migrations da produção — 0 aplicadas; integração falhou sem aplicar
+- [x] Exportar o esquema oficial — catálogo completo no backup lógico (fora do git)
+- [x] Realizar backup verdadeiro — lógico somente leitura 16/12/2026 com manifesto/checksums; repetir imediatamente antes da janela (sistema em uso) e sem hashes de senha
+- [x] Restaurar o backup em ambiente isolado — cópia descartável local (PGlite), contagens/somas conferidas
+- [x] Comparar os esquemas antigo e atualizado — legado 7 tabelas × 64 migrations
+- [x] Preparar migração incremental — `supabase/implantacao-oficial/` (decisões: excluir 8 empresas de teste; Bar do Naldo no Essencial R$ 100/mês)
+- [x] Testar a migração sobre os dados isolados — harness da cópia verde, idempotente, rollback provado
+- [x] Reconciliar vendas, estoque, usuários e caixa — diferenças zero na cópia; repetir na janela com backup novo
 
 ### C — Hostinger e distribuição (operacional, pendente)
 
