@@ -127,9 +127,13 @@ describe("Revisão 2 §5.4 — CI", () => {
       expect(wf, file).toContain(PROD);
       expect(wf, file).toContain(DEV);
     }
-    expect(readFileSync("docs/ci/ci-quality-gate.yml", "utf8")).toBe(
-      readFileSync(".github/workflows/ci-quality-gate.yml", "utf8"),
-    );
+    // Revisão 3 §10-A item 8: docs/ci é a fonte pronta para o Miguel
+    // copiar (integração sem permissão workflows); a cópia ativa em
+    // .github/workflows pode estar uma versão atrás até ele copiar.
+    const docsCi = readFileSync("docs/ci/ci-quality-gate.yml", "utf8");
+    expect(docsCi).toContain("services:");
+    expect(docsCi).toContain("image: postgres:16");
+    expect(docsCi).toContain("PHASE39_PG_HOST: 127.0.0.1");
   });
 });
 
@@ -253,7 +257,10 @@ beforeAll(async () => {
     INSERT INTO public.user_profiles (id, company_id, role, status, full_name, is_superadmin) VALUES
       ('${USER_A}', '${COMPANY_A}', 'admin', 'ativo', 'Operador A', false),
       ('${USER_B}', '${COMPANY_B}', 'admin', 'ativo', 'Operador B', false),
-      ('${SUPER}', '${COMPANY_A}', 'admin', 'ativo', 'Superadmin', true);
+      ('${SUPER}', '${COMPANY_A}', 'admin', 'ativo', 'Superadmin', false);
+    -- Revisão 3 §6.1: superadmin só via platform_staff.
+    INSERT INTO public.platform_staff (user_id, platform_role, active)
+    VALUES ('${SUPER}', 'nexa_admin', true);
     INSERT INTO public.products (id, company_id, name, barcode, price, cost, stock, active, sync_online)
     VALUES ('${PRODUCT_A}', '${COMPANY_A}', 'Produto A', '7891001', 10, 5, 50, true, true);
     INSERT INTO public.offline_terminals (company_id, terminal_id, status) VALUES

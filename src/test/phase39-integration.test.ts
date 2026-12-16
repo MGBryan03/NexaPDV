@@ -901,8 +901,12 @@ describe("Auditoria v1.20.0 §4.1/4.2/4.3 — flags unificadas e purge protegido
       INSERT INTO auth.users (id, email) VALUES ('${ADMIN}', 'admin@nexa.local')
       ON CONFLICT (id) DO NOTHING;
       INSERT INTO public.user_profiles (id, company_id, role, status, full_name, is_superadmin)
-      VALUES ('${ADMIN}', '${COMPANY_A}', 'admin', 'ativo', 'Admin Nexa', true)
-      ON CONFLICT (id) DO UPDATE SET is_superadmin=true;`);
+      VALUES ('${ADMIN}', '${COMPANY_A}', 'admin', 'ativo', 'Admin Nexa', false)
+      ON CONFLICT (id) DO NOTHING;
+      -- Revisão 3 §6.1: superadmin só via platform_staff.
+      INSERT INTO public.platform_staff (user_id, platform_role, active)
+      VALUES ('${ADMIN}', 'nexa_admin', true)
+      ON CONFLICT (user_id) DO UPDATE SET platform_role='nexa_admin', active=true;`);
     await asUser(ADMIN);
     await db.query(
       `UPDATE public.companies SET release_channel='pilot', offline_authorized=true,
@@ -1161,10 +1165,11 @@ describe("Superadmin total (15/12/2026) — banco, os dois lados (SQL)", () => {
       VALUES ('${COMPANY_C}', 'essencial', 'suspended');
       INSERT INTO public.user_profiles (id, company_id, role, status, full_name, is_superadmin) VALUES
         ('${OWNER_C}', '${COMPANY_C}', 'proprietario', 'ativo', 'Dono C', false),
-        ('${SUPER_C}', '${COMPANY_C}', 'operador', 'ativo', 'Super C', true),
+        ('${SUPER_C}', '${COMPANY_C}', 'operador', 'ativo', 'Super C', false),
         ('${PLATFORM_C}', '${COMPANY_C}', 'operador', 'ativo', 'Platform C', false),
         ('${SUPPORT_C}', '${COMPANY_C}', 'operador', 'ativo', 'Suporte C', false);
       INSERT INTO public.platform_staff (user_id, platform_role, active) VALUES
+        ('${SUPER_C}', 'nexa_admin', true),
         ('${PLATFORM_C}', 'nexa_admin', true),
         ('${SUPPORT_C}', 'nexa_support', true)
       ON CONFLICT (user_id) DO NOTHING;

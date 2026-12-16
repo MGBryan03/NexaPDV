@@ -65,15 +65,15 @@ export function usePermissions() {
       const [{ data: profile }, { data: nexaAdmin }] = await Promise.all([
         supabase
           .from("user_profiles")
-          .select("company_id, is_superadmin, status")
+          .select("company_id, status")
           .eq("id", session.user.id)
           .maybeSingle(),
-        // Autoridade é o banco (platform_staff nexa_admin ativo OU
-        // user_profiles.is_superadmin), não uma flag de cliente.
+        // Autoridade única é o banco: platform_staff nexa_admin ativo
+        // (Revisão 3 §6.1); flag/e-mail do perfil não concedem nada.
         supabase.rpc("is_nexa_admin"),
       ]);
 
-      const isSuperadmin = Boolean(nexaAdmin) || Boolean(profile?.is_superadmin);
+      const isSuperadmin = Boolean(nexaAdmin);
       const userAuthorized =
         String((profile as { status?: string } | null)?.status || "ativo").toLowerCase() ===
         "ativo";

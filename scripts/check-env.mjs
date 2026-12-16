@@ -11,6 +11,10 @@
  *   node scripts/check-env.mjs --publication --env staging
  *   node scripts/check-env.mjs --probe   # + conectividade somente leitura
  *
+ * Revisão 3 §4.1: o procedimento FINAL de release (npm run
+ * release:check e desktop:dist) roda --publication --probe
+ * obrigatoriamente; build local (build:dev) não exige rede.
+ *
  * Sem --probe NENHUMA rede é acessada (build offline não quebra). Com
  * --probe, faz um GET somente leitura em <url>/rest/v1/ com a chave
  * pública (apikey) e exige HTTP 200: comprova que a credencial pertence
@@ -81,7 +85,10 @@ if (jwt && jwt.role === "service_role") {
   problems.push("VITE_SUPABASE_ANON_KEY é service_role; use a chave pública (anon/publishable)");
 }
 
-if (appEnv === "development") {
+// Revisão 3 §4.1: ambiente OMITIDO não é passe livre para o oficial.
+// Sem VITE_APP_ENV/--env, vale a regra de development: apontar para o
+// projeto oficial de produção fora de publicação explícita bloqueia.
+if (appEnv === "development" || appEnv === "") {
   const devMatch = url.match(/^https:\/\/([a-z0-9]{20})\.supabase\.co/);
   const devRef = devMatch ? devMatch[1] : "";
   if (

@@ -266,3 +266,59 @@ sozinhas a existência do backup).
   usa service container `postgres:16`. Suíte completa falhou de novo
   nesse run (passou no #105 e local 391/391) — flakiness real a
   caçar com o log do job (exige login no GitHub).
+
+## Auditoria Revisão 3 — §10-A, 8 ajustes de código (15/12/2026)
+
+Migration `202612150011_audit_rev3_security.sql` + front/Edge/CI.
+Escopo v1.20.0 congelado; fiscal segue bloqueado para todos
+(documento real) e módulo fiscal só do superadmin Nexa.
+
+1. **Promoção por e-mail removida (crítica):** trigger
+   `trg_promote_official_superadmin` apagado. Autoridade única =
+   `platform_staff` (UUID autenticado + `nexa_admin` + ativo),
+   concessão por operação administrativa controlada.
+   `user_profiles.is_superadmin` virou espelho derivado (trigger
+   força o valor a partir de `platform_staff`); front e Edges não
+   leem mais a flag. O superadmin do Miguel já tinha registro
+   legítimo em `platform_staff` no dev e foi preservado.
+2. **Revogação efetiva (crítica):** `get_platform_role()` sem
+   fallback na flag; revogar/desativar em `platform_staff`
+   sincroniza o espelho e remove os privilégios na hora.
+3. **Provisionamento de cargos restrito (crítica):**
+   `provision_default_company_roles` só processo interno de
+   criação de empresa ou admin autorizado daquela empresa;
+   `EXECUTE` revogado de `authenticated` (cross-tenant bloqueia).
+4. **Offline pelo checkout real (alta):** venda legítima anterior
+   ao vencimento/suspensão sincroniza pelo `checkout_sale_v2`
+   completo (autorização validada no checkout, permissão da
+   autorização, efeitos internos sem bloqueio da licença atual);
+   sem `jti` bloqueia; reenvio não duplica.
+5. **Renovação/revogação offline (alta):** renovação marca a
+   anterior como supersedida (`superseded_at`), pendente legítima
+   anterior reconcilia e venda nova com a antiga bloqueia; emissão
+   transacional via RPC `issue_offline_authorization` (só
+   `service_role` da Edge; erro ao persistir = não emitir); teto
+   de vendas por autorização com lock. Offline segue piloto/
+   desabilitado comercialmente.
+6. **Subfunções de plano no backend (alta):**
+   `estoque_avancado` (inventário físico + lotes),
+   `pagamentos_divididos` (checkout + 2º pagamento),
+   `permissoes_avancadas` (cargo personalizado/matriz) e
+   `personalizacao_comprovantes` (logo/papel/rodapé/barras)
+   rejeitados fora do plano em RPC/trigger, homologados nos 4
+   planos por testes de API/RPC (PGlite, migrations reais).
+7. **Release exige conectividade (alta):** `npm run release:check`
+   e `desktop:dist` rodam `check-env --publication --probe`
+   obrigatoriamente (build local não exige rede); ambiente omitido
+   apontando ao oficial bloqueia mesmo fora de publicação.
+   Procedimento em `docs/DEPLOYMENT.md`.
+8. **CI concorrência com PostgreSQL externo (alta):** service
+   container `postgres:16` + `PHASE39_PG_*` no job `database` de
+   `docs/ci/ci-quality-gate.yml`, pronto para o Miguel copiar sobre
+   `.github/workflows/` (integração sem permissão workflows).
+   Homologação obrigatória não é substituída por build dev.
+
+Testes novos: `src/test/audit-rev3-security.test.ts` (12 cenários).
+Pendências externas §10-B continuam do Miguel (integração
+GitHub→oficial, homologação isolada, variables/secrets, aprovação
+humana, pipeline completa, Hostinger).

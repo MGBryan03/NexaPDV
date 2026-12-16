@@ -7,7 +7,8 @@
 # e nunca publica sozinho: o .exe sai como artifact para homologação física
 # (checklists 39.15/39.16) e distribuição MANUAL (pré-piloto §4.6: sem
 # feed de update automático até homologar assinatura). desktop:dist roda
-# check-env --publication: defina as Variables PROD_VITE_SUPABASE_URL /
+# check-env --publication --probe (Revisão 3 §4.1: release exige
+# conectividade comprovada, somente leitura): defina as Variables PROD_VITE_SUPABASE_URL /
 # PROD_VITE_SUPABASE_ANON_KEY / PROD_VITE_SUPABASE_PROJECT_REF=ynmigmkgvcdlzwhcoejn (oficial; Revisão 2 §5.1 — egfn é desenvolvimento e o check-env rejeita como produção) (projeto
 # de produção autorizado) no GitHub — separadas das de homologação.
 # Assinatura: defina os secrets CSC_LINK/CSC_KEY_PASSWORD quando houver

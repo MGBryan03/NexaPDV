@@ -134,7 +134,7 @@ Deno.serve(async (req) => {
 
   const { data: membership } = await supabase
     .from("user_profiles")
-    .select("id, company_id, role, role_id, status, is_superadmin")
+    .select("id, company_id, role, role_id, status")
     .eq("company_id", companyId)
     .eq("id", actorUserId)
     .maybeSingle();
@@ -154,11 +154,7 @@ Deno.serve(async (req) => {
   // o fiscal sem restrição de licença/plano/feature. Isso NÃO emite
   // documento real: sem adaptador/provedor/certificado homologados, o
   // bloqueio explícito de adaptador abaixo continua valendo para todos.
-  const isSuperadminActor = await isNexaSuperadminActor(
-    supabase,
-    actorUserId,
-    membership.is_superadmin,
-  );
+  const isSuperadminActor = await isNexaSuperadminActor(supabase, actorUserId);
 
   const { data: licState } = await supabase.rpc("get_company_license_state", {
     _company_id: companyId,

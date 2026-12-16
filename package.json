@@ -22,13 +22,14 @@
     "test:e2e": "playwright test",
     "audit:deps": "npm audit --audit-level=high",
     "desktop:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:8181 && electron .\"",
-    "desktop:dist": "node scripts/check-env.mjs --publication && vite build && electron-builder --win nsis --x64 --config.directories.output=release-hostinger",
+    "desktop:dist": "node scripts/check-env.mjs --publication --probe && vite build && electron-builder --win nsis --x64 --config.directories.output=release-hostinger",
     "desktop:publish": "node scripts/check-env.mjs --publication && node scripts/block-auto-publish.mjs",
     "build:staging": "node scripts/check-env.mjs --publication --env staging && vite build --mode staging",
     "env:verify-staging": "tsx scripts/provision-staging.ts",
     "test:e2e:install": "playwright install chromium",
     "check:env": "node scripts/check-env.mjs",
-    "check:playwright": "node scripts/check-playwright-report.mjs playwright-report.json"
+    "check:playwright": "node scripts/check-playwright-report.mjs playwright-report.json",
+    "release:check": "node scripts/check-env.mjs --publication --probe"
   },
   "overrides": {
     "rolldown": "1.2.1",

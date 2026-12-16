@@ -7,6 +7,14 @@
 - [ ] Migrações SQL testadas em **Homologação** (`supabase/migrations/`).
 - [ ] Backup lógico pré-deploy realizado em **Produção**.
 - [ ] `CHANGELOG.md` e `VITE_APP_VERSION` atualizados.
+- [ ] **Conectividade do ambiente de release comprovada (Revisão 3 §4.1):**
+  `npm run release:check` (= `node scripts/check-env.mjs --publication --probe`)
+  com as variáveis do ambiente alvo. O `--probe` faz GET somente leitura em
+  `<url>/rest/v1/` e exige HTTP 200 — comprova que a chave pública pertence ao
+  projeto declarado. É obrigatório no procedimento final de release
+  (`release:check` e `desktop:dist`, que já o roda); build local
+  (`npm run build:dev`) não exige rede. Ambiente omitido apontando para o
+  projeto oficial de produção é bloqueado mesmo fora de publicação.
 
 ## 2. Sequência de Implantação (Web + Banco + Edge Functions)
 1. **Aplicar migrações de banco:**

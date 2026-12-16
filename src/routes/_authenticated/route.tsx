@@ -244,13 +244,13 @@ function AuthenticatedLayout() {
         setConfirmEmail(session.user.email);
       }
 
-      const { data: profile } = await supabase
-        .from("user_profiles")
-        .select("company_id, is_superadmin")
-        .eq("id", session.user.id)
-        .maybeSingle();
+      const [{ data: profile }, { data: nexaAdmin }] = await Promise.all([
+        supabase.from("user_profiles").select("company_id").eq("id", session.user.id).maybeSingle(),
+        // Superadmin só via platform_staff (Revisão 3 §6.1).
+        supabase.rpc("is_nexa_admin"),
+      ]);
 
-      setIsSuperadmin(Boolean(profile?.is_superadmin));
+      setIsSuperadmin(Boolean(nexaAdmin));
 
       if (!profile?.company_id) return null;
 

@@ -64,18 +64,27 @@ async function getOrCreateSigningKey(supabase: ReturnType<typeof createClient>) 
   const publicJwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
   const kid = `${DEFAULT_KEY_ID}-${Date.now()}`;
 
-  await supabase.schema("private_security").from("offline_signing_keys").insert({
-    kid,
-    private_jwk: privateJwk,
-    public_jwk: publicJwk,
-    active: true,
-  });
+  const { error: keyInsertError } = await supabase
+    .schema("private_security")
+    .from("offline_signing_keys")
+    .insert({
+      kid,
+      private_jwk: privateJwk,
+      public_jwk: publicJwk,
+      active: true,
+    });
+  if (keyInsertError) {
+    throw new Error("Falha ao persistir chave de assinatura offline; autorização não emitida.");
+  }
 
-  await supabase.from("offline_verification_keys").upsert({
+  const { error: verifyKeyError } = await supabase.from("offline_verification_keys").upsert({
     kid,
     public_jwk: publicJwk,
     active: true,
   });
+  if (verifyKeyError) {
+    throw new Error("Falha ao persistir chave de verificação offline; autorização não emitida.");
+  }
 
   return { kid, privateJwk, publicJwk };
 }
@@ -148,7 +157,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: profile } = await supabase
     .from("user_profiles")
-    .select("id, company_id, role, role_id, status, is_superadmin")
+    .select("id, company_id, role, role_id, status")
     .eq("id", actorUserId)
     .maybeSingle();
 
@@ -161,11 +170,7 @@ Deno.serve(async (req: Request) => {
   // Superadmin Nexa legítimo (ator JWT confirmado no banco): offline sem
   // restrição de licença, canal pilot ou flag do módulo. Os tetos de
   // risco (horas/vendas/valores) continuam valendo para todos.
-  const isSuperadminActor = await isNexaSuperadminActor(
-    supabase,
-    actorUserId,
-    profile.is_superadmin,
-  );
+  const isSuperadminActor = await isNexaSuperadminActor(supabase, actorUserId);
 
   const { data: licenseState, error: licenseError } = await supabase.rpc(
     "get_company_license_state",
@@ -336,37 +341,30 @@ Deno.serve(async (req: Request) => {
   );
   const signature = toBase64Url(new Uint8Array(rawSig));
 
-  await supabase
-    .from("offline_authorizations")
-    .update({ revoked_at: issuedAt, revoked_reason: "SUPERSEDED_BY_NEW_ISSUANCE" })
-    .eq("company_id", companyId)
-    .eq("user_id", actorUserId)
-    .eq("terminal_id", terminalId)
-    .is("revoked_at", null);
-
-  await supabase.from("offline_authorizations").insert({
-    jti,
-    company_id: companyId,
-    user_id: actorUserId,
-    terminal_id: terminalId,
-    key_id: kid,
-    permissions: payload.permissions,
-    limits: payload.limits,
-    issued_at: issuedAt,
-    expires_at: expiresAt,
-    signature,
+  // Revisão 3 §6.3: emissão transacional no banco — registrar a nova
+  // autorização, superseder as anteriores do terminal (venda pendente
+  // legítima anterior reconcilia; venda nova com a antiga bloqueia) e
+  // provisionar o terminal na MESMA transação. Erro ao persistir =
+  // autorização NÃO emitida como válida (nada é retornado ao cliente).
+  const { error: issueError } = await supabase.rpc("issue_offline_authorization", {
+    p_jti: jti,
+    p_company_id: companyId,
+    p_user_id: actorUserId,
+    p_terminal_id: terminalId,
+    p_key_id: kid,
+    p_permissions: payload.permissions,
+    p_limits: payload.limits,
+    p_issued_at: issuedAt,
+    p_expires_at: expiresAt,
+    p_signature: signature,
   });
-
-  await supabase.from("offline_terminals").upsert(
-    {
-      company_id: companyId,
-      terminal_id: terminalId,
-      max_offline_hours: HARD_MAX_OFFLINE_RISK_HOURS,
-      last_online_at: issuedAt,
-      status: "active",
-    },
-    { onConflict: "company_id,terminal_id" },
-  );
+  if (issueError) {
+    logSecurityEvent("nexapdv-offline-auth", "issue_persist_failed", { companyId });
+    return json(
+      { error: "Falha ao registrar a autorização offline no servidor; autorização não emitida." },
+      500,
+    );
+  }
 
   return json({
     ok: true,

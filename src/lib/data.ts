@@ -29,13 +29,16 @@ export async function checkUserStatus() {
 
   const { data: profile, error: profileError } = await supabase
     .from("user_profiles")
-    .select("status, company_id, is_superadmin")
+    .select("status, company_id")
     .eq("id", user.id)
     .maybeSingle();
 
   // Erro transit?rio de rede/aborto na navega??o n?o deve derrubar sess?o v?lida
   if (profileError && !profile) return "ativo";
-  if (profile?.is_superadmin) return "ativo";
+  // Superadmin Nexa (platform_staff, Revisão 3 §6.1) nunca fica preso
+  // na trava de ativação; flag/e-mail do perfil não concedem nada.
+  const { data: nexaAdmin } = await supabase.rpc("is_nexa_admin");
+  if (nexaAdmin) return "ativo";
 
   const status = String(profile?.status || "pendente").toLowerCase();
   if (status !== "ativo") return status;

@@ -190,7 +190,7 @@ export interface FeatureAccessContext {
   offlineAuthorized?: boolean;
   /**
    * Superadmin Nexa legítimo, confirmado no banco (is_nexa_admin:
-   * platform_staff nexa_admin ativo ou user_profiles.is_superadmin).
+   * platform_staff nexa_admin ativo — única fonte, Revisão 3 §6.1).
    * Nunca vem de flag de cliente: quem preenche é usePermissions a partir
    * da RPC do banco. Com ele, plano/módulo/canal/licença não bloqueiam
    * nenhum módulo do catálogo (inclusive fiscal, para tela/teste — a
