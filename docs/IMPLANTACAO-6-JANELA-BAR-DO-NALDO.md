@@ -37,16 +37,42 @@
   Essencial. A validação pós-virada confere que o Naldo acessa só o
   Essencial + essa concessão.
 
+## Anomalias históricas e licença (Rev9 §5.4/§9)
+
+- **Anomalias históricas preservadas, sem correção automática**:
+  venda histórica com troco anômalo e sessão de caixa antiga aberta
+  (registradas no inventário) migram como estão; nenhuma correção,
+  exclusão ou ajuste silencioso na janela. Decisão sobre elas é do
+  Miguel, posterior e registrada — divergência na reconciliação por
+  causa delas se explica, não se "conserta" no passo 20/40.
+- **Licença do Bar do Naldo**: exatamente **1 assinatura Essencial
+  R$ 100/mês ativa**, concessão de personalização de comprovantes
+  ativa só para esta empresa e **nenhuma fatura fictícia** —
+  conferido no harness da cópia (Rev9 §5.4) e de novo na validação
+  pós-virada. **Vencimento = decisão do Miguel na janela**, nunca
+  inventado em script. Empresa sem assinatura assumindo Essencial
+  ativo (legado) é risco conhecido: a verificação obrigatória acima
+  é a trava desta virada; fail-safe genérico fica fora do escopo
+  congelado por quebrar empresas legadas sem registro.
+
 ## Backup do sábado em duas execuções (B1–B4, fonte única)
 
-**Relógio (B2):** o restore de prova **completo** é na **sexta**,
-sobre o backup recente (passo 02 + harness da cópia, item 8 do
-cronograma). No sábado **não** há restore completo na janela: só
-manifesto, contagens e hash do backup final. Se as duas execuções
-estourarem o bloco T+5–T+15, os T+ seguintes deslizam igualmente —
-nunca comprimir conferência para recuperar o relógio.
+**Sequência Rev9 §8 (01–08, fonte única):** 01 manutenção 503 do
+Nginx ligada e congelamento total no **início** (T0) — operação do
+bar, sessões e **gravações diretas no Supabase** (integrações,
+agendamentos e qualquer escrita fora do PDV pausados e conferidos);
+02 inventário do congelamento; 03 backup **definitivo**; 04 hash +
+cópia externa criptografada; 05 **restauração isolada do backup
+definitivo de sábado** em cópia descartável, contagens/somas contra
+o inventário — só com restore provado segue; 06 passo 10 + 69
+migrations + passos 20/30/40; 07 validação/smoke com manutenção
+ligada; 08 decisão, desligar manutenção e comunicar. O restore de
+sexta (backup recente + harness) continua obrigatório como ensaio,
+mas **não substitui** o restore do backup definitivo no sábado.
+Tempos realistas: janela ~120 min; estouro desliza os T+ seguintes
+igualmente — nunca comprimir conferência para recuperar o relógio.
 
-Com a operação congelada (T0), na ordem exata:
+Com manutenção ligada e operação congelada (T0), na ordem exata:
 
 ```bash
 # 1ª execução — INVENTÁRIO do congelamento (NÃO é o backup final)
@@ -119,18 +145,19 @@ passo indicado.
 | T−60                | Conferir pré-requisitos: backup validado + restore isolado OK, scripts incrementais homologados, build oficial gerado, `release:check` aprovado, artefato/configuração do frontend legado preservados (sexta), lista das 8 empresas de teste conferida. Qualquer item falho = **adiar a janela**, avisar o cliente.                                                                                                               |
 | T−30                | Avisar o estabelecimento (texto §Comunicação): início em 30 min, sistema indisponível durante a janela, nada a fazer do lado deles.                                                                                                                                                                                                                                                                                               |
 | T−10                | Última conferência: ninguém operando o PDV, caixa do dia fechado/conferido pelo cliente, anotações de saldos (estoque de itens-chave, caixa) para reconciliação.                                                                                                                                                                                                                                                                  |
-| **T0**              | Início. Registrar horário exato (`T_CUTOVER`) e congelar operação: ninguém vende no sistema até a liberação.                                                                                                                                                                                                                                                                                                                      |
-| T+5                 | Backup em duas execuções (§Backup B1–B3): 1ª inventário do congelamento, 2ª `--final --operacoes-congeladas --expected-file <inventário>`; hash do manifesto + segunda cópia externa criptografada. Sem restore completo no sábado (prova completa foi na sexta).                                                                                                                                                              |
-| T+15                | Passo 10 + **68 migrations pelo runner** (DEPLOYMENT §4.10) + passos 20/30/40. Nunca `db push`. Parar em qualquer erro: não improvisar script na hora.                                                                                                                                                                                                                                                                                  |
-| T+25                | Provisionar o Bar do Naldo exatamente no plano **Essencial (R$ 100/mês)** (passo 30 com `implantacao.empresa_real_uuid` confirmado na mesma sessão: confere módulos do Essencial e registra a concessão de personalização de comprovantes só desta empresa) e criar a **conta superadmin oficial nova**; trocar todas as credenciais (decisão pendente de execução, ver abaixo). Conferir `platform_staff`: só UUIDs autorizados. |
-| T+35                | Publicar as 4 Edge Functions reais no oficial e configurar segredos por nome (item 4, §5); reconfigurar agendamento da outbox e conferir HTTP 200.                                                                                                                                                                                                                                                                                |
-| T+38                | **Preservar o legado isolado** (4.1): conferir `legado_oficial` revogado de anon/authenticated/service_role e empresas de teste fora do modelo novo. **Não** rodar o passo 50 nem excluir nada no sábado.                                                                                                                                                                                                                         |
-| T+40                | Publicar o build oficial na VPS com a **manutenção 503 do Caddy já ligada** (roteiro VPS §4) e **só agora** apontar o DNS de `nexapdv.tech`/`www` para a VPS (nunca na sexta; até aqui o domínio serve o sistema antigo). Quem resolver cedo cai na manutenção, não em sistema meio-migrado.                                                                                                                                          |
-| T+45                | Smoke do responsável **pelo túnel SSH** (`127.0.0.1:3000`, sem depender de DNS/manutenção — roteiro VPS §5): login superadmin, login do estabelecimento, plano Essencial conferido, fiscal invisível ao cliente.                                                                                                                                                                                                                  |
-| T+55                | Checklist de validação pós-virada completo (abaixo), com venda de teste controlada.                                                                                                                                                                                                                                                                                                                                               |
-| T+75                | **Ponto de decisão**: tudo verde **e** resolução externa conferida com **≥ 2× o TTL** desde o T+40 → desligar a manutenção, smoke público e liberar. Sem resolução convergida, manter manutenção e não avisar liberação. Falha crítica → rollback (abaixo).                                                                                                                                                             |
-| T+80                | Comunicar o cliente (texto de conclusão ou de rollback) e registrar versão/commit, `T_CUTOVER`, resultado e observações no DEPLOYMENT §7.                                                                                                                                                                                                                                                                                         |
-| T+80 → dia seguinte | Monitorar logs (`saas_system_logs`), erros de autenticação e a primeira operação real; acompanhar abertura de caixa do próximo turno.                                                                                                                                                                                                                                                                                             |
+| **T0**              | **01 Manutenção 503 do Nginx ligada + congelamento total** (Rev9 §8): registrar `T_CUTOVER`; ninguém vende; sessões encerradas/revogadas e gravações diretas no Supabase (integrações/agendamentos) pausadas e conferidas antes de qualquer backup/migração. |
+| T+10                | 02–04 Backup definitivo em duas execuções (§Backup): 1ª inventário do congelamento, 2ª `--final --operacoes-congeladas --expected-file <inventário>`; hash do manifesto + segunda cópia externa criptografada. |
+| T+25                | 05 **Restauração isolada do backup definitivo** em cópia descartável: contagens/somas contra o inventário do congelamento. Restore não provado = parar aqui, nada destrutivo. |
+| T+45                | 06 Passo 10 + **69 migrations pelo runner** (DEPLOYMENT §4.10) + passos 20/30/40. Nunca `db push`. Parar em qualquer erro: não improvisar script na hora.                                                                                                                                                                                                                                                                                  |
+| T+60                | Provisionar o Bar do Naldo exatamente no plano **Essencial (R$ 100/mês)** (passo 30 com `implantacao.empresa_real_uuid` confirmado na mesma sessão: confere módulos do Essencial e registra a concessão de personalização de comprovantes só desta empresa) e criar a **conta superadmin oficial nova**; trocar todas as credenciais (decisão pendente de execução, ver abaixo). Conferir `platform_staff`: só UUIDs autorizados. |
+| T+70                | Publicar as 4 Edge Functions reais no oficial e configurar segredos por nome (item 4, §5); reconfigurar agendamento da outbox e conferir HTTP 200.                                                                                                                                                                                                                                                                                |
+| T+75                | **Preservar o legado isolado** (4.1): conferir `legado_oficial` revogado de anon/authenticated/service_role e empresas de teste fora do modelo novo. **Não** rodar o passo 50 nem excluir nada no sábado.                                                                                                                                                                                                                         |
+| T+80                | Publicar o build oficial na VPS; server block novo do **Nginx existente** ativo com a manutenção 503 ligada desde o T0 (roteiro VPS §4). **Sem troca de DNS** (já aponta para esta VPS, Rev9 §6.3) e sem trocar proxy; Caddy só contingência decidida na sexta. |
+| T+85                | Smoke do responsável **pelo túnel SSH** (`127.0.0.1:3000`, sem depender de DNS/manutenção — roteiro VPS §5): login superadmin, login do estabelecimento, plano Essencial conferido, fiscal invisível ao cliente.                                                                                                                                                                                                                  |
+| T+95                | Checklist de validação pós-virada completo (abaixo), com venda de teste controlada.                                                                                                                                                                                                                                                                                                                                               |
+| T+115               | 08 **Ponto de decisão**: tudo verde → desligar a manutenção do Nginx (include live + `nginx -t` + reload), smoke público e liberar. Falha crítica → rollback (abaixo), manutenção religada primeiro. |
+| T+120               | Comunicar o cliente (texto de conclusão ou de rollback) e registrar versão/commit, `T_CUTOVER`, resultado e observações no DEPLOYMENT §7.                                                                                                                                                                                                                                                                                         |
+| T+120 → dia seguinte | Monitorar logs (`saas_system_logs`), erros de autenticação e a primeira operação real; acompanhar abertura de caixa do próximo turno.                                                                                                                                                                                                                                                                                             |
 
 ## Checklist de validação pós-virada
 
@@ -275,22 +302,25 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
 - [ ] 2. UUID da empresa real confirmado manualmente (arquivo privado
       fora do git) e lista de UUIDs de teste conferida.
 - [ ] 3. Integração GitHub → Supabase oficial desativada no painel.
-- [ ] 4. SSH da VPS funcionando e snapshot pré-instalação criado.
-- [ ] 5. DNS atual de `nexapdv.tech`/`www` registrado (destino do
-      rollback), TTL baixado para 300s e registro novo só preparado:
-      **não apontar para a VPS na sexta** (só no T+40 de sábado);
-      backup do artefato/configuração do frontend legado preservado.
-- [ ] 6. Node 22 + Caddy + firewall + systemd no ensaio oficial
-      acessado pelo túnel SSH (`127.0.0.1:3000`, sem DNS público):
-      health 200, `/auth`, faixa de dev ausente — não prova login
-      contra o banco oficial ainda legado.
+- [ ] 4. SSH da VPS funcionando e **snapshot NOVO criado na sexta**
+      (Rev9 §7: o anterior expira 18/12); validade no painel cobre
+      sábado/domingo da janela, anotada fora do git.
+- [ ] 5. DNS de `nexapdv.tech`/`www` conferido: **já aponta para
+      esta VPS e não será trocado** (Rev9 §6.3); backup do
+      artefato/configuração do frontend legado preservado.
+- [ ] 6. Node 22 + systemd + **ensaio do Nginx existente** (Rev9
+      §6.3): server block novo (proxy `127.0.0.1:3000`) e manutenção
+      503 ensaiados com `nginx -t`/reload e `curl --resolve`, volta
+      ao legado ao fim; túnel SSH health 200, `/auth`, faixa de dev
+      ausente — não prova login contra o banco oficial ainda legado.
 - [ ] 7. Build oficial de ensaio com `release:check` verde e hash
       registrado + ensaio autenticado separado contra homologação/
       dev isolado (nunca o oficial legado), com variáveis/artefatos
       separados e proibição de misturar os dois.
 - [ ] 8. Backup recente + **restore de prova completo** + harness da
-      cópia (incl. rollback funcional e o runner das 67, DEPLOYMENT
-      §4.10) verdes — é a prova completa; sábado não repete restore.
+      cópia às 69 (incl. rollback funcional, DEPLOYMENT §4.10)
+      verdes na sexta; sábado repete o restore sobre o backup
+      **definitivo** antes do destrutivo (Rev9 §8).
 - [ ] 9. Superadmin oficial novo e troca de credenciais preparados;
       variáveis/segredos oficiais em mãos (fora de git/chat).
 - [ ] 10. Naldo avisado: sábado cedo, testes no fim de semana, uso
@@ -305,8 +335,8 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
       oficial (contagem e tamanho por bucket; vazio também se
       registra) e cópia externa do que existir, com hashes — o
       backup lógico de tabelas não contém binários.
-- [ ] 11c. **Homologação às 68 migrations**: harness da cópia verde
-      com o total de arquivos = 68 homologadas (incl. caso sintético
+- [ ] 11c. **Homologação às 69 migrations**: harness da cópia verde
+      com o total de arquivos = 69 homologadas (incl. caso sintético
       de saldo histórico 7.3) **antes** de fechar o commit da CI
       definitiva; migration nova depois disso reabre a homologação.
       Evidência 16/12 (Revisão 8 §5.1): harness completo às 68 verde
@@ -324,26 +354,29 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
 
 ### Sábado 19/12/2026 — virada, bar fechado (20 + 21a–21d)
 
-- [ ] 12. T0 registrado; operação congelada (incl. integrações).
+- [ ] 12. T0 registrado; **manutenção 503 do Nginx ligada** e
+      congelamento total (operação, sessões e gravações diretas no
+      Supabase/integrações) antes de backup/migrações (Rev9 §8).
 - [ ] 13. 1ª execução do `01-export-backup.py` = inventário do
       congelamento (§Backup B1).
 - [ ] 14. 2ª execução `--final --operacoes-congeladas
       --expected-file <inventário>`: pasta final identificada,
       `NEXA_BACKUP_DIR` nela, contagens batendo.
-- [ ] 15. Manifesto/contagens/hash conferidos (`sha256sum -c`, B3) +
-      segunda cópia externa criptografada — **sem** restore completo
-      no sábado (prova foi na sexta).
+- [ ] 15. Manifesto/contagens/hash conferidos (`sha256sum -c`) +
+      segunda cópia externa criptografada + **restauração isolada do
+      backup definitivo** com contagens/somas contra o inventário,
+      antes de qualquer passo destrutivo (Rev9 §8).
 - [ ] 16. UUID real reconferido contra o backup final.
 - [ ] 17. Passo 10 com UUID confirmado (legado isolado + snapshot
       de rollback gravado).
-- [ ] 18. **68 migrations em ordem, como postgres**, sobre o `public` vazio (nunca `db push` sobre o legado); contagem conferida arquivo a arquivo.
+- [ ] 18. **69 migrations em ordem, como postgres**, sobre o `public` vazio (nunca `db push` sobre o legado); contagem conferida arquivo a arquivo.
 - [ ] 19. Passo 20: dados do Bar do Naldo no Essencial.
 - [ ] 20. Passo 30: superadmin oficial novo; `platform_staff` único.
 - [ ] 21. Passo 40: reconciliação com diferenças zero — incluindo
       `amount_paid_soma`, `saldo_pendente_soma` e `vendas_com_saldo`
       (7.3) — registrada; saldo divergente = não liberar.
 - [ ] 21a. **Hashes explícitos (sábado)**: SHA-256 do backup final,
-      do artefato oficial deployado e do Caddyfile/unit conferidos
+      do artefato oficial deployado e dos server blocks/includes do Nginx/unit conferidos
       contra os registrados na sexta e anotados no registro da
       janela; divergência = parar.
 - [ ] 21b. **Storage no congelamento**: inventário repetido e
@@ -351,7 +384,7 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
 - [ ] 21c. **Auth no congelamento**: sessões ativas revogadas antes
       da troca; login novo do Naldo e do superadmin testados só na
       validação pós-virada.
-- [ ] 21d. **Histórico de migrations**: pós-virada, registrar as 68
+- [ ] 21d. **Histórico de migrations**: pós-virada, registrar as 69
       como aplicadas no histórico do oficial (nenhuma ferramenta pode
       tentar reaplicar); em rollback, limpar o registro (voltar a 0).
 - [ ] 22. Legado preservado e revogado; passo 50 **não** executado;
@@ -363,11 +396,10 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
       `nexapdv-release-expired-reservations`) e HTTP 200 conferido.
 - [ ] 25. Deploy na VPS com o artefato **oficial** de hash
       conferido (nunca o de homologação); restart OK.
-- [ ] 26. DNS apontado para a VPS só agora (T+40), com **página de
-      manutenção no Caddy** do apontamento até a liberação; HTTPS no
-      domínio, `www` → apex, `/api/health` 200. Liberação só após
-      **≥ 2× o TTL** (300s ⇒ ≥ 10 min) e **resolução externa**
-      conferida (apex e `www` no destino novo fora da VPS).
+- [ ] 26. **Sem troca de DNS** (já aponta para a VPS): manutenção
+      503 do Nginx ligada desde o T0 até a decisão; na liberação,
+      include live + `nginx -t` + reload, HTTPS no domínio,
+      `www` → apex, `/api/health` 200 público conferido.
 - [ ] 27. Smoke login superadmin.
 - [ ] 28. Login do Naldo: menu só Essencial, fiscal invisível.
 - [ ] 29. Abertura de caixa + venda de teste controlada +

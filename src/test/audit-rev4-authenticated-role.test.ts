@@ -390,7 +390,7 @@ describe("Revisão 4 §5.2 — sessões com papel autenticado real", () => {
         `INSERT INTO public.products (company_id, name, price, stock, active)
          VALUES ('${companyOf(1)}', 'Produto invasor', 1, 1, true)`,
       ),
-    ).rejects.toThrow(/permission denied|row-level security|Acesso negado/i);
+    ).rejects.toThrow(/permission denied|row-level security|Acesso negado|Licença suspended/i); // Rev9: licença de outra empresa = estado negado
     await asService();
     const name = await one(`SELECT name FROM public.companies WHERE id = '${companyOf(1)}'`);
     expect(name.name).toBe("Empresa pro");

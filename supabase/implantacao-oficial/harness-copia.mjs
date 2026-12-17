@@ -112,7 +112,7 @@ async function freshCopy() {
 // Total homologado para a janela: se uma migration nova entrar, o
 // harness reprova de proposito -- atualizar a homologacao (e este
 // numero) antes da CI definitiva, nunca aplicar a mais no oficial.
-const EXPECTED_MIGRATIONS = 68;
+const EXPECTED_MIGRATIONS = 69;
 async function applyMigrations(db) {
   const files = readdirSync(MIGRATIONS)
     .filter((f) => f.endsWith(".sql"))
@@ -214,6 +214,23 @@ const setRealUuid = (db) =>
     concessao.rows[0].n === 1,
   );
   check("sem politica permissiva no public novo", num(rec1.politicas_permissivas_public) === 0);
+  const licNaldo = await db.query(
+    `select count(*)::int n,
+            count(*) filter (where s.plan_code='essencial' and s.status='active'
+                             and s.billing_cycle='monthly')::int ok,
+            (select p.monthly_price from public.saas_plans p where p.code='essencial') preco,
+            (select count(*)::int from public.saas_invoices i where i.company_id=$1) faturas
+       from public.saas_subscriptions s where s.company_id=$1`,
+    [REAL_UUID],
+  );
+  check(
+    "Rev9 5.4: exatamente 1 assinatura Essencial R$100 ativa, sem faturas ficticias (vencimento = decisao Miguel na janela)",
+    licNaldo.rows[0].n === 1 &&
+      licNaldo.rows[0].ok === 1 &&
+      Number(licNaldo.rows[0].preco) === 100 &&
+      licNaldo.rows[0].faturas === 0,
+    JSON.stringify(licNaldo.rows[0]),
+  );
   check(
     "pagamentos historicos = vendas com pagamento e soma = pago aplicado (7.3)",
     num(rec1.depois_novo.pagamentos) ===

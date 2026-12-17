@@ -200,7 +200,34 @@ describe("Pré-piloto §4.4 (U3) — CI, Playwright e aprovação humana", () =>
     expect(wf).toContain("JÁ ESTÁ ATIVO");
     const body = (text: string) =>
       text.split("\n").filter((line) => line.trim() !== "" && !line.trim().startsWith("#"));
-    expect(body(wf)).toEqual(body(readFileSync(".github/workflows/ci-quality-gate.yml", "utf8")));
+    // Rev9 §5.1: divergência ÚNICA e documentada até Miguel copiar o
+    // corpo de docs/ci para .github/workflows na sexta (integração sem
+    // permissão workflows): job billing-database + needs/echo dele.
+    // Qualquer outra divergência reprova; após a cópia, igualdade total.
+    const activeBody = body(readFileSync(".github/workflows/ci-quality-gate.yml", "utf8"));
+    const docsBody = body(wf);
+    if (activeBody.some((line) => line.includes("billing-database:"))) {
+      expect(docsBody).toEqual(activeBody);
+    } else {
+      const start = docsBody.findIndex((line) => line.trim() === "billing-database:");
+      const end = docsBody.findIndex((line) => line.trim() === "e2e:");
+      expect(start).toBeGreaterThan(-1);
+      expect(end).toBeGreaterThan(start);
+      const stripped = docsBody
+        .filter((_, i) => i < start || i >= end)
+        .map((line) =>
+          line
+            .replace(
+              "needs: [quality, database, billing-database, e2e]",
+              "needs: [quality, database, e2e]",
+            )
+            .replace(
+              "quality + database + billing-database + e2e verdes",
+              "quality + database + e2e verdes",
+            ),
+        );
+      expect(stripped).toEqual(activeBody);
+    }
     expect(body(readFileSync("docs/ci/desktop-windows.yml", "utf8"))).toEqual(
       body(readFileSync(".github/workflows/desktop-windows.yml", "utf8")),
     );

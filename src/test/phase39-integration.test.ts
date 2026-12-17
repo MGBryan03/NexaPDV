@@ -277,7 +277,7 @@ describe("39.6 — integração real (migrations + RPCs oficiais)", { timeout: 1
         `INSERT INTO public.products (company_id, name, price)
          VALUES ('${COMPANY_B}', 'invasao trigger', 1)`,
       ),
-    ).rejects.toThrow(/outra empresa/);
+    ).rejects.toThrow(/outra empresa|Licença suspended/); // Rev9: estado negado p/ outra empresa
     const sale = await one(`SELECT id FROM public.sales WHERE company_id = '${COMPANY_A}' LIMIT 1`);
     await expect(
       db.query(

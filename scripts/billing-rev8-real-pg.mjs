@@ -112,9 +112,18 @@ console.log((await admin.query("SELECT version() AS v")).rows[0].v);
 
 // Stubs mínimos do ambiente Supabase (mesmos do harness/phase39).
 await admin.query(`
-  CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-  CREATE ROLE supabase_admin; CREATE ROLE authenticator;
-  CREATE SCHEMA auth; CREATE SCHEMA extensions; CREATE SCHEMA realtime;
+  DO $$
+  DECLARE r text;
+  BEGIN
+    FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role','supabase_admin','authenticator'] LOOP
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+        EXECUTE format('CREATE ROLE %I', r);
+      END IF;
+    END LOOP;
+  END $$;
+  CREATE SCHEMA IF NOT EXISTS auth;
+  CREATE SCHEMA IF NOT EXISTS extensions;
+  CREATE SCHEMA IF NOT EXISTS realtime;
   CREATE TABLE auth.users (
     id uuid PRIMARY KEY, email text,
     raw_user_meta_data jsonb DEFAULT '{}', created_at timestamptz DEFAULT now());
@@ -136,7 +145,7 @@ for (const file of migrationFiles) {
   await admin.query(readFileSync(path.join(ROOT, "supabase/migrations", file), "utf8"));
 }
 console.log(`migrations aplicadas: ${migrationFiles.length}`);
-check("migrations = 68 arquivos", migrationFiles.length === 68, String(migrationFiles.length));
+check("migrations = 69 arquivos", migrationFiles.length === 69, String(migrationFiles.length));
 
 // ---- Fixtures descartáveis -------------------------------------------
 const U = {
@@ -213,6 +222,49 @@ async function expectDeny(label, client, sql, params = []) {
   } catch (e) {
     check(label, /permiss|42501|Apenas|Sem permissão/i.test(`${e.code} ${e.message}`), e.message);
   }
+}
+
+// ---- Rev9 §5.3 get_company_license_state: vínculo ou superadmin ----
+{
+  const companyB = await newCompany("essencial", 20);
+  await admin.query(
+    `INSERT INTO public.user_profiles (id, company_id, role, status, full_name)
+     VALUES ($1, $2, 'proprietario', 'ativo', 'Dono B Rev9')`,
+    [U.owner2, companyB],
+  );
+  const lic = (client, company) =>
+    rpc(client, `SELECT public.get_company_license_state($1) AS r`, [company]);
+  check(
+    "Rev9 licenca: caixa da propria empresa permite",
+    (await lic(clients.cashier, companyA)).valid === true,
+  );
+  check(
+    "Rev9 licenca: gerente da propria empresa permite",
+    (await lic(clients.manager, companyA)).valid === true,
+  );
+  const licOther = await lic(clients.cashier, companyB);
+  check(
+    "Rev9 licenca: caixa de outra empresa bloqueia",
+    licOther.valid === false && licOther.can_write_operations === false && !licOther.plan_code,
+  );
+  check(
+    "Rev9 licenca: superadmin permite qualquer empresa",
+    (await lic(clients.superadmin, companyB)).valid === true,
+  );
+  check(
+    "Rev9 licenca: service_role interno permite",
+    (await lic(service, companyB)).valid === true,
+  );
+  const anon = await connect(null, "postgres");
+  await anon.query(`SELECT set_config('test.uid','',false), set_config('test.role','anon',false)`);
+  await anon.query(`SET ROLE anon`);
+  await expectDeny(
+    "Rev9 licenca: anon bloqueia",
+    anon,
+    `SELECT public.get_company_license_state($1)`,
+    [companyA],
+  ); // sem grant: permission denied
+  await anon.end();
 }
 const requestInvoice = (client, company, plan, cycle = "monthly", coupon = null) =>
   rpc(client, `SELECT public.request_plan_invoice($1, $2, $3, 'pix', $4) AS r`, [

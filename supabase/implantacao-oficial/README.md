@@ -1,7 +1,7 @@
 # Implantação oficial — migração incremental do legado (Bar do Naldo)
 
 Scripts da virada do Supabase oficial (`ynmigmkgvcdlzwhcoejn`, esquema
-legado de 7 tabelas) para o modelo atual (68 migrations), desenhados a
+legado de 7 tabelas) para o modelo atual (69 migrations), desenhados a
 partir do inventário somente leitura de 16/12/2026 e **testados sobre
 cópia isolada descartável** (PGlite local, sem projeto Supabase pago).
 Nada aqui foi aplicado no oficial. Procedimento geral: `docs/DEPLOYMENT.md` §4.
@@ -128,7 +128,7 @@ propósito: revisar o mapeamento de status/saldo antes da janela.
 descartável, `NEXA_BACKUP_DIR` para o backup fora do git e
 `NEXA_EMPRESA_REAL_UUID` confirmado fora do git). Expectativas
 derivadas do manifesto/dados do backup — nenhuma contagem hardcoded.
-Verificações PASS incluindo (contagem atual na execução de sexta, com as 68 migrations):
+Verificações PASS incluindo (contagem atual na execução de sexta, com as 69 migrations):
 
 - Restore fiel e somas conferindo com o backup; passo 10 **recusa sem
   UUID confirmado** e é idempotente com ele; migrations sobre o

@@ -57,9 +57,14 @@
 
 ## Decisões deste roteiro
 
-- **Proxy reverso: Caddy.** Motivo: HTTPS automático via Let's
-  Encrypt com um `Caddyfile` de 3 linhas, sem certbot/cron de
-  renovação para manter. Nginx só se o Caddy não instalar.
+- **Proxy reverso: Nginx existente (Rev9 §6.3).** O legado já roda
+  nesta VPS atrás do Nginx com certificado válido e o DNS já aponta
+  para cá — **manter o Nginx no sábado**, sem trocar DNS nem proxy
+  na janela. Sexta ensaia: server block novo (proxy para
+  `127.0.0.1:3000`) e modo manutenção 503, ambos com `nginx -t` +
+  reload e conferência por `curl --resolve`/túnel, sem afetar o
+  legado. Caddy só como contingência documentada se o Nginx falhar
+  no ensaio de sexta — nunca troca improvisada no sábado.
 - **Build fora da VPS, artefato enviado.** KVM1 é pequena (1 vCPU);
   `npm ci` + build Vite/Nitro é o momento mais pesado e pode
   estourar memória/tempo na janela. Critério: se `free -h` mostrar
@@ -83,9 +88,15 @@ Objetivo: sábado ser só execução, nenhuma descoberta.
 - [ ] **Acesso SSH** funcionando do computador do Miguel:
       `ssh <usuario>@<IP_DA_VPS>` entra sem erro; chave SSH
       configurada (preferido) ou senha guardada fora do chat.
-- [ ] **Snapshot da VPS** criado no painel Hostinger (hPanel → VPS →
-      Snapshots) **antes** de qualquer instalação. Anotar data/hora.
-- [ ] **DNS — sexta NÃO aponta para a VPS.** Conferência de Miguel:
+- [ ] **Snapshot NOVO da VPS na sexta (Rev9 §7)** criado no painel
+      Hostinger (hPanel → VPS → Snapshots): o snapshot anterior
+      **expira em 18/12** e não cobre a janela. Criar o novo na
+      sexta, conferir no painel a **validade cobrindo sábado/domingo
+      da janela** (anotar data/hora de criação e expiração fora do
+      git) e só então instalar/alterar qualquer coisa. Snapshot é
+      rede de desastre da VPS, não substitui backup do banco.
+- [ ] **DNS — já aponta para esta VPS (legado nela); NÃO trocar
+      (Rev9 §6.3).** Conferência de Miguel:
       registrar onde `nexapdv.tech` e `www.nexapdv.tech` apontam
       **hoje** (tipo/valor/TTL atuais, via `dig nexapdv.tech` e
       `dig www.nexapdv.tech`; anotar fora do git se preferir) — é o
@@ -95,15 +106,15 @@ Objetivo: sábado ser só execução, nenhuma descoberta.
       **T+40 de sábado**, depois da migração (T+15–T+38): apontar na
       sexta faria o atalho do Naldo abrir o app novo contra o banco
       ainda legado, com login/fluxo quebrados em plena operação.
-      Até o T+40 o domínio continua servindo o sistema antigo.
-- [ ] **Pré-check de portas/serviços (P4), antes de Caddy/UFW**:
+      Até o T0 de sábado o domínio continua servindo o sistema antigo.
+- [ ] **Pré-check de portas/serviços (P4), antes de mexer no Nginx/UFW**:
       `sudo ss -tlnp` registrado e cada listener de 22/80/443/3000
       identificado (processo/serviço). **Se o legado roda nesta mesma
       VPS**, registrar serviço, docroot, portas e comandos de
-      parar/religar dele — e **não** subir Caddy nem ativar UFW na
-      sexta (roubaria 80/443 do legado ou cortaria porta dele): a
-      troca legado → Caddy acontece **só no T+40** de sábado, com a
-      manutenção 503 já preparada (§4). Porta 3000 ocupada por outro
+      parar/religar dele — e **não** ativar UFW nem trocar o server block do legado na
+      sexta fora do ensaio controlado (§4, com volta ao legado ao
+      fim): a ativação definitiva do server block novo acontece no
+      sábado com a manutenção 503 ligada desde o T0 (§4/§5). Porta 3000 ocupada por outro
       processo = resolver na sexta, não no sábado.
 - [ ] **DNS completo (P4)**: além de A/`www`, conferir
       `dig +short AAAA nexapdv.tech`, `dig +short AAAA
@@ -142,8 +153,7 @@ Objetivo: sábado ser só execução, nenhuma descoberta.
       carregando. A porta 3000 continua só em loopback, sem abrir
       no firewall. Alternativas apenas se Miguel tiver controle de
       DNS e quiser: `curl --resolve nexapdv.tech:80:<IP_DA_VPS>
-      http://nexapdv.tech/api/health` (prova só o Caddy em HTTP; o
-      certificado HTTPS ainda não existe antes do DNS de sábado) ou
+      http://nexapdv.tech/api/health` (prova o Nginx; o certificado já válido do domínio é reaproveitado) ou
       subdomínio de homologação apontado para a VPS (fica público:
       restringir o acesso e remover depois). Nenhuma substitui o
       túnel como prova padrão. O sistema antigo do Naldo continua
@@ -201,13 +211,14 @@ sudo useradd --system --home /srv/nexapdv --shell /usr/sbin/nologin nexapdv
 sudo mkdir -p /srv/nexapdv/releases /srv/nexapdv/shared
 sudo chown -R nexapdv:nexapdv /srv/nexapdv
 
-# 2.4 Caddy (proxy reverso + HTTPS automático)
-sudo apt install -y debian-keyring debian-archive-keyring apt-transport-https
-curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' \
-  | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' \
-  | sudo tee /etc/apt/sources.list.d/caddy-stable.list
-sudo apt update && sudo apt install -y caddy
+# 2.4 Nginx EXISTENTE (Rev9 §6.3): não instalar outro proxy.
+# Conferir o que já serve o legado e preparar (sem ativar no sábado
+# sem ensaio) o server block novo + manutenção — detalhe no §4.
+sudo nginx -t
+sudo ss -tlnp | grep -E ':80|:443|:3000'
+ls /etc/nginx/sites-enabled/ /etc/nginx/conf.d/ 2>/dev/null
+# Certificado atual do domínio (validade conferida na sexta):
+# sudo certbot certificates   # se certbot for o emissor atual
 
 # 2.5 Firewall: só SSH, HTTP e HTTPS
 sudo ufw allow OpenSSH
@@ -264,7 +275,7 @@ ls /srv/nexapdv/current/.output/server/index.mjs   # precisa existir
 - [ ] Hash do artefato **oficial** enviado confere com o registrado
       no build oficial; artefato de homologação nunca entra aqui.
 
-## 4. Serviço systemd + Caddy · ~15 min (uma vez)
+## 4. Serviço systemd + Nginx existente · ~15 min (uma vez, ensaio sexta)
 
 `/etc/systemd/system/nexapdv.service`:
 
@@ -298,71 +309,79 @@ curl -s http://127.0.0.1:3000/api/health   # esperado: 200
 journalctl -u nexapdv -n 50 --no-pager     # logs do serviço
 ```
 
-`/etc/caddy/Caddyfile` (HTTPS automático via Let's Encrypt —
-exige DNS apontando para a VPS e portas 80/443 abertas, ou seja,
-só emite certificado a partir do T+40 de sábado). Domínio
-canônico = **apex**; `www` só redireciona para ele:
+Server block do **Nginx existente** (Rev9 §6.3): o legado continua
+servindo até o T0 de sábado; na sexta preparar e **ensaiar** os dois
+modos sem publicar — arquivo novo em `sites-available`, teste com
+`nginx -t`, ativação ensaiada via `curl --resolve` (sem trocar DNS,
+que já aponta para esta VPS) e volta ao legado ao fim do ensaio.
+Apex canônico; `www` redireciona. Reaproveitar os caminhos do
+certificado já válido do domínio (conferir na sexta, fora do git):
 
-```
-www.nexapdv.tech {
-    redir https://nexapdv.tech{uri} permanent
+```nginx
+# /etc/nginx/sites-available/nexapdv-novo  (ensaio sexta; ativa sábado)
+server {
+    listen 80;
+    server_name www.nexapdv.tech;
+    return 301 https://nexapdv.tech$request_uri;
 }
-
-nexapdv.tech {
-    reverse_proxy 127.0.0.1:3000
-    encode gzip
+server {
+    listen 443 ssl;
+    server_name nexapdv.tech;
+    # ssl_certificate / ssl_certificate_key: MESMOS do server block
+    # atual do legado (certificado já válido) — copiar os caminhos
+    # conferidos na sexta, nunca gerar certificado novo na janela.
+    include /etc/nginx/nexapdv-mode.conf;
 }
 ```
 
-**Manutenção 503 (P1, fonte única).** O bloco do apex importa o
-modo vigente de `/etc/caddy/nexapdv-mode.caddy`; preparar na sexta
-os dois arquivos e deixar a **manutenção ligada por padrão**:
+**Manutenção 503 (fonte única).** Dois includes prontos na sexta,
+manutenção como padrão da janela:
 
+```nginx
+# /etc/nginx/nexapdv-mode-manutencao.conf
+location / {
+    add_header Retry-After 600 always;
+    return 503 "Manutencao programada do NexaPDV. Voltamos em breve.\n";
+}
+# /etc/nginx/nexapdv-mode-live.conf
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
 ```
-# /etc/caddy/nexapdv-mode-manutencao.caddy
-header Retry-After 600
-respond "Manutencao programada do NexaPDV. Voltamos em breve." 503
 
-# /etc/caddy/nexapdv-mode-live.caddy
-reverse_proxy 127.0.0.1:3000
-```
-
-No `Caddyfile`, trocar a linha `reverse_proxy 127.0.0.1:3000` do
-apex por `import /etc/caddy/nexapdv-mode.caddy` (`www` segue
-redirecionando para o apex, que responde 503). Liga/desliga:
+Liga/desliga (sempre `nginx -t` antes do reload; falhou, não recarrega):
 
 ```bash
-# LIGAR (sexta, e de novo como 1º passo de qualquer rollback):
-sudo cp /etc/caddy/nexapdv-mode-manutencao.caddy /etc/caddy/nexapdv-mode.caddy
-sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
-# DESLIGAR (só no ponto de decisão verde + resolução externa/2xTTL, §5):
-sudo cp /etc/caddy/nexapdv-mode-live.caddy /etc/caddy/nexapdv-mode.caddy
-sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
-curl -sI https://nexapdv.tech/api/health   # 503 em manutenção; 200 liberado
-```
-
-Encaixe: manutenção já ligada **antes** de publicar o DNS no T+40 —
-quem resolver cedo (ou o atalho do Naldo) recebe 503, nunca sistema
-meio-migrado. O smoke do responsável não passa pelo Caddy: é pelo
-túnel SSH (§5), com a manutenção ligada.
-
-Na sexta: escrever o arquivo e validar a sintaxe
-(`sudo caddy validate --config /etc/caddy/Caddyfile`); a tentativa
-de emissão de certificado falhar antes do DNS de sábado é
-esperado — não perseguir esse erro, o ensaio de sexta é pelo túnel
-SSH (§1), sem passar pelo Caddy. No T+40, após apontar o DNS:
-
-```bash
-sudo systemctl reload caddy
+# LIGAR manutenção (T0 de sábado, ANTES de backup/migrações; e 1º
+# passo de qualquer rollback):
+sudo cp /etc/nginx/nexapdv-mode-manutencao.conf /etc/nginx/nexapdv-mode.conf
+sudo nginx -t && sudo systemctl reload nginx
+curl -sI https://nexapdv.tech/api/health   # esperado: 503
+# DESLIGAR (só no ponto de decisão verde, §5):
+sudo cp /etc/nginx/nexapdv-mode-live.conf /etc/nginx/nexapdv-mode.conf
+sudo nginx -t && sudo systemctl reload nginx
 curl -sI https://nexapdv.tech/api/health   # esperado: 200
-curl -sI https://www.nexapdv.tech/         # esperado: 308 -> apex
+curl -sI https://www.nexapdv.tech/         # esperado: 301 -> apex
 ```
+
+**Ensaio de sexta (obrigatório, Rev9 §6.3):** ativar o server block
+novo em manutenção, conferir 503 por `curl --resolve` e pelo túnel
+SSH o app em `127.0.0.1:3000` (200), trocar para live só via
+`--resolve` conferindo o proxy, voltar para manutenção e por fim
+reativar o server block do legado — o Naldo não percebe o ensaio.
+Caddy só entra como contingência se este ensaio falhar na sexta,
+com decisão registrada antes do sábado.
 
 Backup versionado da configuração (sexta e antes de qualquer
-alteração): copiar `Caddyfile` e `nexapdv.service` para
-`/srv/nexapdv/shared/config/<AAAA-MM-DD-HHMM>/` e para o computador
-do Miguel, com SHA-256 registrado (nenhum segredo nesses arquivos;
-voltar = copiar de volta + `daemon-reload`/`reload caddy`).
+alteração): copiar server blocks/includes do Nginx e
+`nexapdv.service` para `/srv/nexapdv/shared/config/<AAAA-MM-DD-HHMM>/`
+e para o computador do Miguel, com SHA-256 (sem segredos; voltar =
+copiar de volta + `nginx -t` + reload).
 
 Limite do journal na KVM1 (`/etc/systemd/journald.conf.d/nexapdv.conf`,
 depois `sudo systemctl restart systemd-journald` e conferir
@@ -378,29 +397,30 @@ MaxRetentionSec=14day
 - [ ] `systemctl restart nexapdv` volta sozinho e `/api/health`
       responde — testar no ensaio de sexta, não no sábado.
 - [ ] Certificado HTTPS válido no domínio (cadeado no navegador) —
-      só conferível no sábado, após o DNS do T+40; na sexta vale a
-      validação de sintaxe do `Caddyfile` e o ensaio pelo túnel.
+      conferido na sexta no ensaio do Nginx (`nginx -t`, 503/live via
+      `--resolve`) e de novo no sábado após desligar a manutenção.
 
 ## 5. Sequência da janela — sábado 19/12 cedo
 
 Segue o minuto a minuto do item 6; aqui só o encaixe da VPS.
-T0 = início combinado com o bar fechado. Janela total ~80 min.
+T0 = início combinado com o bar fechado. Janela total ~120 min (Rev9 §8: restore isolado do backup definitivo incluído; tempos realistas, deslizam sem comprimir conferência).
 
 | Quando | Passo |
 |---|---|
 | T−60 | Pré-requisitos conferidos (item 6). Qualquer falha = adiar e avisar o Naldo. |
 | T−30 | Avisar o Naldo: começa em 30 min, sistema indisponível na janela. |
-| T0 | Congelar operação; registrar `T_CUTOVER`. Ninguém vende até liberar. |
-| T+5 | **Backup em duas execuções** (inventário → `--final`, IMPLANTACAO-6 §Backup B1–B3) + hash + cópia externa criptografada. Sem restore completo no sábado. |
-| T+15 | Passo 10 + 68 migrations pelo runner (DEPLOYMENT §4.10) + passos 20/30/40. Nunca `db push`. Erro = parar, não improvisar. |
-| T+25 | Bar do Naldo provisionado no **Essencial**; superadmin oficial novo criado (MFA testado); credenciais trocadas (chaves de API não rotacionam — DEPLOYMENT §6 R4); `platform_staff` conferido. |
-| T+35 | Edge Functions oficiais publicadas + segredos por nome (IMPLANTACAO-4 §5); os **dois** cron jobs agendados e HTTP 200 conferido. |
-| T+38 | Preservar o **legado isolado e revogado** (4.1); empresas de teste fora do modelo novo. **Não** excluir nada nem rodar o passo 50 no sábado. |
-| T+40 | **Deploy na VPS + DNS só agora, manutenção ligada**: artefato oficial final (passo 3), `systemctl restart nexapdv`, manutenção 503 ativa (§4) e **só neste momento** publicar o DNS de `nexapdv.tech` e `www` para a VPS (se o legado era nesta VPS, parar o legado e subir o Caddy só aqui — §1 P4); `systemctl reload caddy` para emitir o certificado. Público recebe 503 até a liberação. |
-| T+45 | **Smoke pelo túnel SSH** (P5): `ssh -L 3000:127.0.0.1:3000 <usuario>@<IP_DA_VPS>`, login superadmin e do Naldo em `http://127.0.0.1:3000`, menu só Essencial, faixa de desenvolvimento ausente. Alternativa de conferência do Caddy sem DNS: `curl --resolve nexapdv.tech:443:<IP_DA_VPS> https://nexapdv.tech/api/health` deve dar **503** (manutenção) — nunca desligar a manutenção para "testar". |
-| T+55 | Checklist de validação do item 6 (caixa, venda de teste, cancelamento, estoque, histórico preservado). |
-| T+75 | **Decisão + liberação (P5)**: verde **e** resolução externa de apex/`www` no destino novo **e** ≥ 2× o TTL (300s ⇒ ≥ 10 min) desde o T+40 → desligar a manutenção (§4), smoke público `https://nexapdv.tech/api/health` 200 + `www` → apex, e só então avisar o Naldo. Resolução não convergida = manter 503 e aguardar, sem liberar. Falha crítica → rollback (§6). |
-| T+80 | Comunicar o Naldo; registrar commit, `T_CUTOVER`, resultado. |
+| T0 | **Manutenção 503 do Nginx ligada + congelamento total** (Rev9 §8): registrar `T_CUTOVER`; ninguém vende; congelar também gravações diretas no Supabase (sessões abertas encerradas/revogadas, integrações/agendamentos que escrevem pausados e conferidos). |
+| T+10 | **Backup definitivo em duas execuções** (inventário → `--final`, IMPLANTACAO-6 §Backup) + hash + cópia externa criptografada. |
+| T+25 | **Restauração isolada do backup definitivo de sábado** (Rev9 §8): restaurar em cópia descartável, contagens/somas conferidas contra o inventário do congelamento. Só com restore provado segue para o destrutivo. |
+| T+45 | Passo 10 + 69 migrations pelo runner (DEPLOYMENT §4.10) + passos 20/30/40. Nunca `db push`. Erro = parar, não improvisar. |
+| T+60 | Bar do Naldo provisionado no **Essencial**; superadmin oficial novo criado (MFA testado); credenciais trocadas (chaves de API não rotacionam — DEPLOYMENT §6 R4); `platform_staff` conferido. |
+| T+70 | Edge Functions oficiais publicadas + segredos por nome (IMPLANTACAO-4 §5); os **dois** cron jobs agendados e HTTP 200 conferido. |
+| T+75 | Preservar o **legado isolado e revogado** (4.1); empresas de teste fora do modelo novo. **Não** excluir nada nem rodar o passo 50 no sábado. |
+| T+80 | **Deploy na VPS, manutenção 503 já ligada desde o T0**: artefato oficial final (passo 3), `systemctl restart nexapdv`, server block novo do Nginx ativo em manutenção (§4). **Sem troca de DNS** (já aponta para esta VPS) e sem trocar proxy. Público recebe 503 até a liberação. |
+| T+85 | **Smoke pelo túnel SSH** (P5): `ssh -L 3000:127.0.0.1:3000 <usuario>@<IP_DA_VPS>`, login superadmin e do Naldo em `http://127.0.0.1:3000`, menu só Essencial, faixa de desenvolvimento ausente. Conferência do Nginx: `curl --resolve nexapdv.tech:443:<IP_DA_VPS> https://nexapdv.tech/api/health` deve dar **503** (manutenção) — nunca desligar a manutenção para "testar". |
+| T+95 | Checklist de validação do item 6 (caixa, venda de teste, cancelamento, estoque, histórico preservado). |
+| T+115 | **Decisão + liberação**: tudo verde → desligar a manutenção (§4, include live + `nginx -t` + reload), smoke público `https://nexapdv.tech/api/health` 200 + `www` → apex, e só então avisar o Naldo. Falha crítica → rollback (§6). |
+| T+120 | Comunicar o Naldo; registrar commit, `T_CUTOVER`, resultado. |
 | Sáb–dom | Testes com o acesso dele (atalho `.exe` abre o site novo); acompanhar logs `journalctl -u nexapdv` e erros de login. |
 | Segunda | Uso real; acompanhar abertura de caixa do primeiro turno. |
 
@@ -449,8 +469,9 @@ sem duplicar aqui. Resumo VPS abaixo.
       registrado e TTL em 300s, **sem apontar para a VPS**
 - [ ] Backup do frontend/configuração legados preservado + hash
 - [ ] Integração GitHub→oficial desativada (painel)
-- [ ] Node 22 + Caddy + firewall + limite do journal instalados;
-      backup versionado de `Caddyfile`/unit guardado
+- [ ] Node 22 + limite do journal; Nginx existente ensaiado
+      (proxy + manutenção 503, §4); backup versionado dos server
+      blocks/includes/unit guardado
 - [ ] Ensaio oficial pelo túnel SSH: health 200, `/auth`, faixa
       ausente (não prova login contra o banco legado)
 - [ ] Ensaio autenticado separado em homologação/dev isolado;
@@ -499,11 +520,12 @@ em vez de trocar para Caddy na janela). DNS não foi alterado.
   `/auth` 200, faixa de desenvolvimento ausente, restart ok,
   legado intacto em 3000. Hash do artefato conferido no envio.
 - Configs finais preparadas em `/srv/nexapdv/shared/config/`
-  (unit porta 3000, Caddyfile + modos manutenção/live) — nada
+  (unit porta 3000, server block Nginx + modos manutenção/live) — nada
   ativado em 80/443.
 - Pendente de Miguel: **snapshot da VPS no painel Hostinger**
   antes de `apt upgrade`/instalações; valores oficiais só na
-  janela; decisão nginx × Caddy no T+40.
+  janela. Rev9 §6.3: manter Nginx no sábado (decisão registrada);
+  snapshot novo sexta com validade cobrindo a janela (§7).
 
 ## O que Miguel precisa ter em mãos
 

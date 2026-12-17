@@ -120,9 +120,18 @@ console.log(version);
 
 // Stubs mínimos do ambiente Supabase (mesmos do harness PGlite).
 await admin.query(`
-  CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-  CREATE ROLE supabase_admin; CREATE ROLE authenticator;
-  CREATE SCHEMA auth; CREATE SCHEMA extensions; CREATE SCHEMA realtime;
+  DO $$
+  DECLARE r text;
+  BEGIN
+    FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role','supabase_admin','authenticator'] LOOP
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+        EXECUTE format('CREATE ROLE %I', r);
+      END IF;
+    END LOOP;
+  END $$;
+  CREATE SCHEMA IF NOT EXISTS auth;
+  CREATE SCHEMA IF NOT EXISTS extensions;
+  CREATE SCHEMA IF NOT EXISTS realtime;
   CREATE TABLE auth.users (
     id uuid PRIMARY KEY, email text,
     raw_user_meta_data jsonb DEFAULT '{}', created_at timestamptz DEFAULT now());

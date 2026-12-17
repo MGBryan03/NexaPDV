@@ -21,10 +21,10 @@ const doc = readFileSync("docs/COBRANCA-RECONCILIACAO-E-WEBHOOK.md", "utf8");
 const minhaAssinatura = readFileSync("src/routes/_authenticated/minha-assinatura.tsx", "utf8");
 
 describe("§5.1 harness acompanha o total de migrations", () => {
-  it("EXPECTED_MIGRATIONS = arquivos SQL (68 com a 005 da Rev8)", () => {
+  it("EXPECTED_MIGRATIONS = arquivos SQL (69 com a Rev9)", () => {
     const files = readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql"));
-    expect(files).toHaveLength(68);
-    expect(harness).toContain("const EXPECTED_MIGRATIONS = 68;");
+    expect(files).toHaveLength(69);
+    expect(harness).toContain("const EXPECTED_MIGRATIONS = 69;");
   });
 });
 
@@ -122,8 +122,17 @@ describe("§5.5/§6 locks e testes em PostgreSQL real", () => {
     ]) {
       expect(pgScript).toContain(label);
     }
-    // passo no CI aguarda cópia do workflow pelo responsável (sem
-    // permissão `workflows` na integração); registrado em docs/ci
-    expect(workflow).toContain("scripts/billing-rev8-real-pg.mjs");
+    // Rev9 §5.1: corpo EXECUTÁVEL (linhas não-comentário) de docs/ci
+    // contém o job billing-database rodando o script + artifact;
+    // menção só em comentário reprova aqui.
+    const body = workflow
+      .split("\n")
+      .filter((line) => line.trim() !== "" && !line.trim().startsWith("#"))
+      .join("\n");
+    expect(body).toContain("billing-database:");
+    expect(body).toContain("node scripts/billing-rev8-real-pg.mjs | tee billing-rev8-report.txt");
+    expect(body).toContain("BILLING_PG_HOST: 127.0.0.1");
+    expect(body).toContain("name: billing-database-report");
+    expect(body).toContain("needs: [quality, database, billing-database, e2e]");
   });
 });
