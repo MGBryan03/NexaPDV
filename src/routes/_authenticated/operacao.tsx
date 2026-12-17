@@ -32,7 +32,9 @@ import {
   listSegmentOrders,
   updateSegmentOrderStatus,
 } from "@/services/segment-orders.service";
-import { brl, errMsg } from "@/utils/format";
+import { brl, errMsg, formatPhoneBR, maskPhoneInput } from "@/utils/format";
+import { usePermissions } from "@/hooks/usePermissions";
+import { PageLoadingSkeleton } from "@/components/PageFeedback";
 
 export const Route = createFileRoute("/_authenticated/operacao")({
   head: () => ({ meta: [{ title: "Operação do Segmento — NexaPDV" }] }),
@@ -54,6 +56,7 @@ const STATUS_LABELS: Record<SegmentOrderStatus, string> = {
 
 function SegmentOperationPage() {
   const navigate = useNavigate();
+  const { licenseCanWrite } = usePermissions();
   const [loading, setLoading] = useState(true);
   const [segmentId, setSegmentId] = useState("meal_prep");
   const [orders, setOrders] = useState<SegmentOrderRecord[]>([]);
@@ -186,7 +189,7 @@ function SegmentOperationPage() {
             <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             Atualizar
           </Button>
-          <Button size="sm" onClick={() => setModalOpen(true)}>
+          <Button size="sm" disabled={!licenseCanWrite} onClick={() => setModalOpen(true)}>
             <Plus className="mr-2 h-4 w-4" />
             {isMarmita
               ? "Novo Pedido de Marmita"
@@ -263,9 +266,10 @@ function SegmentOperationPage() {
           Todos
         </Button>
       </div>
+      {loading && orders.length === 0 && <PageLoadingSkeleton rows={4} cards={3} />}
       {/* Cards de Pedidos / Comandas / Marmitas */}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {filteredOrders.length === 0 ? (
+        {!loading && filteredOrders.length === 0 ? (
           <Card className="md:col-span-2 xl:col-span-3">
             <CardContent className="py-10 text-center text-muted-foreground">
               Nenhum registro encontrado neste filtro.
@@ -280,7 +284,7 @@ function SegmentOperationPage() {
                     <CardTitle className="text-base">{order.reference_label}</CardTitle>
                     <CardDescription>
                       {order.customer_name || "Cliente não informado"}
-                      {order.customer_phone ? ` · ${order.customer_phone}` : ""}
+                      {order.customer_phone ? ` · ${formatPhoneBR(order.customer_phone)}` : ""}
                     </CardDescription>
                   </div>
                   <Badge variant={order.status === "completed" ? "secondary" : "default"}>
@@ -329,6 +333,7 @@ function SegmentOperationPage() {
                       <Button
                         size="sm"
                         variant="outline"
+                        disabled={!licenseCanWrite}
                         onClick={() => handleAdvanceStatus(order.id, "preparing")}
                       >
                         <ChefHat className="mr-1 h-3.5 w-3.5" /> Preparar
@@ -338,6 +343,7 @@ function SegmentOperationPage() {
                       <Button
                         size="sm"
                         variant="outline"
+                        disabled={!licenseCanWrite}
                         onClick={() => handleAdvanceStatus(order.id, "ready")}
                       >
                         <PackageCheck className="mr-1 h-3.5 w-3.5" /> Pronto
@@ -347,13 +353,18 @@ function SegmentOperationPage() {
                       <Button
                         size="sm"
                         variant="outline"
+                        disabled={!licenseCanWrite}
                         onClick={() => handleAdvanceStatus(order.id, "out_for_delivery")}
                       >
                         <Bike className="mr-1 h-3.5 w-3.5" /> Saiu Entrega
                       </Button>
                     )}
                     {!["completed", "cancelled"].includes(order.status) && (
-                      <Button size="sm" onClick={() => handleAdvanceStatus(order.id, "completed")}>
+                      <Button
+                        size="sm"
+                        disabled={!licenseCanWrite}
+                        onClick={() => handleAdvanceStatus(order.id, "completed")}
+                      >
                         <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Concluir
                       </Button>
                     )}
@@ -444,7 +455,8 @@ function SegmentOperationPage() {
                 <Input
                   placeholder="(11) 99999-9999"
                   value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  inputMode="tel"
+                  onChange={(e) => setCustomerPhone(maskPhoneInput(e.target.value))}
                 />
               </div>
             </div>

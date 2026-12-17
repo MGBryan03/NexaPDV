@@ -158,7 +158,7 @@ jobs:
       # nada de install dinâmico no CI.
       # Revisão 2 §5.4: pipefail — o tee não pode mascarar a falha do
       # teste de concorrência (exit code é o do node, não o do tee).
-      - name: Concorrência em PostgreSQL real (70 cenários)
+      - name: Concorrência em PostgreSQL real (230 checks)
         shell: bash
         env:
           PHASE39_PG_HOST: 127.0.0.1

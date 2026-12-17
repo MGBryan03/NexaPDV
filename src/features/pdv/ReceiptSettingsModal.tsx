@@ -20,7 +20,7 @@ import {
   type ReceiptSettings,
 } from "@/repositories/receipt.repository";
 import { isElectronPrintAvailable, listSystemPrinters } from "@/services/receipt.service";
-import { errMsg } from "@/utils/format";
+import { errMsg, maskCnpjInput, maskPhoneInput } from "@/utils/format";
 import { usePermissions } from "@/hooks/usePermissions";
 
 export function ReceiptSettingsModal({
@@ -33,10 +33,14 @@ export function ReceiptSettingsModal({
   onOpenSamplePreview?: (settings: ReceiptSettings) => void;
 }) {
   const qc = useQueryClient();
-  const { featureAccess } = usePermissions();
+  const { featureAccess, canConfigureCompany, licenseCanWrite } = usePermissions();
+  // Configurar empresa/comprovante (incl. chave Pix) é de quem configura
+  // a empresa (proprietário/gerente); caixa só imprime. Licença suspensa
+  // também bloqueia a escrita.
+  const canEdit = canConfigureCompany && licenseCanWrite;
   // Personalização de comprovantes (largura da bobina, rodapé,
   // código de barras) é Pro+ — ou concessão individual documentada
-  // da empresa (Bar do Naldo no Essencial). Identidade básica
+  // da empresa (concessão individual no Essencial). Identidade básica
   // (nome/contato/endereço/Pix), numeração e impressão automática
   // são do comprovante básico de todos os planos. Impressora do
   // sistema/impressão silenciosa são do desktop (Enterprise).
@@ -70,6 +74,10 @@ export function ReceiptSettingsModal({
   }
 
   async function handleSave() {
+    if (!canEdit) {
+      toast.error("Seu cargo não pode alterar os dados do comprovante.");
+      return;
+    }
     setSaving(true);
     try {
       const { paper_width, footer_message, show_barcode, logo_url, ...basic } = form;
@@ -110,7 +118,16 @@ export function ReceiptSettingsModal({
           </div>
         </DialogHeader>
 
-        <div className="space-y-4">
+        {!canEdit && (
+          <p
+            role="alert"
+            className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+          >
+            Somente proprietário ou gerente altera os dados do comprovante (incluindo a chave Pix).
+            Você pode consultar e imprimir.
+          </p>
+        )}
+        <fieldset disabled={!canEdit} className="space-y-4">
           {/* Dados do Estabelecimento exibidos no cabeçalho do cupom */}
           <div className="space-y-3 rounded-xl border bg-muted/20 p-3.5">
             <div className="text-xs font-bold uppercase text-muted-foreground">
@@ -123,7 +140,7 @@ export function ReceiptSettingsModal({
                 <Input
                   value={form.store_name}
                   onChange={(e) => updateField("store_name", e.target.value)}
-                  placeholder="Ex: BAR DO NALDO"
+                  placeholder="Ex: MERCADO CENTRAL"
                 />
               </div>
 
@@ -131,8 +148,9 @@ export function ReceiptSettingsModal({
                 <Label className="text-xs">Telefone de Contato</Label>
                 <Input
                   value={form.phone || ""}
-                  onChange={(e) => updateField("phone", e.target.value)}
-                  placeholder="Ex: (11) 4181-8377"
+                  onChange={(e) => updateField("phone", maskPhoneInput(e.target.value))}
+                  inputMode="tel"
+                  placeholder="Ex: (11) 3333-4444"
                 />
               </div>
 
@@ -141,7 +159,7 @@ export function ReceiptSettingsModal({
                 <Input
                   value={form.pix_key || ""}
                   onChange={(e) => updateField("pix_key", e.target.value)}
-                  placeholder="Ex: 11985809651 ou CNPJ/E-mail"
+                  placeholder="Ex: (11) 99999-9999 ou CNPJ/e-mail"
                 />
               </div>
 
@@ -150,7 +168,7 @@ export function ReceiptSettingsModal({
                 <Input
                   value={form.address || ""}
                   onChange={(e) => updateField("address", e.target.value)}
-                  placeholder="Ex: RUA FLORA RICA, 63"
+                  placeholder="Ex: RUA DAS FLORES, 100"
                 />
               </div>
 
@@ -159,7 +177,7 @@ export function ReceiptSettingsModal({
                 <Input
                   value={form.city || ""}
                   onChange={(e) => updateField("city", e.target.value)}
-                  placeholder="Ex: ARISTON / CARAPICUIBA"
+                  placeholder="Ex: CENTRO / SÃO PAULO"
                 />
               </div>
 
@@ -167,7 +185,8 @@ export function ReceiptSettingsModal({
                 <Label className="text-xs">CNPJ (opcional)</Label>
                 <Input
                   value={form.cnpj || ""}
-                  onChange={(e) => updateField("cnpj", e.target.value)}
+                  onChange={(e) => updateField("cnpj", maskCnpjInput(e.target.value))}
+                  inputMode="numeric"
                   placeholder="00.000.000/0001-00"
                 />
               </div>
@@ -320,7 +339,7 @@ export function ReceiptSettingsModal({
               )}
             </div>
           </div>
-        </div>
+        </fieldset>
 
         <DialogFooter className="flex-wrap gap-2 sm:justify-between pt-2">
           {onOpenSamplePreview && (
@@ -344,7 +363,7 @@ export function ReceiptSettingsModal({
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
-            <Button type="button" disabled={saving} onClick={handleSave}>
+            <Button type="button" disabled={saving || !canEdit} onClick={handleSave}>
               <Save className="h-4 w-4 mr-1.5" />
               {saving ? "Salvando..." : "Salvar Configurações"}
             </Button>

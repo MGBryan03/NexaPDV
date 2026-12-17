@@ -35,7 +35,24 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { brl, errMsg, formatPhoneBR } from "@/utils/format";
+import {
+  brl,
+  errMsg,
+  formatPhoneBR,
+  maskCpfCnpjInput,
+  maskPhoneInput,
+  plural,
+} from "@/utils/format";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/clientes")({
@@ -72,8 +89,14 @@ function CustomersCrmPage() {
     canViewCosts,
     canConfigureCompany,
     closeCashMode,
+    licenseCanWrite,
     isLoading: loadingPerms,
   } = usePermissions();
+  // Sensível (limite de fiado, débito/cashback/pontos, cupons,
+  // anonimização) = custos/configuração. Caixa mantém consulta,
+  // cadastro básico e baixa de fiado (venda), sem mexer em limite.
+  const canManageCrmSensitive = canViewCosts || canConfigureCompany;
+  const canWriteCrm = licenseCanWrite && (canSell || canManageCrmSensitive);
 
   const [tab, setTab] = useState<CrmTab>("clientes");
   const [search, setSearch] = useState("");
@@ -81,8 +104,11 @@ function CustomersCrmPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [ledgerCustomerId, setLedgerCustomerId] = useState<string | null>(null);
+  const [anonymizeTarget, setAnonymizeTarget] = useState<CustomerRecord | null>(null);
 
   const canAccess = canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none";
+  const effectiveTab: CrmTab =
+    (tab === "cupons" || tab === "privacidade") && !canManageCrmSensitive ? "clientes" : tab;
 
   const {
     data: customers = [],
@@ -192,7 +218,15 @@ function CustomersCrmPage() {
         city: form.city,
         delivery_notes: form.delivery_notes,
         preferences: form.preferences,
-        credit_limit: Number(form.credit_limit.replace(",", ".") || 0),
+        // Sem permissão sensível o limite existente é preservado
+        // (nunca zerado pelo salvamento do cadastro básico).
+        credit_limit: canManageCrmSensitive
+          ? Number(form.credit_limit.replace(",", ".") || 0)
+          : Number(
+              customers.find((c) => c.id === form.id)?.credit_limit ??
+                form.credit_limit.replace(",", ".") ??
+                0,
+            ),
         consent_marketing: form.consent_marketing,
       });
       toast.success(form.id ? "Cadastro atualizado!" : "Cliente cadastrado com sucesso!");
@@ -206,16 +240,11 @@ function CustomersCrmPage() {
   }
 
   async function handleAnonymize(c: CustomerRecord) {
-    if (
-      !window.confirm(
-        `Deseja anonimizar os dados pessoais de "${c.full_name}" (LGPD)? Esta ação não pode ser desfeita.`,
-      )
-    ) {
-      return;
-    }
+    if (!canManageCrmSensitive || !licenseCanWrite) return;
     try {
       await anonymizeCustomerData(c.id);
       toast.success("Dados pessoais anonimizados conforme política de privacidade.");
+      setAnonymizeTarget(null);
       qc.invalidateQueries({ queryKey: ["crm-customers"] });
     } catch (err) {
       toast.error(errMsg(err));
@@ -245,7 +274,7 @@ function CustomersCrmPage() {
           </p>
         </div>
 
-        <Button onClick={openNewCustomer} className="font-semibold">
+        <Button onClick={openNewCustomer} disabled={!canWriteCrm} className="font-semibold">
           <UserPlus className="h-4 w-4 mr-1.5" />
           Novo Cliente
         </Button>
@@ -286,28 +315,36 @@ function CustomersCrmPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex flex-wrap rounded-xl border bg-card p-1 gap-1">
           {[
-            { id: "clientes", label: "Cadastro & Fidelidade" },
-            { id: "fiado", label: "Fiado & Contas a Receber" },
-            { id: "ranking", label: "Ranking VIP" },
-            { id: "cupons", label: "Cupons de Desconto" },
-            { id: "privacidade", label: "Privacidade & LGPD" },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id as CrmTab)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                tab === t.id
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+            { id: "clientes", label: "Cadastro & Fidelidade", visible: true },
+            { id: "fiado", label: "Fiado & Contas a Receber", visible: true },
+            { id: "ranking", label: "Ranking VIP", visible: true },
+            { id: "cupons", label: "Cupons de Desconto", visible: canManageCrmSensitive },
+            {
+              id: "privacidade",
+              label: "Privacidade & LGPD",
+              visible: canManageCrmSensitive,
+            },
+          ]
+            .filter((t) => t.visible)
+            .map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id as CrmTab)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  effectiveTab === t.id
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
         </div>
 
-        {(tab === "clientes" || tab === "fiado" || tab === "privacidade") && (
+        {(effectiveTab === "clientes" ||
+          effectiveTab === "fiado" ||
+          effectiveTab === "privacidade") && (
           <div className="relative w-full sm:w-72">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -321,7 +358,7 @@ function CustomersCrmPage() {
       </div>
 
       {/* ABA 1: CADASTRO & FIDELIDADE */}
-      {tab === "clientes" && (
+      {effectiveTab === "clientes" && (
         <div className="rounded-2xl border bg-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -411,6 +448,7 @@ function CustomersCrmPage() {
                             variant="ghost"
                             size="sm"
                             className="h-8 text-xs"
+                            disabled={!canWriteCrm}
                             onClick={() => openEditCustomer(c)}
                           >
                             <Edit3 className="h-3.5 w-3.5" />
@@ -426,7 +464,7 @@ function CustomersCrmPage() {
         </div>
       )}
       {/* ABA 2: FIADO & CONTAS A RECEBER */}
-      {tab === "fiado" && (
+      {effectiveTab === "fiado" && (
         <div className="rounded-2xl border bg-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -486,7 +524,7 @@ function CustomersCrmPage() {
       )}
 
       {/* ABA 3: RANKING DE CLIENTES */}
-      {tab === "ranking" && (
+      {effectiveTab === "ranking" && (
         <div className="rounded-2xl border bg-card p-5 space-y-3">
           <div className="flex items-center gap-2 text-base font-bold">
             <Trophy className="h-5 w-5 text-amber-500" />
@@ -502,8 +540,8 @@ function CustomersCrmPage() {
                   <div>
                     <div className="font-semibold">{c.full_name}</div>
                     <div className="text-xs text-muted-foreground">
-                      {c.orders_count || 0} compra(s) · {c.points_balance} pts · Cashback{" "}
-                      {brl(c.cashback_balance)}
+                      {plural(c.orders_count || 0, "compra", "compras")} · {c.points_balance} pts ·
+                      Cashback {brl(c.cashback_balance)}
                     </div>
                   </div>
                 </div>
@@ -518,7 +556,7 @@ function CustomersCrmPage() {
       {tab === "cupons" && <CouponsSection />}
 
       {/* ABA 5: PRIVACIDADE & RETENÇÃO DE DADOS (LGPD) */}
-      {tab === "privacidade" && (
+      {effectiveTab === "privacidade" && (
         <div className="rounded-2xl border bg-card p-5 space-y-4">
           <div className="flex items-start gap-2.5">
             <ShieldCheck className="h-5 w-5 text-primary shrink-0 mt-0.5" />
@@ -551,7 +589,8 @@ function CustomersCrmPage() {
                     variant="destructive"
                     size="sm"
                     className="h-8 text-xs"
-                    onClick={() => handleAnonymize(c)}
+                    disabled={!licenseCanWrite}
+                    onClick={() => setAnonymizeTarget(c)}
                   >
                     <UserX className="h-3.5 w-3.5 mr-1" />
                     Anonimizar Dados (LGPD)
@@ -582,7 +621,8 @@ function CustomersCrmPage() {
                 <label className="text-xs font-medium">Telefone / WhatsApp</label>
                 <Input
                   value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  onChange={(e) => setForm({ ...form, phone: maskPhoneInput(e.target.value) })}
+                  inputMode="tel"
                   placeholder="(11) 99999-9999"
                 />
               </div>
@@ -607,17 +647,22 @@ function CustomersCrmPage() {
                 <label className="text-xs font-medium">CPF / CNPJ (opcional)</label>
                 <Input
                   value={form.document}
-                  onChange={(e) => setForm({ ...form, document: e.target.value })}
+                  onChange={(e) => setForm({ ...form, document: maskCpfCnpjInput(e.target.value) })}
+                  inputMode="numeric"
+                  placeholder="000.000.000-00"
                 />
               </div>
-              <div>
-                <label className="text-xs font-medium">Limite de Crédito Fiado (R$)</label>
-                <Input
-                  value={form.credit_limit}
-                  onChange={(e) => setForm({ ...form, credit_limit: e.target.value })}
-                  placeholder="0,00"
-                />
-              </div>
+              {canManageCrmSensitive && (
+                <div>
+                  <label className="text-xs font-medium">Limite de Crédito Fiado (R$)</label>
+                  <Input
+                    value={form.credit_limit}
+                    onChange={(e) => setForm({ ...form, credit_limit: e.target.value })}
+                    placeholder="0,00"
+                    inputMode="decimal"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -671,13 +716,34 @@ function CustomersCrmPage() {
               <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" disabled={saving || !canWriteCrm}>
                 {saving ? "Salvando..." : "Salvar Cliente"}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog
+        open={Boolean(anonymizeTarget)}
+        onOpenChange={(open) => !open && setAnonymizeTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Anonimizar dados pessoais (LGPD)?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Os dados pessoais de "{anonymizeTarget?.full_name}" serão anonimizados de forma
+              definitiva, preservando o histórico. Esta ação não pode ser desfeita.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => anonymizeTarget && handleAnonymize(anonymizeTarget)}>
+              Anonimizar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Modal de Extrato Individual & Histórico */}
       <CustomerLedgerModal

@@ -82,7 +82,7 @@ interface SaleRow {
 
 function VendasPage() {
   const qc = useQueryClient();
-  const { cancelSaleMode, refundSaleMode, fiscalIncluded } = usePermissions();
+  const { cancelSaleMode, refundSaleMode, fiscalIncluded, licenseCanWrite } = usePermissions();
   const canReverseSales = cancelSaleMode !== "none" || refundSaleMode !== "none";
 
   const { data: sales = [], isLoading } = useQuery({
@@ -110,8 +110,11 @@ function VendasPage() {
   const receiptSettings = receiptSettingsData || { company_id: "", ...DEFAULT_RECEIPT_SETTINGS };
   const [fiscalBusyId, setFiscalBusyId] = useState<string | null>(null);
 
+  // Fiscal é só do superadmin Nexa: cliente não busca documentos nem
+  // configurações fiscais ao abrir o histórico de vendas.
   const { data: fiscalDocs = [] } = useQuery({
     queryKey: ["fiscal-documents"],
+    enabled: fiscalIncluded,
     queryFn: async () => {
       const companyId = await getCurrentCompanyId();
       if (!companyId) return [];
@@ -121,6 +124,7 @@ function VendasPage() {
 
   const { data: fiscalSettings } = useQuery({
     queryKey: ["fiscal-settings-vendas"],
+    enabled: fiscalIncluded,
     queryFn: async () => {
       const companyId = await getCurrentCompanyId();
       if (!companyId) return null;
@@ -137,9 +141,7 @@ function VendasPage() {
 
   async function handleSaleFiscalAction(s: SaleRow) {
     if (!fiscalIncluded) {
-      return toast.error(
-        "Emissão de NFC-e disponível a partir do Plano Business com Módulo Fiscal.",
-      );
+      return toast.error("Emissão fiscal indisponível: módulo em homologação.");
     }
     setFiscalBusyId(s.id);
     try {
@@ -396,7 +398,8 @@ function VendasPage() {
                         s.status === "concluida" ||
                         s.status === "parcialmente_cancelada" ||
                         s.status === "partially_refunded") &&
-                        canReverseSales && (
+                        canReverseSales &&
+                        licenseCanWrite && (
                           <Button
                             size="sm"
                             variant="ghost"

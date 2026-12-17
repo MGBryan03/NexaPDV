@@ -39,13 +39,27 @@ import {
   getSaasBillingSettings,
   buildPixCopyPastePayload,
 } from "@/services/subscription.service";
+import { brl, percentBR, plural } from "@/utils/format";
+import { PageLoadingSkeleton } from "@/components/PageFeedback";
 
 export const Route = createFileRoute("/_authenticated/minha-assinatura")({
+  head: () => ({ meta: [{ title: "Minha Assinatura — NexaPDV" }] }),
   component: MinhaAssinaturaPage,
 });
 
 function MinhaAssinaturaPage() {
   const qc = useQueryClient();
+  // Self-guard: consulta é do proprietário/gerente; escrita comercial
+  // só do proprietário (can_manage_subscription) ou superadmin.
+  // Sem consulta, nenhuma query da assinatura é montada.
+  const {
+    isSuperadmin,
+    permissions,
+    canConfigureCompany,
+    canManageSubscription,
+    isLoading: loadingPerms,
+  } = usePermissions();
+  const canConsultBilling = isSuperadmin || canConfigureCompany;
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
   const [paymentMethod, setPaymentMethod] = useState<"pix" | "credit_card" | "boleto">("pix");
   const [couponInput, setCouponInput] = useState("");
@@ -58,6 +72,7 @@ function MinhaAssinaturaPage() {
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["my-subscription-dashboard"],
+    enabled: canConsultBilling,
     queryFn: async () => {
       const companyId = await getCurrentCompanyId();
       if (!companyId) throw new Error("Empresa não identificada.");
@@ -73,6 +88,7 @@ function MinhaAssinaturaPage() {
 
   const { data: saasBilling } = useQuery({
     queryKey: ["saas-billing-settings"],
+    enabled: canConsultBilling,
     queryFn: getSaasBillingSettings,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
@@ -80,6 +96,7 @@ function MinhaAssinaturaPage() {
 
   const { data: dbPlans } = useQuery({
     queryKey: ["public-saas-plans"],
+    enabled: canConsultBilling,
     queryFn: fetchActiveSaasPlans,
     staleTime: 30_000,
   });
@@ -96,7 +113,7 @@ function MinhaAssinaturaPage() {
       setupFeeLabel:
         plan.code === "enterprise"
           ? "Implantação: a partir de R$ 1.800,00"
-          : `Implantação: R$ ${plan.setupFee.toFixed(2).replace(".", ",")}`,
+          : `Implantação: ${brl(plan.setupFee)}`,
       badge: plan.code === "pro" ? "Principal oferta" : undefined,
       idealFor:
         plan.code === "essencial"
@@ -118,11 +135,7 @@ function MinhaAssinaturaPage() {
         name: p.name,
         monthlyPrice: Number(p.monthly_price),
         priceSuffix: p.price_suffix || "/mês",
-        setupFeeLabel:
-          p.setup_fee_label ||
-          `Implantação: R$ ${Number(p.setup_fee || 0)
-            .toFixed(2)
-            .replace(".", ",")}`,
+        setupFeeLabel: p.setup_fee_label || `Implantação: ${brl(Number(p.setup_fee || 0))}`,
         badge: p.badge_label || undefined,
         idealFor: p.ideal_for || "",
         highlights: p.features && p.features.length > 0 ? p.features : [],
@@ -133,11 +146,11 @@ function MinhaAssinaturaPage() {
   // fatura pendente do plano já ativo é renovação, não "aguardando
   // aprovação para liberar"; só o card alvo de um upgrade pendente
   // aguarda. Superadmin vê o mesmo estado da empresa selecionada.
-  const { isSuperadmin, permissions } = usePermissions();
   // Revisão 8 §5.2: gerente consulta; escrita comercial (gerar/cancelar
   // fatura, cupom, comprovante, renovação) é só do proprietário ou do
   // superadmin. O banco recusa de qualquer forma; a tela só reflete.
-  const canWriteBilling = isSuperadmin || isOwnerSlug(permissions?.role_slug);
+  const canWriteBilling =
+    isSuperadmin || canManageSubscription || isOwnerSlug(permissions?.role_slug);
 
   const daysRemaining = useMemo(() => {
     if (!sub?.expires_at) return null;
@@ -164,7 +177,7 @@ function MinhaAssinaturaPage() {
       const res = await applyPromoCoupon(data.companyId, couponInput);
       setAppliedCoupon({ code: res.code, discountPercent: res.discountPercent });
       toast.success(
-        `Cupom ${res.code} válido! ${res.discountPercent}% de desconto na próxima fatura gerada.`,
+        `Cupom ${res.code} válido! ${percentBR(res.discountPercent)} de desconto na próxima fatura gerada.`,
       );
       setCouponInput("");
       qc.invalidateQueries({ queryKey: ["my-subscription-dashboard"] });
@@ -202,6 +215,19 @@ function MinhaAssinaturaPage() {
     }
   }
 
+  if (loadingPerms) return <PageLoadingSkeleton rows={5} cards={3} />;
+  if (!canConsultBilling) {
+    return (
+      <div className="p-6 max-w-2xl mx-auto">
+        <div className="rounded-xl border bg-card p-6 text-center space-y-2">
+          <h1 className="text-xl font-bold">Assinatura restrita à gestão</h1>
+          <p className="text-sm text-muted-foreground">
+            Somente proprietário ou gerente consulta a assinatura da empresa.
+          </p>
+        </div>
+      </div>
+    );
+  }
   if (isLoading) {
     return <div className="p-6 text-sm text-muted-foreground">Carregando assinatura...</div>;
   }
@@ -248,7 +274,7 @@ function MinhaAssinaturaPage() {
           <Clock className="h-4 w-4 shrink-0" />
           <span>
             <strong>Aviso de Vencimento:</strong> sua licença vence em{" "}
-            <strong>{daysRemaining} dia(s)</strong> (
+            <strong>{plural(daysRemaining, "dia", "dias")}</strong> (
             {new Date(sub.expires_at!).toLocaleDateString("pt-BR")}).
           </span>
         </div>
@@ -376,7 +402,7 @@ function MinhaAssinaturaPage() {
             Cupom Promocional
             {appliedCoupon && (
               <Badge variant="default">
-                {appliedCoupon.code} (-{appliedCoupon.discountPercent}% na próxima fatura)
+                {appliedCoupon.code} (-{percentBR(appliedCoupon.discountPercent)} na próxima fatura)
               </Badge>
             )}
           </div>
@@ -436,12 +462,12 @@ function MinhaAssinaturaPage() {
                 <div className="mt-3">
                   {discountPercent > 0 && (
                     <div className="text-xs line-through text-muted-foreground">
-                      R$ {displayPrice.toFixed(2).replace(".", ",")}
+                      {brl(displayPrice)}
                     </div>
                   )}
                   <div className="flex items-baseline gap-1 flex-wrap">
                     <span className="text-3xl font-bold text-emerald-500">
-                      R$ {discountedPrice.toFixed(2).replace(".", ",")}
+                      {brl(discountedPrice)}
                     </span>
                     <span className="text-xs text-muted-foreground">
                       {billingCycle === "yearly" ? cyclePrice.label : plan.priceSuffix}
@@ -450,7 +476,7 @@ function MinhaAssinaturaPage() {
                   {billingCycle === "yearly" && (
                     <div className="text-[11px] text-muted-foreground">
                       Total anual cobrado de uma vez no PIX (equivale a R${" "}
-                      {cyclePrice.monthlyEquivalent.toFixed(2).replace(".", ",")}/mês).
+                      {brl(cyclePrice.monthlyEquivalent)}/mês).
                     </div>
                   )}
                   <div className="text-xs font-medium text-foreground/90 mt-1">
@@ -533,7 +559,7 @@ function MinhaAssinaturaPage() {
                     <div className="font-bold flex items-center gap-2">
                       Plano <span className="uppercase">{inv.plan_code}</span>
                       {isLegacyPlanCode(inv.plan_code) ? " (plano legado, fora de venda)" : ""} — R${" "}
-                      {Number(inv.final_amount).toFixed(2).replace(".", ",")}
+                      {brl(Number(inv.final_amount))}
                       {inv.billing_cycle === "yearly" ? " (total anual, 2 meses grátis)" : ""}
                       <Badge
                         variant={
@@ -584,7 +610,7 @@ function MinhaAssinaturaPage() {
                             <div className="text-muted-foreground">
                               Valor exato:{" "}
                               <strong className="text-emerald-500">
-                                R$ {Number(inv.final_amount).toFixed(2).replace(".", ",")}
+                                {brl(Number(inv.final_amount))}
                               </strong>
                             </div>
                           </div>

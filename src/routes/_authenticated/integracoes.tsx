@@ -51,9 +51,28 @@ import {
   type HardwareProfile,
 } from "@/services/peripherals.service";
 import { toast } from "sonner";
-import { brl, formatPhoneBR } from "@/utils/format";
+import { brl, enumLabel, formatPhoneBR, plural } from "@/utils/format";
+import { usePermissions } from "@/hooks/usePermissions";
+
+const EVENT_LABELS: Record<string, string> = {
+  "sale.created": "Venda criada",
+  "sale.cancelled": "Venda cancelada",
+  "sale.returned": "Venda devolvida",
+  "sale.refunded": "Venda estornada",
+  "stock.updated": "Estoque atualizado",
+  "order.created": "Pedido criado",
+  "order.updated": "Pedido atualizado",
+  "order.cancelled": "Pedido cancelado",
+  "order.payment_confirmed": "Pagamento do pedido confirmado",
+  "product.created": "Produto criado",
+  "product.updated": "Produto atualizado",
+  "product.channel_disabled": "Produto desativado no canal",
+  "price.updated": "Preço atualizado",
+  "webhook.test": "Teste de webhook",
+};
 
 export const Route = createFileRoute("/_authenticated/integracoes")({
+  head: () => ({ meta: [{ title: "Integrações & API — NexaPDV" }] }),
   component: () => (
     <FeatureGate module="nexa_connect">
       <IntegracoesApiPage />
@@ -64,6 +83,7 @@ export const Route = createFileRoute("/_authenticated/integracoes")({
 type TabId = "connectors" | "apikeys" | "webhooks" | "pix" | "hardware" | "docs";
 
 function IntegracoesApiPage() {
+  const { licenseCanWrite } = usePermissions();
   const { data: company } = useQuery({
     queryKey: ["current-company-integracoes"],
     queryFn: async () => {
@@ -275,6 +295,7 @@ function IntegracoesApiPage() {
   }
 
   async function handleSaveConnector(conn: Omit<IntegrationConnectionRecord, "company_id">) {
+    if (!licenseCanWrite) return void toast.error("Licença em modo consulta: escrita bloqueada.");
     if (!companyId) return;
     try {
       await saveIntegrationConnection({ company_id: companyId, ...conn });
@@ -409,6 +430,7 @@ function IntegracoesApiPage() {
             </div>
             <Button
               size="sm"
+              disabled={!licenseCanWrite}
               onClick={() =>
                 handleSaveConnector({
                   provider: "ecommerce_generic",
@@ -466,6 +488,7 @@ function IntegracoesApiPage() {
             </div>
             <Button
               size="sm"
+              disabled={!licenseCanWrite}
               onClick={() =>
                 handleSaveConnector({
                   provider: "erp_bling_tiny",
@@ -516,6 +539,7 @@ function IntegracoesApiPage() {
             </div>
             <Button
               size="sm"
+              disabled={!licenseCanWrite}
               onClick={() =>
                 handleSaveConnector({
                   provider: "whatsapp_business",
@@ -566,6 +590,7 @@ function IntegracoesApiPage() {
             </div>
             <Button
               size="sm"
+              disabled={!licenseCanWrite}
               onClick={() =>
                 handleSaveConnector({
                   provider: "delivery_hub",
@@ -601,7 +626,7 @@ function IntegracoesApiPage() {
             />
             <Button
               size="sm"
-              disabled={creatingKey}
+              disabled={creatingKey || !licenseCanWrite}
               onClick={handleGenerateKey}
               className="gap-1.5"
             >
@@ -714,7 +739,7 @@ function IntegracoesApiPage() {
               />
               <Button
                 size="sm"
-                disabled={creatingWh}
+                disabled={creatingWh || !licenseCanWrite}
                 onClick={handleAddWebhook}
                 className="gap-1.5"
               >
@@ -767,7 +792,9 @@ function IntegracoesApiPage() {
                           {wh.active ? "Ativo" : "Pausado"}
                         </Badge>
                         {wh.failure_count > 0 && (
-                          <Badge variant="destructive">{wh.failure_count} falha(s) seguidas</Badge>
+                          <Badge variant="destructive">
+                            {plural(wh.failure_count, "falha seguida", "falhas seguidas")}
+                          </Badge>
                         )}
                       </div>
                       <div className="font-mono text-muted-foreground">{wh.url}</div>
@@ -780,7 +807,7 @@ function IntegracoesApiPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={testingWh}
+                        disabled={testingWh || !licenseCanWrite}
                         onClick={handleTestWebhook}
                       >
                         <Send className="h-3.5 w-3.5 mr-1" />
@@ -825,7 +852,7 @@ function IntegracoesApiPage() {
                 {[
                   ["Pendentes", outboxHealth.events_by_status.pending ?? 0],
                   ["Processando", outboxHealth.events_by_status.processing ?? 0],
-                  ["Aguardando retry", outboxHealth.events_by_status.failed ?? 0],
+                  ["Aguardando nova tentativa", outboxHealth.events_by_status.failed ?? 0],
                   ["Falha permanente", outboxHealth.dead_letter_events],
                   ["Sem destinatário", outboxHealth.no_subscriber_events],
                   ["Entregues", outboxHealth.events_by_status.delivered ?? 0],
@@ -859,7 +886,10 @@ function IntegracoesApiPage() {
                   <div key={ev.id} className="space-y-1.5 p-3.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="font-bold flex items-center gap-2">
-                        <code className="font-mono">{ev.event_type}</code>
+                        <span>{EVENT_LABELS[ev.event_type] || enumLabel(ev.event_type)}</span>
+                        <code className="font-mono text-[10px] text-muted-foreground">
+                          {ev.event_type}
+                        </code>
                         <Badge
                           variant={
                             ev.status === "delivered"
@@ -878,7 +908,7 @@ function IntegracoesApiPage() {
                                 : ev.status === "processing"
                                   ? "Processando"
                                   : ev.status === "failed"
-                                    ? "Aguardando retry"
+                                    ? "Aguardando nova tentativa"
                                     : "Pendente"}
                         </Badge>
                         <span className="font-normal text-muted-foreground">
@@ -891,7 +921,7 @@ function IntegracoesApiPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={reprocessingId === ev.id}
+                          disabled={reprocessingId === ev.id || !licenseCanWrite}
                           onClick={() => handleReprocessEvent(ev.id)}
                         >
                           Reprocessar
@@ -902,7 +932,8 @@ function IntegracoesApiPage() {
                       <ul className="space-y-0.5 text-[11px] text-muted-foreground">
                         {ev.deliveries.map((d) => (
                           <li key={d.delivery_id}>
-                            {d.endpoint_name}: {d.status} · tentativas {d.attempts}/{d.max_attempts}
+                            {d.endpoint_name}: {enumLabel(d.status)} · tentativas {d.attempts}/
+                            {d.max_attempts}
                             {d.last_response_status != null && ` · HTTP ${d.last_response_status}`}
                             {d.last_error && ` · ${d.last_error}`}
                           </li>
@@ -955,7 +986,7 @@ function IntegracoesApiPage() {
               placeholder="Valor R$"
               className="h-9 text-xs"
             />
-            <Button size="sm" onClick={handleGenerateTestPix}>
+            <Button size="sm" disabled={!licenseCanWrite} onClick={handleGenerateTestPix}>
               Gerar Cobrança Pix Teste
             </Button>
           </div>

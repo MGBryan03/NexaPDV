@@ -19,7 +19,17 @@ import {
   revokeMemberSessionsRpc,
   updateMemberRpc,
 } from "@/repositories/team.repository";
-import { dateTime, errMsg } from "@/utils/format";
+import { dateTime, errMsg, percentBR, plural } from "@/utils/format";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import type { CompanyRole } from "@/types/permissions";
 
 export const Route = createFileRoute("/_authenticated/usuarios")({
@@ -38,6 +48,7 @@ function UsuariosPage() {
     isOwner,
     manageUsersMode,
     featureAccess,
+    licenseCanWrite,
     isLoading: loadingPerms,
   } = usePermissions();
   // Cargos personalizados/matriz editável: Pro+ (permissoes_avancadas).
@@ -50,6 +61,13 @@ function UsuariosPage() {
   const [inviting, setInviting] = useState(false);
 
   const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const [pendingRoleChange, setPendingRoleChange] = useState<{
+    memberId: string;
+    newRoleId: string;
+    currentStatus: string;
+    memberLabel: string;
+    newRoleName: string;
+  } | null>(null);
   const [editingRole, setEditingRole] = useState<CompanyRole | null>(null);
 
   const canManage = manageUsersMode !== "none";
@@ -60,13 +78,13 @@ function UsuariosPage() {
     enabled: canManage,
   });
 
-  const { data: team = [] } = useQuery({
+  const { data: team = [], isLoading: loadingTeam } = useQuery({
     queryKey: ["company-team"],
     queryFn: fetchCompanyTeam,
     enabled: canManage,
   });
 
-  const { data: invites = [] } = useQuery({
+  const { data: invites = [], isLoading: loadingInvites } = useQuery({
     queryKey: ["company-invites"],
     queryFn: fetchCompanyInvites,
     enabled: canManage,
@@ -117,22 +135,25 @@ function UsuariosPage() {
     }
   }
 
-  async function handleChangeRole(
+  function handleChangeRole(
     memberId: string,
     newRoleId: string,
     currentStatus: string,
     memberLabel = "",
     newRoleName = "",
   ) {
-    // QA 17/12: troca de cargo inline sem confirmação visível.
-    if (
-      !confirm(
-        `Alterar o cargo de ${memberLabel || "este usuário"} para ${newRoleName || "o novo cargo"}? As permissões mudam imediatamente.`,
-      )
-    ) {
+    if (!licenseCanWrite) {
+      toast.error("Licença em modo consulta: troca de cargo bloqueada.");
       refreshAll();
       return;
     }
+    setPendingRoleChange({ memberId, newRoleId, currentStatus, memberLabel, newRoleName });
+  }
+
+  async function executeRoleChange() {
+    if (!pendingRoleChange) return;
+    const { memberId, newRoleId, currentStatus } = pendingRoleChange;
+    setPendingRoleChange(null);
     try {
       await updateMemberRpc({ memberId, roleId: newRoleId, status: currentStatus });
       toast.success("Cargo atualizado!");
@@ -236,13 +257,14 @@ function UsuariosPage() {
               </option>
             ))}
           </select>
-          <Button type="submit" disabled={inviting}>
+          <Button type="submit" disabled={inviting || !licenseCanWrite}>
             {inviting ? "Enviando..." : "Gerar Convite"}
           </Button>
         </div>
       </form>
 
       {/* Convites Pendentes */}
+      {loadingInvites && <p className="text-sm text-muted-foreground">Carregando convites...</p>}
       {invites.length > 0 && (
         <div className="rounded-xl border bg-card p-4 space-y-2">
           <h3 className="text-xs font-bold uppercase text-muted-foreground">
@@ -292,6 +314,19 @@ function UsuariosPage() {
             </tr>
           </thead>
           <tbody>
+            {loadingTeam ? (
+              <tr>
+                <td colSpan={5} className="p-8 text-center text-muted-foreground">
+                  Carregando equipe...
+                </td>
+              </tr>
+            ) : team.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="p-8 text-center text-muted-foreground">
+                  Nenhum funcionário cadastrado ainda. Convide pelo formulário acima.
+                </td>
+              </tr>
+            ) : null}
             {team.map((m) => {
               const isMe = m.id === permissions?.user_id;
               const canEditThisMember =
@@ -345,7 +380,7 @@ function UsuariosPage() {
                   <td className="text-xs text-muted-foreground">
                     <div>{m.last_sign_in_at ? dateTime(m.last_sign_in_at) : "Nunca entrou"}</div>
                     <div className="text-emerald-500 font-medium">
-                      {m.active_sessions} sessão(ões) ativa(s)
+                      {plural(m.active_sessions, "sessão ativa", "sessões ativas")}
                     </div>
                   </td>
                   <td className="p-3 text-right space-x-1 whitespace-nowrap">
@@ -359,7 +394,7 @@ function UsuariosPage() {
                               ? "Encerrar sessões remotamente"
                               : "Nenhuma sessão ativa para encerrar"
                           }
-                          disabled={m.active_sessions === 0}
+                          disabled={m.active_sessions === 0 || !licenseCanWrite}
                           onClick={() => handleRevokeSessions(m.id, m.email)}
                         >
                           <LogOut className="h-3.5 w-3.5 mr-1" /> Deslogar
@@ -368,6 +403,7 @@ function UsuariosPage() {
                           <Button
                             size="sm"
                             variant={m.status === "bloqueado" ? "default" : "destructive"}
+                            disabled={!licenseCanWrite}
                             onClick={() => handleToggleBlock(m.id, m.role_id!, m.status)}
                           >
                             {m.status === "bloqueado" ? (
@@ -425,7 +461,7 @@ function UsuariosPage() {
                       {r.discount_mode === "unlimited" || r.discount_mode === "all"
                         ? "Ilimitado"
                         : r.discount_mode === "limited"
-                          ? `Até ${r.max_discount_percent}%`
+                          ? `Até ${percentBR(r.max_discount_percent)}`
                           : "—"}
                     </li>
                     <li>
@@ -456,6 +492,30 @@ function UsuariosPage() {
           </div>
         </div>
       )}
+
+      <AlertDialog
+        open={Boolean(pendingRoleChange)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPendingRoleChange(null);
+            refreshAll();
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Alterar cargo do funcionário?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Alterar o cargo de {pendingRoleChange?.memberLabel || "este usuário"} para{" "}
+              {pendingRoleChange?.newRoleName || "o novo cargo"}? As permissões mudam imediatamente.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={executeRoleChange}>Alterar cargo</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {advancedPermissions && (
         <RoleEditorModal

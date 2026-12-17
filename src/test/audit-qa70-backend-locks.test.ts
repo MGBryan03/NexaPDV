@@ -18,13 +18,13 @@ const migration = readFileSync(
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 
 describe("QA70 migration 70 — travas de backend", () => {
-  it("70 migrations e harness/contagens alinhados", () => {
+  it("71 migrations e harness/contagens alinhados", () => {
     const files = readdirSync(path.join(ROOT, "supabase/migrations")).filter((f) =>
       f.endsWith(".sql"),
     );
-    expect(files).toHaveLength(70);
+    expect(files).toHaveLength(71);
     expect(read("supabase/implantacao-oficial/harness-copia.mjs")).toContain(
-      "const EXPECTED_MIGRATIONS = 70;",
+      "const EXPECTED_MIGRATIONS = 71;",
     );
     expect(read("scripts/billing-rev8-real-pg.mjs")).toContain("QA70 cego aberto");
   });

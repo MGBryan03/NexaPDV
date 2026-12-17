@@ -9,11 +9,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { brl, errMsg } from "@/utils/format";
+import { brl, errMsg, percentBR } from "@/utils/format";
 import { toast } from "sonner";
+import { usePermissions } from "@/hooks/usePermissions";
 
 export function CouponsSection() {
   const qc = useQueryClient();
+  const { canViewCosts, canConfigureCompany, licenseCanWrite } = usePermissions();
+  const canManageCoupons = licenseCanWrite && (canViewCosts || canConfigureCompany);
   const [code, setCode] = useState("");
   const [description, setDescription] = useState("");
   const [discountType, setDiscountType] = useState<"percent" | "fixed">("percent");
@@ -29,6 +32,7 @@ export function CouponsSection() {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    if (!canManageCoupons) return void toast.error("Seu cargo não pode criar cupons.");
     const val = Number(discountValue.replace(",", "."));
     if (!code.trim() || !val || val <= 0) {
       return void toast.error("Informe o código e o valor do desconto.");
@@ -58,6 +62,7 @@ export function CouponsSection() {
   }
 
   async function handleToggle(id: string, currentActive: boolean) {
+    if (!canManageCoupons) return void toast.error("Seu cargo não pode alterar cupons.");
     try {
       await toggleCouponStatus(id, !currentActive);
       toast.success(!currentActive ? "Cupom ativado." : "Cupom pausado.");
@@ -69,57 +74,59 @@ export function CouponsSection() {
 
   return (
     <div className="space-y-4">
-      <form onSubmit={handleCreate} className="rounded-2xl border bg-card p-4 space-y-3">
-        <div className="text-sm font-bold flex items-center gap-2">
-          <Ticket className="h-4 w-4 text-primary" />
-          Criar Novo Cupom de Desconto
-        </div>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-6">
+      {canManageCoupons && (
+        <form onSubmit={handleCreate} className="rounded-2xl border bg-card p-4 space-y-3">
+          <div className="text-sm font-bold flex items-center gap-2">
+            <Ticket className="h-4 w-4 text-primary" />
+            Criar Novo Cupom de Desconto
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-6">
+            <Input
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              placeholder="Código (ex: VIP10)"
+              className="h-9 text-xs font-mono uppercase"
+            />
+            <select
+              value={discountType}
+              onChange={(e) => setDiscountType(e.target.value as "percent" | "fixed")}
+              className="h-9 rounded-md border bg-background px-2.5 text-xs"
+            >
+              <option value="percent">Percentual (%)</option>
+              <option value="fixed">Valor Fixo (R$)</option>
+            </select>
+            <Input
+              value={discountValue}
+              onChange={(e) => setDiscountValue(e.target.value)}
+              placeholder={discountType === "percent" ? "Ex: 10 (%)" : "Ex: 15,00"}
+              className="h-9 text-xs"
+            />
+            <Input
+              value={minOrder}
+              onChange={(e) => setMinOrder(e.target.value)}
+              placeholder="Pedido mín. R$ (opc.)"
+              className="h-9 text-xs"
+            />
+            <Input
+              type="date"
+              value={expiresAt}
+              onChange={(e) => setExpiresAt(e.target.value)}
+              title="Validade (opcional)"
+              className="h-9 text-xs"
+            />
+            <Button type="submit" size="sm" disabled={saving} className="h-9 font-semibold">
+              <Plus className="h-4 w-4 mr-1" />
+              Criar Cupom
+            </Button>
+          </div>
           <Input
-            value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-            placeholder="Código (ex: VIP10)"
-            className="h-9 text-xs font-mono uppercase"
-          />
-          <select
-            value={discountType}
-            onChange={(e) => setDiscountType(e.target.value as "percent" | "fixed")}
-            className="h-9 rounded-md border bg-background px-2.5 text-xs"
-          >
-            <option value="percent">Percentual (%)</option>
-            <option value="fixed">Valor Fixo (R$)</option>
-          </select>
-          <Input
-            value={discountValue}
-            onChange={(e) => setDiscountValue(e.target.value)}
-            placeholder={discountType === "percent" ? "Ex: 10 (%)" : "Ex: 15,00"}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Descrição da campanha (ex: Desconto de aniversário ou primeira compra)"
             className="h-9 text-xs"
           />
-          <Input
-            value={minOrder}
-            onChange={(e) => setMinOrder(e.target.value)}
-            placeholder="Pedido mín. R$ (opc.)"
-            className="h-9 text-xs"
-          />
-          <Input
-            type="date"
-            value={expiresAt}
-            onChange={(e) => setExpiresAt(e.target.value)}
-            title="Validade (opcional)"
-            className="h-9 text-xs"
-          />
-          <Button type="submit" size="sm" disabled={saving} className="h-9 font-semibold">
-            <Plus className="h-4 w-4 mr-1" />
-            Criar Cupom
-          </Button>
-        </div>
-        <Input
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder="Descrição da campanha (ex: Desconto de aniversário ou primeira compra)"
-          className="h-9 text-xs"
-        />
-      </form>
+        </form>
+      )}
 
       <div className="rounded-2xl border bg-card overflow-hidden">
         <div className="overflow-x-auto">
@@ -154,7 +161,7 @@ export function CouponsSection() {
                     <td className="px-4 py-3 font-mono font-bold text-primary">{c.code}</td>
                     <td className="px-4 py-3 font-semibold">
                       {c.discount_type === "percent"
-                        ? `${c.discount_value}%`
+                        ? percentBR(c.discount_value)
                         : brl(c.discount_value)}
                     </td>
                     <td className="px-4 py-3 text-xs">{brl(c.min_order_value)}</td>
@@ -173,6 +180,7 @@ export function CouponsSection() {
                         variant="outline"
                         size="sm"
                         className="h-8 text-xs"
+                        disabled={!canManageCoupons}
                         onClick={() => handleToggle(c.id, c.active)}
                       >
                         {c.active ? "Pausar" : "Ativar"}

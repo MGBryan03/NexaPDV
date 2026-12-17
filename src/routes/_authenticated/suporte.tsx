@@ -26,6 +26,7 @@ import {
 } from "@/config/manual-articles";
 
 export const Route = createFileRoute("/_authenticated/suporte")({
+  head: () => ({ meta: [{ title: "Ajuda & Suporte — NexaPDV" }] }),
   component: SuportePage,
 });
 

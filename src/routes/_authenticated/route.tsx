@@ -367,6 +367,9 @@ function AuthenticatedLayout() {
       canViewCosts: rolePermissions.canViewCosts,
       canViewProfits: rolePermissions.canViewProfits,
       canConfigureCompany,
+      canManageSuppliers: rolePermissions.canManageSuppliers,
+      canPaySuppliers: rolePermissions.canPaySuppliers,
+      canManageSubscription: rolePermissions.canManageSubscription,
       cancelSaleMode: rolePermissions.cancelSaleMode,
       refundSaleMode: rolePermissions.refundSaleMode,
       discountMode: rolePermissions.discountMode,
@@ -378,7 +381,6 @@ function AuthenticatedLayout() {
     featureAccess,
     hasModule: (mod: string) => hasModule(mod as SystemModuleId),
     hasSegmentOperation: Boolean(segmentDef.operationNavTitle),
-    demoActive,
   };
   const menu = (key: MenuKey) => canAccessMenu(key, menuCtx);
 
@@ -529,9 +531,12 @@ function AuthenticatedLayout() {
         toggleSidebar();
         return;
       }
-      if (e.altKey && /^[0-9]$/.test(e.key)) {
-        const idx = e.key === "0" ? 9 : Number(e.key) - 1;
-        const target = menuItems[idx];
+      // Alt+tecla segue o atalho EXIBIDO no item (letra ou dígito),
+      // nunca a posição na lista visível.
+      if (e.altKey && /^[a-z0-9]$/i.test(e.key)) {
+        const target = menuItems.find(
+          (item) => item.shortcut.toLowerCase() === `alt+${e.key.toLowerCase()}`,
+        );
         if (target) {
           e.preventDefault();
           navigate({ to: target.url });
@@ -775,13 +780,15 @@ function AuthenticatedLayout() {
           </div>
         </header>
 
-        {effectiveSuperadmin && !demoActive && (
+        {effectiveSuperadmin && !(demoActive && effectiveSuperadmin) && (
           <div className="border-b border-violet-500/40 bg-violet-500/10 px-4 py-1.5 text-[11px] font-medium text-violet-300">
             Modo SuperAdmin: todos os módulos visíveis para teste. Plano da empresa:{" "}
             <span className="uppercase font-bold">{planCode}</span> — o cliente vê só o contratado.
           </div>
         )}
-        {demoActive && (
+        {/* Demo é ferramenta interna: flag local não muda plano nem
+            aparece para cliente comum. */}
+        {demoActive && effectiveSuperadmin && (
           <div className="bg-amber-500/15 border-b border-amber-500/40 px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-semibold text-amber-300">
               <span className="inline-block w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
@@ -899,7 +906,7 @@ function AuthenticatedLayout() {
                 id="companyName"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                placeholder="Ex: Bar do Naldo, Adega Central..."
+                placeholder="Ex: Mercado Central, Adega Central..."
                 className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981] h-11"
               />
               <p className="text-[11px] text-slate-400 font-light mt-1">

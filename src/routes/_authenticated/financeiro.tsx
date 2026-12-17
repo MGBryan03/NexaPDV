@@ -21,7 +21,9 @@ import {
   updatePaymentFeeConfig,
 } from "@/repositories/payments.repository";
 import { ADVANCED_PAYMENT_LABELS } from "@/services/payments.service";
-import { brl, dateTime, errMsg } from "@/utils/format";
+import { brl, dateTime, enumLabel, errMsg, percentBR } from "@/utils/format";
+import { usePermissions } from "@/hooks/usePermissions";
+import { PageLoadingSkeleton } from "@/components/PageFeedback";
 
 export const Route = createFileRoute("/_authenticated/financeiro")({
   head: () => ({ meta: [{ title: "Financeiro & Conciliação — NexaPDV" }] }),
@@ -36,16 +38,29 @@ const parseMoney = (v: string) => parseMoneyInput(v);
 
 function FinanceiroPage() {
   const qc = useQueryClient();
-  const { data: payments = [] } = useQuery({
+  // Emitir vale/crédito e alterar taxas é configuração financeira
+  // (custos/configuração); conciliar é operação do financeiro.
+  // Licença suspensa desabilita toda escrita.
+  const {
+    canViewCosts,
+    canConfigureCompany,
+    licenseCanWrite,
+    isLoading: loadingPerms,
+  } = usePermissions();
+  const canIssue = licenseCanWrite && (canViewCosts || canConfigureCompany);
+  const { data: payments = [], isLoading: loadingPayments } = useQuery({
     queryKey: ["sale-payments"],
     queryFn: () => fetchSalePayments(150),
   });
-  const { data: fees = [] } = useQuery({
+  const { data: fees = [], isLoading: loadingFees } = useQuery({
     queryKey: ["payment-fee-configs"],
     queryFn: fetchPaymentFees,
   });
-  const { data: giftCards = [] } = useQuery({ queryKey: ["gift-cards"], queryFn: fetchGiftCards });
-  const { data: credits = [] } = useQuery({
+  const { data: giftCards = [], isLoading: loadingGiftCards } = useQuery({
+    queryKey: ["gift-cards"],
+    queryFn: fetchGiftCards,
+  });
+  const { data: credits = [], isLoading: loadingCredits } = useQuery({
     queryKey: ["customer-credits"],
     queryFn: fetchCustomerCredits,
   });
@@ -64,6 +79,7 @@ function FinanceiroPage() {
   const pendentesConciliacao = payments.filter((p) => !p.reconciled).length;
 
   async function handleToggleReconcile(id: string, current: boolean) {
+    if (!canIssue) return void toast.error("Escrita bloqueada para seu cargo ou licença.");
     try {
       await togglePaymentReconciled(id, !current);
       qc.invalidateQueries({ queryKey: ["sale-payments"] });
@@ -75,6 +91,7 @@ function FinanceiroPage() {
 
   async function handleCreateGiftCard(e: React.FormEvent) {
     e.preventDefault();
+    if (!canIssue) return void toast.error("Seu cargo não pode emitir vale-presente.");
     const val = parseMoney(gcAmount);
     if (!gcCode.trim() || val <= 0)
       return void toast.error("Informe o código e o valor do vale-presente.");
@@ -92,6 +109,7 @@ function FinanceiroPage() {
 
   async function handleAddCustomerCredit(e: React.FormEvent) {
     e.preventDefault();
+    if (!canIssue) return void toast.error("Seu cargo não pode adicionar crédito de cliente.");
     const val = parseMoney(ccAmount);
     if (!ccKey.trim() || !ccName.trim() || val <= 0) {
       return void toast.error("Preencha telefone/ID, nome do cliente e valor.");
@@ -107,6 +125,8 @@ function FinanceiroPage() {
       toast.error(errMsg(err));
     }
   }
+
+  if (loadingPerms) return <PageLoadingSkeleton rows={5} cards={4} />;
 
   return (
     <div className="space-y-6">
@@ -190,12 +210,26 @@ function FinanceiroPage() {
                     </tr>
                   </thead>
                   <tbody>
+                    {loadingPayments ? (
+                      <tr>
+                        <td colSpan={6} className="p-6 text-center text-muted-foreground">
+                          Carregando recebimentos...
+                        </td>
+                      </tr>
+                    ) : payments.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="p-6 text-center text-muted-foreground">
+                          Nenhum recebimento registrado ainda.
+                        </td>
+                      </tr>
+                    ) : null}
                     {payments.map((p) => (
                       <tr key={p.id} className="border-b last:border-0">
                         <td className="p-3 text-xs">{dateTime(p.created_at)}</td>
                         <td>
                           <span className="font-medium">
-                            {ADVANCED_PAYMENT_LABELS[p.payment_method] || p.payment_method}
+                            {ADVANCED_PAYMENT_LABELS[p.payment_method] ||
+                              enumLabel(p.payment_method)}
                           </span>
                           {p.installments > 1 && (
                             <span className="text-xs text-muted-foreground">
@@ -207,7 +241,7 @@ function FinanceiroPage() {
                         <td className="text-right font-mono">{brl(p.amount)}</td>
                         <td className="text-right font-mono text-xs text-amber-400">
                           {p.card_fee_amount > 0
-                            ? `-${brl(p.card_fee_amount)} (${p.card_fee_percent}%)`
+                            ? `-${brl(p.card_fee_amount)} (${percentBR(p.card_fee_percent, 2)})`
                             : "—"}
                         </td>
                         <td className="text-right font-mono font-semibold text-emerald-400">
@@ -217,6 +251,7 @@ function FinanceiroPage() {
                           <Button
                             size="sm"
                             variant={p.reconciled ? "secondary" : "outline"}
+                            disabled={!canIssue}
                             onClick={() => handleToggleReconcile(p.id, p.reconciled)}
                           >
                             {p.reconciled ? (
@@ -238,11 +273,16 @@ function FinanceiroPage() {
               </div>
             </TabsContent>
             <TabsContent value="fees" className="pt-4">
+              {loadingFees ? (
+                <p className="text-sm text-muted-foreground">Carregando taxas...</p>
+              ) : fees.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nenhuma taxa de cartão configurada.</p>
+              ) : null}
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {fees.map((f) => (
                   <div key={f.id} className="rounded-xl border bg-card p-4 space-y-3">
                     <div className="font-bold">
-                      {ADVANCED_PAYMENT_LABELS[f.payment_method] || f.payment_method}
+                      {ADVANCED_PAYMENT_LABELS[f.payment_method] || enumLabel(f.payment_method)}
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div>
@@ -250,6 +290,7 @@ function FinanceiroPage() {
                         <Input
                           type="number"
                           step="0.01"
+                          disabled={!canIssue}
                           defaultValue={f.fee_percent}
                           onBlur={(e) =>
                             updatePaymentFeeConfig(f.id, {
@@ -268,6 +309,7 @@ function FinanceiroPage() {
                         <Input
                           type="number"
                           step="0.01"
+                          disabled={!canIssue}
                           defaultValue={f.extra_installment_percent}
                           onBlur={(e) =>
                             updatePaymentFeeConfig(f.id, {
@@ -288,33 +330,40 @@ function FinanceiroPage() {
             </TabsContent>
 
             <TabsContent value="giftcards" className="pt-4 space-y-4">
-              <form
-                onSubmit={handleCreateGiftCard}
-                className="flex flex-wrap gap-2 rounded-xl border bg-card p-4"
-              >
-                <Input
-                  placeholder="Código (ex: VALE-100)"
-                  value={gcCode}
-                  onChange={(e) => setGcCode(e.target.value)}
-                  className="w-44 uppercase"
-                />
-                <Input
-                  placeholder="Valor (R$)"
-                  inputMode="decimal"
-                  value={gcAmount}
-                  onChange={(e) => setGcAmount(e.target.value)}
-                  className="w-32"
-                />
-                <Input
-                  placeholder="Cliente beneficiado (opcional)"
-                  value={gcCustomer}
-                  onChange={(e) => setGcCustomer(e.target.value)}
-                  className="flex-1 min-w-[180px]"
-                />
-                <Button type="submit">
-                  <Plus className="h-4 w-4 mr-1" /> Emitir Vale-Presente
-                </Button>
-              </form>
+              {canIssue && (
+                <form
+                  onSubmit={handleCreateGiftCard}
+                  className="flex flex-wrap gap-2 rounded-xl border bg-card p-4"
+                >
+                  <Input
+                    placeholder="Código (ex: VALE-100)"
+                    value={gcCode}
+                    onChange={(e) => setGcCode(e.target.value)}
+                    className="w-44 uppercase"
+                  />
+                  <Input
+                    placeholder="Valor (R$)"
+                    inputMode="decimal"
+                    value={gcAmount}
+                    onChange={(e) => setGcAmount(e.target.value)}
+                    className="w-32"
+                  />
+                  <Input
+                    placeholder="Cliente beneficiado (opcional)"
+                    value={gcCustomer}
+                    onChange={(e) => setGcCustomer(e.target.value)}
+                    className="flex-1 min-w-[180px]"
+                  />
+                  <Button type="submit">
+                    <Plus className="h-4 w-4 mr-1" /> Emitir Vale-Presente
+                  </Button>
+                </form>
+              )}
+              {loadingGiftCards ? (
+                <p className="text-sm text-muted-foreground">Carregando vales-presente...</p>
+              ) : giftCards.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nenhum vale-presente emitido.</p>
+              ) : null}
 
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {giftCards.map((gc) => (
@@ -341,33 +390,42 @@ function FinanceiroPage() {
             </TabsContent>
 
             <TabsContent value="credits" className="pt-4 space-y-4">
-              <form
-                onSubmit={handleAddCustomerCredit}
-                className="flex flex-wrap gap-2 rounded-xl border bg-card p-4"
-              >
-                <Input
-                  placeholder="Telefone ou ID do cliente"
-                  value={ccKey}
-                  onChange={(e) => setCcKey(e.target.value)}
-                  className="w-48"
-                />
-                <Input
-                  placeholder="Nome do cliente"
-                  value={ccName}
-                  onChange={(e) => setCcName(e.target.value)}
-                  className="flex-1 min-w-[180px]"
-                />
-                <Input
-                  placeholder="Crédito a adicionar (R$)"
-                  inputMode="decimal"
-                  value={ccAmount}
-                  onChange={(e) => setCcAmount(e.target.value)}
-                  className="w-40"
-                />
-                <Button type="submit">
-                  <Plus className="h-4 w-4 mr-1" /> Adicionar Crédito
-                </Button>
-              </form>
+              {canIssue && (
+                <form
+                  onSubmit={handleAddCustomerCredit}
+                  className="flex flex-wrap gap-2 rounded-xl border bg-card p-4"
+                >
+                  <Input
+                    placeholder="Telefone ou ID do cliente"
+                    value={ccKey}
+                    onChange={(e) => setCcKey(e.target.value)}
+                    className="w-48"
+                  />
+                  <Input
+                    placeholder="Nome do cliente"
+                    value={ccName}
+                    onChange={(e) => setCcName(e.target.value)}
+                    className="flex-1 min-w-[180px]"
+                  />
+                  <Input
+                    placeholder="Crédito a adicionar (R$)"
+                    inputMode="decimal"
+                    value={ccAmount}
+                    onChange={(e) => setCcAmount(e.target.value)}
+                    className="w-40"
+                  />
+                  <Button type="submit">
+                    <Plus className="h-4 w-4 mr-1" /> Adicionar Crédito
+                  </Button>
+                </form>
+              )}
+              {loadingCredits ? (
+                <p className="text-sm text-muted-foreground">Carregando créditos...</p>
+              ) : credits.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  Nenhum crédito de cliente registrado.
+                </p>
+              ) : null}
 
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {credits.map((c) => (

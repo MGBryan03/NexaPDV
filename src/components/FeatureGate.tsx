@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { ShieldAlert } from "lucide-react";
 import { usePermissions } from "@/hooks/usePermissions";
-import { isDemoModeActive } from "@/services/demo-environment.service";
 
 /**
  * Gate de rota por feature flag (correções residuais pré-piloto §4.2).
@@ -15,8 +14,9 @@ import { isDemoModeActive } from "@/services/demo-environment.service";
  * serviços (assertFeatureAccess) e no banco (triggers/RPCs).
  * Superadmin Nexa legítimo (confirmado no banco) nunca é bloqueado aqui.
  *
- * Modo demonstrativo: simulação com dados fictícios, sem empresa real —
- * o gate não se aplica (pagamentos/mensagens/fiscal já bloqueados na demo).
+ * A flag do ambiente demonstrativo vive em localStorage e NÃO fura
+ * plano/licença: quem está logado numa empresa real continua sujeito
+ * à política única mesmo com a demo ativa no navegador.
  */
 export function FeatureGate({
   module,
@@ -28,8 +28,6 @@ export function FeatureGate({
   allowReadOnly?: boolean;
 }) {
   const { isLoading, featureAccessDetail } = usePermissions();
-
-  if (isDemoModeActive()) return <>{children}</>;
 
   if (isLoading) {
     return (
@@ -49,7 +47,8 @@ export function FeatureGate({
           role="alert"
           className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
         >
-          <strong>Modo consulta.</strong> {decision.reason}
+          <strong>Modo consulta.</strong> {decision.reason} Botões de escrita ficam desabilitados
+          até a licença voltar a permitir operações.
         </div>
         {children}
       </div>

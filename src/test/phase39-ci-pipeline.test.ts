@@ -21,7 +21,7 @@ describe("39.18 — Pipeline de CI vigente (quality gate + desktop Windows)", ()
       "Ordenação das migrations",
       "Auditoria de dependências (high/critical bloqueia)",
       "Integração + RLS + desempenho (PGlite, migrations reais)",
-      "Concorrência em PostgreSQL real (70 cenários)",
+      "Concorrência em PostgreSQL real (230 checks)",
       "Gate — nenhum Playwright obrigatório ignorado",
     ]) {
       expect(yml, `Etapa ausente: ${stage}`).toContain(stage);

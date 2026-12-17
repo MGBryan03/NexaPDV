@@ -112,6 +112,9 @@ async function omnichannelOrder(
 // revogam voltando ao Essencial (sem assinatura), sem resíduo.
 async function grantModules(modules: string[]): Promise<void> {
   await asService();
+  // Idempotente: concessão anterior (outbox, migration 71) pode ter
+  // mantido a assinatura Enterprise ativa entre cenários.
+  await query(`DELETE FROM public.saas_subscriptions WHERE company_id = '${COMPANY_A}'`);
   await query(
     `INSERT INTO public.saas_subscriptions (company_id, plan_code, status)
      VALUES ('${COMPANY_A}', 'enterprise', 'active')`,
@@ -473,7 +476,8 @@ describe(
       await query(
         `SELECT public.create_webhook_endpoint('hook-39', 'https://example.com/hook39', ARRAY['sale.created'])`,
       );
-      await revokeModules(["nexa_connect"]);
+      // Migration 71: outbox só entrega com nexa_connect vigente —
+      // concessão mantida durante os claims e revogada ao final.
       for (let i = 0; i < REPS; i += 1) {
         const product = await newProduct(10);
         await checkout(product, 1, `outbox-sale-${i}`);
@@ -545,6 +549,7 @@ describe(
         expect(results.slice(1).every((r) => r.idempotent_replay === true)).toBe(true);
         expect(await stockOf(product)).toBe(7);
       }
+      await revokeModules(["nexa_connect"]);
     });
   },
 );
@@ -567,6 +572,8 @@ describe("39.10 — falhas simuladas (testável neste ambiente)", { timeout: 120
   });
 
   it("webhook rejeitado: backoff controlado e retry posterior entrega", async () => {
+    // Migration 71: entrega exige nexa_connect vigente (Enterprise).
+    await grantModules(["nexa_connect"]);
     await asUser(USER_A);
     const product = await newProduct(10);
     await checkout(product, 1, "falha-webhook-1");
@@ -616,6 +623,7 @@ describe("39.10 — falhas simuladas (testável neste ambiente)", { timeout: 120
       )
     ).r as Row;
     expect(done.delivery_status).toBe("delivered");
+    await revokeModules(["nexa_connect"]);
     await asUser(USER_A);
   });
 

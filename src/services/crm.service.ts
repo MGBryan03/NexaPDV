@@ -255,40 +255,19 @@ export async function addCustomerLedgerEntry(params: {
   description: string;
   due_date?: string | null;
 }) {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
-
-  const {
-    amount: amt,
-    points: pts,
-    fiado: nextFiado,
-    pointsBalance: nextPoints,
-    cashback: nextCashback,
-  } = computeCustomerLedgerBalances(params);
-
-  const { error: ledErr } = await supabase.from("customer_ledger").insert({
-    company_id: companyId,
-    customer_id: params.customer.id,
-    kind: params.kind,
-    amount: amt,
-    points: pts,
-    description: params.description.trim() || null,
-    due_date: params.due_date || null,
-    settled: params.kind === "fiado_payment",
+  // Validação local imediata (mesma regra); a autoridade é a RPC
+  // transacional da migration 71 (ledger + saldos na mesma transação,
+  // gate CRM Business+ e cargo no banco).
+  computeCustomerLedgerBalances(params);
+  const { error } = await supabase.rpc("add_customer_ledger_entry_tx", {
+    _customer_id: params.customer.id,
+    _kind: params.kind,
+    _amount: Number(params.amount || 0),
+    _points: Number(params.points || 0),
+    _description: params.description.trim() || undefined,
+    _due_date: params.due_date || undefined,
   });
-  if (ledErr) throw ledErr;
-
-  const { error: upErr } = await supabase
-    .from("customers")
-    .update({
-      fiado_balance: nextFiado,
-      points_balance: nextPoints,
-      cashback_balance: nextCashback,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", params.customer.id)
-    .eq("company_id", companyId);
-  if (upErr) throw upErr;
+  if (error) throw error;
 }
 export async function listDiscountCoupons(): Promise<DiscountCoupon[]> {
   const companyId = await getCurrentCompanyId();

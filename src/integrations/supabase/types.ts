@@ -6786,6 +6786,43 @@ export type Database = {
         Args: { _sale_id?: string };
         Returns: number;
       };
+      add_customer_credit_tx: {
+        Args: { _amount: number; _customer_key: string; _customer_name: string };
+        Returns: Json;
+      };
+      add_customer_ledger_entry_tx: {
+        Args: {
+          _amount?: number;
+          _customer_id: string;
+          _description?: string;
+          _due_date?: string;
+          _kind: string;
+          _points?: number;
+        };
+        Returns: Json;
+      };
+      confirm_purchase_receipt_payable: {
+        Args: { p_receipt_id: string };
+        Returns: Json;
+      };
+      create_gift_card_tx: {
+        Args: { _code: string; _customer_name?: string; _initial_balance: number };
+        Returns: Json;
+      };
+      list_integration_connections_tx: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      save_integration_connection_tx: {
+        Args: {
+          _active: boolean;
+          _category: string;
+          _config: Json;
+          _display_name: string;
+          _provider: string;
+        };
+        Returns: Json;
+      };
       apply_bank_account_movement: {
         Args: {
           _amount: number;

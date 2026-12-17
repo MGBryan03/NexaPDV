@@ -88,7 +88,7 @@ import {
   cartItemKey,
   updateCartItemQty,
 } from "@/services/pdv.service";
-import { brl, errMsg } from "@/utils/format";
+import { brl, errMsg, percentBR } from "@/utils/format";
 import type { PaymentMethod } from "@/types/database";
 
 export const Route = createFileRoute("/_authenticated/pdv")({
@@ -125,6 +125,8 @@ function PDVPage() {
     maxDiscountPercent: onlineMaxDiscountPercent,
     featureAccess,
     fiscalIncluded,
+    canConfigureCompany,
+    licenseCanWrite,
     isLoading: loadingPerms,
   } = usePermissions();
   const { data: onlineProducts = [], isError: productsError } = useQuery(productsQuery);
@@ -367,6 +369,7 @@ function PDVPage() {
 
   const scanRef = useRef<HTMLInputElement>(null);
   const discountRef = useRef<HTMLInputElement>(null);
+  const customerRef = useRef<HTMLInputElement>(null);
   const submittingRef = useRef(false);
   const typedProducts = (isOnline && !usingCachedCatalog
     ? products
@@ -640,6 +643,7 @@ function PDVPage() {
   }
 
   function openPaymentModal() {
+    if (!licenseCanWrite) return toast.error("Licença em modo consulta: novas vendas bloqueadas.");
     if (!canSell) return toast.error("Seu cargo não tem permissão para finalizar vendas.");
     if (!session) return toast.error("Abra o caixa antes de vender");
     if (!cart.length) return toast.error("Carrinho vazio");
@@ -647,7 +651,7 @@ function PDVPage() {
       return toast.error(
         discountMode === "none"
           ? "Seu cargo não permite conceder descontos."
-          : `Desconto excede o limite de ${maxDiscountPercent}% (${brl(maxAllowedDiscountReais)}).`,
+          : `Desconto excede o limite de ${percentBR(maxDiscountPercent)} (${brl(maxAllowedDiscountReais)}).`,
       );
     }
 
@@ -668,10 +672,17 @@ function PDVPage() {
         variantProduct
       )
         return;
+      // Atalhos exibidos no modal/botões são os do mapa configurável:
+      // finalizar (F9), recuperar suspensa (F8) e identificar cliente
+      // (F10) funcionam de verdade, inclusive após remapear.
       if (e.key === shortcuts.focus_search) {
         e.preventDefault();
         scanRef.current?.focus();
-      } else if (e.key === legacyShortcuts.finish_sale || e.key === legacyShortcuts.open_payment) {
+      } else if (
+        e.key === shortcuts.finalize_sale ||
+        e.key === legacyShortcuts.finish_sale ||
+        e.key === legacyShortcuts.open_payment
+      ) {
         e.preventDefault();
         openPaymentModal();
       } else if (e.key === shortcuts.focus_discount) {
@@ -681,12 +692,21 @@ function PDVPage() {
         e.preventDefault();
         if (featureAccess("pdv")) handleSuspendSale();
       } else if (
+        e.key === shortcuts.resume_sale ||
         e.key === legacyShortcuts.view_suspended ||
         e.key === legacyShortcuts.open_suspended
       ) {
         e.preventDefault();
         if (featureAccess("pdv")) setSuspendedOpen(true);
-      } else if (e.key === legacyShortcuts.clear_sale && cart.length && !e.ctrlKey) {
+      } else if (e.key === shortcuts.identify_customer) {
+        e.preventDefault();
+        customerRef.current?.focus();
+        customerRef.current?.select();
+      } else if (
+        (e.key === shortcuts.close_modal || e.key === legacyShortcuts.clear_sale) &&
+        cart.length &&
+        !e.ctrlKey
+      ) {
         if ((e.target as HTMLElement)?.tagName === "INPUT") return;
         e.preventDefault();
         handleClearCart();
@@ -1036,16 +1056,18 @@ function PDVPage() {
             )}
           </div>
           <div className="flex items-center gap-1.5">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setReceiptSettingsOpen(true)}
-              className="h-8 text-xs"
-            >
-              <Printer className="h-3.5 w-3.5 mr-1" />
-              Cupom / Impressora
-            </Button>
+            {canConfigureCompany && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setReceiptSettingsOpen(true)}
+                className="h-8 text-xs"
+              >
+                <Printer className="h-3.5 w-3.5 mr-1" />
+                Cupom / Impressora
+              </Button>
+            )}
             {fiscalIncluded && (
               <Button
                 type="button"
@@ -1235,7 +1257,7 @@ function PDVPage() {
           <h2 className="text-xl font-bold uppercase">Cupom Atual</h2>
           {cart.length > 0 && (
             <Button variant="ghost" size="sm" onClick={handleClearCart}>
-              Limpar ({legacyShortcuts.clear_sale || "ESC"})
+              Limpar ({shortcuts.close_modal === "Escape" ? "ESC" : shortcuts.close_modal})
             </Button>
           )}
         </div>
@@ -1316,6 +1338,16 @@ function PDVPage() {
         </div>
 
         <div className="space-y-2.5 border-t pt-3">
+          <div className="flex items-center justify-between gap-2 text-sm">
+            <span className="text-muted-foreground">Cliente ({shortcuts.identify_customer})</span>
+            <Input
+              ref={customerRef}
+              value={customerName}
+              onChange={(e) => setCustomerName(e.target.value)}
+              placeholder="Nome do cliente (opcional)"
+              className="h-8 w-44 text-xs"
+            />
+          </div>
           <div className="flex justify-between text-sm">
             <span className="text-muted-foreground">Subtotal</span>
             <span>{brl(subtotal)}</span>
@@ -1325,7 +1357,7 @@ function PDVPage() {
               <div className="flex items-center justify-between gap-2 text-sm">
                 <span className="text-muted-foreground">
                   Desconto R$ ({shortcuts.focus_discount})
-                  {discountMode === "limited" && ` · Máx ${maxDiscountPercent}%`}
+                  {discountMode === "limited" && ` · Máx ${percentBR(maxDiscountPercent)}`}
                 </span>
                 <Input
                   ref={discountRef}
@@ -1338,7 +1370,8 @@ function PDVPage() {
               </div>
               {exceedsDiscountLimit && (
                 <p className="text-[11px] text-destructive text-right">
-                  Limite do seu cargo: {brl(maxAllowedDiscountReais)} ({maxDiscountPercent}%)
+                  Limite do seu cargo: {brl(maxAllowedDiscountReais)} (
+                  {percentBR(maxDiscountPercent)})
                 </p>
               )}
             </div>
@@ -1350,15 +1383,16 @@ function PDVPage() {
           <Button
             size="lg"
             className="h-14 w-full text-lg font-bold"
-            disabled={!cart.length || exceedsDiscountLimit}
+            disabled={!cart.length || exceedsDiscountLimit || !licenseCanWrite}
             onClick={openPaymentModal}
           >
-            Finalizar ({legacyShortcuts.finish_sale || "F12"})
+            Finalizar ({shortcuts.finalize_sale})
           </Button>
         </div>
       </div>
 
       <PaymentModal
+        shortcuts={shortcuts}
         open={payOpen}
         onOpenChange={setPayOpen}
         subtotal={subtotal}

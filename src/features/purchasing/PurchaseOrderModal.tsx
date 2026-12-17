@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { brl, errMsg } from "@/utils/format";
+import { usePermissions } from "@/hooks/usePermissions";
 import { toast } from "sonner";
 
 export interface DraftPurchaseItem {
@@ -36,6 +37,9 @@ export function PurchaseOrderModal({
   initialSupplierName?: string;
 }) {
   const qc = useQueryClient();
+  // Estoquista pode montar o pedido (matriz), mas sem ver custo/total:
+  // o custo unitário vem do cadastro e só quem vê custos o edita/confere.
+  const { canViewCosts, licenseCanWrite } = usePermissions();
   const [supplierId, setSupplierId] = useState("");
   const [supplierName, setSupplierName] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
@@ -219,7 +223,8 @@ export function PurchaseOrderModal({
                 <option value="">-- Selecione o produto --</option>
                 {products.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} (Custo atual: {brl(p.cost || 0)})
+                    {p.name}
+                    {canViewCosts ? ` (Custo atual: ${brl(p.cost || 0)})` : ""}
                   </option>
                 ))}
               </select>
@@ -229,12 +234,14 @@ export function PurchaseOrderModal({
                 placeholder="Qtd."
                 className="h-9 text-xs sm:col-span-2"
               />
-              <Input
-                value={itemCost}
-                onChange={(e) => setItemCost(e.target.value)}
-                placeholder="Custo Unit. R$"
-                className="h-9 text-xs sm:col-span-2"
-              />
+              {canViewCosts && (
+                <Input
+                  value={itemCost}
+                  onChange={(e) => setItemCost(e.target.value)}
+                  placeholder="Custo Unit. R$"
+                  className="h-9 text-xs sm:col-span-2"
+                />
+              )}
               <Button type="button" size="sm" onClick={handleAddItem} className="h-9 sm:col-span-2">
                 <Plus className="h-4 w-4 mr-1" />
                 Incluir
@@ -249,8 +256,8 @@ export function PurchaseOrderModal({
                 <tr>
                   <th className="px-3 py-2 text-left">Produto</th>
                   <th className="px-3 py-2 text-right">Qtd.</th>
-                  <th className="px-3 py-2 text-right">Custo Unit.</th>
-                  <th className="px-3 py-2 text-right">Subtotal</th>
+                  {canViewCosts && <th className="px-3 py-2 text-right">Custo Unit.</th>}
+                  {canViewCosts && <th className="px-3 py-2 text-right">Subtotal</th>}
                   <th className="px-3 py-2 text-right"></th>
                 </tr>
               </thead>
@@ -266,10 +273,14 @@ export function PurchaseOrderModal({
                     <tr key={it.product_id}>
                       <td className="px-3 py-2 font-medium">{it.product_name}</td>
                       <td className="px-3 py-2 text-right">{it.quantity}</td>
-                      <td className="px-3 py-2 text-right">{brl(it.unit_cost)}</td>
-                      <td className="px-3 py-2 text-right font-bold">
-                        {brl(it.quantity * it.unit_cost)}
-                      </td>
+                      {canViewCosts && (
+                        <td className="px-3 py-2 text-right">{brl(it.unit_cost)}</td>
+                      )}
+                      {canViewCosts && (
+                        <td className="px-3 py-2 text-right font-bold">
+                          {brl(it.quantity * it.unit_cost)}
+                        </td>
+                      )}
                       <td className="px-3 py-2 text-right">
                         <button
                           type="button"
@@ -286,16 +297,18 @@ export function PurchaseOrderModal({
             </table>
           </div>
 
-          <div className="flex items-center justify-between rounded-xl bg-primary/10 px-4 py-3">
-            <span className="text-xs font-bold uppercase">Total do Pedido de Compra</span>
-            <span className="text-lg font-extrabold text-primary">{brl(totalOrder)}</span>
-          </div>
+          {canViewCosts && (
+            <div className="flex items-center justify-between rounded-xl bg-primary/10 px-4 py-3">
+              <span className="text-xs font-bold uppercase">Total do Pedido de Compra</span>
+              <span className="text-lg font-extrabold text-primary">{brl(totalOrder)}</span>
+            </div>
+          )}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" disabled={saving || !licenseCanWrite}>
               {saving ? "Salvando..." : "Salvar Pedido de Compra"}
             </Button>
           </DialogFooter>

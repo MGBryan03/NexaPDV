@@ -49,7 +49,8 @@ import {
   PRODUCT_UNITS,
   type Product20,
 } from "@/services/catalog.service";
-import { brl, dateTime, errMsg } from "@/utils/format";
+import { brl, dateTime, errMsg, plural } from "@/utils/format";
+import { PageLoadingSkeleton } from "@/components/PageFeedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -75,8 +76,15 @@ const num = (v: string) => parseMoneyInput(v);
 
 function ProdutosPage20() {
   const qc = useQueryClient();
-  const { canManageProducts, canMoveStock, canViewCosts, featureAccess, featureReadAccess } =
-    usePermissions();
+  const {
+    canManageProducts,
+    canMoveStock,
+    canViewCosts,
+    featureAccess,
+    featureReadAccess,
+    licenseCanWrite,
+    isLoading: loadingPerms,
+  } = usePermissions();
   // E-commerce (preço online/sincronização) é Enterprise; estoque
   // ideal/reposição, variações e múltiplos códigos são estoque
   // avançado (Pro+). Fora do plano os campos somem e o salvamento
@@ -84,7 +92,7 @@ function ProdutosPage20() {
   const ecommerceAccess = featureAccess("nexacommerce");
   const advancedStockAccess = featureAccess("estoque_avancado");
 
-  const { data: rawProducts = [] } = useQuery(productsQuery);
+  const { data: rawProducts = [], isLoading: loadingProducts } = useQuery(productsQuery);
   const products = rawProducts as unknown as Product20[];
 
   const { data: categories = [] } = useQuery({
@@ -496,7 +504,7 @@ function ProdutosPage20() {
       }
       setInventoryCounts({});
       refreshAll();
-      toast.success(`Inventário aplicado em ${entries.length} produto(s)!`);
+      toast.success(`Inventário aplicado em ${plural(entries.length, "produto", "produtos")}!`);
     } catch (err) {
       toast.error(errMsg(err));
     }
@@ -511,6 +519,18 @@ function ProdutosPage20() {
     () => (editing ? allVariants.filter((v) => v.product_id === editing.id) : []),
     [editing, allVariants],
   );
+  // Downgrade: aba fora do plano/cargo não fica aberta por resíduo.
+  const visibleProductTabs = [
+    "catalogo",
+    "categorias",
+    ...(featureReadAccess("estoque_avancado")
+      ? ["lotes", "reposicao", "precos", ...(canMoveStock ? ["inventario"] : [])]
+      : []),
+  ];
+  const effectiveTab = visibleProductTabs.includes(tab) ? tab : "catalogo";
+
+  if (loadingPerms || loadingProducts) return <PageLoadingSkeleton rows={6} cards={3} />;
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -537,7 +557,12 @@ function ProdutosPage20() {
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => exportCatalogToCsv(products, { includeIdealStock: advancedStockAccess })}
+            onClick={() =>
+              exportCatalogToCsv(products, {
+                includeIdealStock: advancedStockAccess,
+                includeCost: canViewCosts,
+              })
+            }
           >
             <Download className="h-4 w-4 mr-1.5" /> Exportar CSV/Excel
           </Button>
@@ -547,11 +572,12 @@ function ProdutosPage20() {
                 type="button"
                 size="sm"
                 variant="outline"
+                disabled={!licenseCanWrite}
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Upload className="h-4 w-4 mr-1.5" /> Importar CSV/Excel
               </Button>
-              <Button size="sm" onClick={openNewProduct}>
+              <Button size="sm" disabled={!licenseCanWrite} onClick={openNewProduct}>
                 <Plus className="h-4 w-4 mr-1.5" /> Novo Produto
               </Button>
             </>
@@ -564,7 +590,8 @@ function ProdutosPage20() {
           <div className="flex items-center gap-2 text-amber-300 font-medium">
             <AlertTriangle className="h-5 w-5 shrink-0" />
             <span>
-              Alerta de estoque crítico: <strong>{criticalProducts.length}</strong> produto(s)
+              Alerta de estoque crítico:{" "}
+              <strong>{plural(criticalProducts.length, "produto", "produtos")}</strong>
               abaixo ou no limite mínimo!
             </span>
           </div>
@@ -615,7 +642,7 @@ function ProdutosPage20() {
             <Button
               key={item.id}
               size="sm"
-              variant={tab === item.id ? "default" : "outline"}
+              variant={effectiveTab === item.id ? "default" : "outline"}
               onClick={() => setTab(item.id as typeof tab)}
             >
               <item.icon className="h-4 w-4 mr-1.5" />
@@ -624,7 +651,7 @@ function ProdutosPage20() {
           ))}
       </div>
 
-      {tab === "catalogo" && (
+      {effectiveTab === "catalogo" && (
         <div className="space-y-3">
           <div className="flex flex-wrap gap-2">
             <div className="relative flex-1 min-w-[240px]">
@@ -664,6 +691,18 @@ function ProdutosPage20() {
                 </tr>
               </thead>
               <tbody>
+                {filteredProducts.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={canViewCosts ? 7 : 6}
+                      className="p-8 text-center text-muted-foreground"
+                    >
+                      {products.length === 0
+                        ? "Nenhum produto cadastrado ainda."
+                        : "Nenhum produto encontrado para a busca/filtro."}
+                    </td>
+                  </tr>
+                )}
                 {filteredProducts.map((p) => {
                   const available = availableStock({
                     physical: Number(p.stock || 0),
@@ -770,7 +809,7 @@ function ProdutosPage20() {
           </div>
         </div>
       )}
-      {tab === "categorias" && (
+      {effectiveTab === "categorias" && (
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-3 rounded-xl border bg-card p-5">
             <h2 className="text-xl font-bold uppercase">Categorias & Subcategorias</h2>
@@ -823,7 +862,7 @@ function ProdutosPage20() {
                   <span>
                     <strong>{name}</strong>{" "}
                     <span className="text-xs text-muted-foreground">
-                      em uso em {count} produto(s), sem cadastro formal
+                      em uso em {plural(count, "produto", "produtos")}, sem cadastro formal
                     </span>
                   </span>
                   <Badge variant="secondary">Em uso</Badge>
@@ -885,7 +924,7 @@ function ProdutosPage20() {
         </div>
       )}
 
-      {tab === "lotes" && (
+      {effectiveTab === "lotes" && (
         <div className="space-y-4">
           <form
             onSubmit={async (e) => {
@@ -992,7 +1031,7 @@ function ProdutosPage20() {
         </div>
       )}
 
-      {tab === "inventario" && (
+      {effectiveTab === "inventario" && (
         <div className="space-y-3">
           <div className="flex items-center justify-between rounded-xl border bg-card p-4">
             <div>
@@ -1041,7 +1080,7 @@ function ProdutosPage20() {
           </div>
         </div>
       )}
-      {tab === "reposicao" && (
+      {effectiveTab === "reposicao" && (
         <div className="overflow-x-auto rounded-xl border bg-card">
           <table className="w-full text-sm">
             <thead className="border-b text-left text-muted-foreground">
@@ -1092,7 +1131,7 @@ function ProdutosPage20() {
         </div>
       )}
 
-      {tab === "precos" && (
+      {effectiveTab === "precos" && (
         <div className="overflow-x-auto rounded-xl border bg-card">
           <table className="w-full text-sm">
             <thead className="border-b text-left text-muted-foreground">
@@ -1520,12 +1559,22 @@ function ProdutosPage20() {
           {importPreview && (
             <div className="space-y-3 text-xs">
               <div className="flex gap-2">
-                <Badge variant="outline">{importPreview.rows.length} linha(s)</Badge>
+                <Badge variant="outline">
+                  {plural(importPreview.rows.length, "linha", "linhas")}
+                </Badge>
                 <Badge variant={importPreview.hasErrors ? "destructive" : "default"}>
-                  {importPreview.issues.filter((i) => i.severity === "erro").length} erro(s)
+                  {plural(
+                    importPreview.issues.filter((i) => i.severity === "erro").length,
+                    "erro",
+                    "erros",
+                  )}
                 </Badge>
                 <Badge variant="secondary">
-                  {importPreview.issues.filter((i) => i.severity === "aviso").length} aviso(s)
+                  {plural(
+                    importPreview.issues.filter((i) => i.severity === "aviso").length,
+                    "aviso",
+                    "avisos",
+                  )}
                 </Badge>
               </div>
               {importPreview.issues.length > 0 && (
@@ -1551,7 +1600,7 @@ function ProdutosPage20() {
                       <th className="p-2">Barras</th>
                       <th className="p-2">Nome</th>
                       <th className="p-2">Preço</th>
-                      <th className="p-2">Custo</th>
+                      {canViewCosts && <th className="p-2">Custo</th>}
                       <th className="p-2">Estoque</th>
                     </tr>
                   </thead>
@@ -1563,7 +1612,9 @@ function ProdutosPage20() {
                         <td className="p-2 font-mono">{r.barcode || "-"}</td>
                         <td className="p-2">{r.name}</td>
                         <td className="p-2">{brl(r.price)}</td>
-                        <td className="p-2">{r.cost !== null ? brl(r.cost) : "Ausente"}</td>
+                        {canViewCosts && (
+                          <td className="p-2">{r.cost !== null ? brl(r.cost) : "Ausente"}</td>
+                        )}
                         <td className="p-2">
                           {r.stock} {r.unit}
                         </td>

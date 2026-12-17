@@ -239,29 +239,24 @@ export async function reprocessOutboxEvent(
 }
 
 export async function listIntegrationConnections(
-  companyId: string,
+  _companyId: string,
 ): Promise<IntegrationConnectionRecord[]> {
-  const { data, error } = await supabase
-    .from("integration_connections")
-    .select("*")
-    .eq("company_id", companyId);
+  // Migration 71: config é server-only (webhook_secret/api_token nunca
+  // voltam); a RPC devolve a conexão com config sem segredos.
+  const { data, error } = await supabase.rpc("list_integration_connections_tx");
   if (error) throw error;
   return (data || []) as unknown as IntegrationConnectionRecord[];
 }
 
 export async function saveIntegrationConnection(conn: IntegrationConnectionRecord): Promise<void> {
   await assertFeatureAccess("nexa_connect");
-  const { error } = await supabase.from("integration_connections").upsert(
-    {
-      company_id: conn.company_id,
-      provider: conn.provider,
-      category: conn.category,
-      display_name: conn.display_name,
-      config: conn.config,
-      active: conn.active,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "company_id,provider" },
-  );
+  // Segredo omitido/vazio preserva o gravado no servidor.
+  const { error } = await supabase.rpc("save_integration_connection_tx", {
+    _provider: conn.provider,
+    _category: conn.category,
+    _display_name: conn.display_name,
+    _config: conn.config as Record<string, string | undefined>,
+    _active: conn.active,
+  });
   if (error) throw error;
 }

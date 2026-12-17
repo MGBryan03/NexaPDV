@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { brl, dateTime, errMsg, PAYMENT_LABEL } from "@/utils/format";
 import { toast } from "sonner";
+import { usePermissions } from "@/hooks/usePermissions";
 
 const KIND_LABELS: Record<LedgerKind, { label: string; color: string }> = {
   fiado_debit: { label: "Venda Fiado (+ Dívida)", color: "text-rose-500" },
@@ -30,6 +31,10 @@ export function CustomerLedgerModal({
   onClose: () => void;
 }) {
   const qc = useQueryClient();
+  // Débito de fiado, cashback e pontos são sensíveis (custos/config);
+  // caixa só registra recebimento/baixa de fiado e consulta o extrato.
+  const { canViewCosts, canConfigureCompany, canSell, licenseCanWrite } = usePermissions();
+  const canManageSensitive = canViewCosts || canConfigureCompany;
   const [kind, setKind] = useState<LedgerKind>("fiado_payment");
   const [valueInput, setValueInput] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -48,6 +53,13 @@ export function CustomerLedgerModal({
 
   async function handleAddEntry(e: React.FormEvent) {
     e.preventDefault();
+    if (!licenseCanWrite) return void toast.error("Licença em modo consulta: escrita bloqueada.");
+    if (kind !== "fiado_payment" && !canManageSensitive) {
+      return void toast.error("Seu cargo não pode lançar débito, cashback ou pontos.");
+    }
+    if (kind === "fiado_payment" && !canSell && !canManageSensitive) {
+      return void toast.error("Seu cargo não pode registrar recebimento de fiado.");
+    }
     const numeric = Number(valueInput.replace(",", "."));
     if (!numeric || numeric <= 0) {
       return void toast.error("Informe um valor ou quantidade maior que zero.");
@@ -122,11 +134,15 @@ export function CustomerLedgerModal({
               className="h-9 rounded-md border bg-background px-2.5 text-xs"
             >
               <option value="fiado_payment">Recebimento Fiado (Baixa)</option>
-              <option value="fiado_debit">Lançar Fiado (Débito)</option>
-              <option value="cashback_earn">Creditar Cashback (R$)</option>
-              <option value="cashback_redeem">Resgatar Cashback (R$)</option>
-              <option value="points_earn">Creditar Pontos</option>
-              <option value="points_redeem">Resgatar Pontos</option>
+              {canManageSensitive && (
+                <>
+                  <option value="fiado_debit">Lançar Fiado (Débito)</option>
+                  <option value="cashback_earn">Creditar Cashback (R$)</option>
+                  <option value="cashback_redeem">Resgatar Cashback (R$)</option>
+                  <option value="points_earn">Creditar Pontos</option>
+                  <option value="points_redeem">Resgatar Pontos</option>
+                </>
+              )}
             </select>
 
             <Input
@@ -143,7 +159,12 @@ export function CustomerLedgerModal({
               className="h-9 text-xs"
             />
 
-            <Button type="submit" size="sm" disabled={saving} className="h-9 font-semibold">
+            <Button
+              type="submit"
+              size="sm"
+              disabled={saving || !licenseCanWrite}
+              className="h-9 font-semibold"
+            >
               {saving ? "Salvando..." : "Lançar"}
             </Button>
           </div>

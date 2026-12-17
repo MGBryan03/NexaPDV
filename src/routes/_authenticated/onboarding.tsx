@@ -28,9 +28,11 @@ import { Badge } from "@/components/ui/badge";
 import { parseProductCsv, type ImportIssue } from "@/lib/import-validation";
 import { onboardingStepsForAccess } from "@/lib/onboarding-steps";
 import { usePermissions } from "@/hooks/usePermissions";
-import { brl, formatPhoneBR } from "@/utils/format";
+import { brl, formatPhoneBR, maskPhoneInput, plural } from "@/utils/format";
+import { PageLoadingSkeleton } from "@/components/PageFeedback";
 
 export const Route = createFileRoute("/_authenticated/onboarding")({
+  head: () => ({ meta: [{ title: "Implantação — NexaPDV" }] }),
   component: OnboardingWizardPage,
 });
 
@@ -44,7 +46,15 @@ interface CsvProductRow {
 
 function OnboardingWizardPage() {
   const navigate = useNavigate();
-  const { featureAccess, isLoading: permissionsLoading } = usePermissions();
+  const {
+    featureAccess,
+    canConfigureCompany,
+    licenseCanWrite,
+    isLoading: permissionsLoading,
+  } = usePermissions();
+  // Self-guard: implantação configura a empresa (proprietário/gerente);
+  // sem isso nenhuma query/efeito de carga é disparado.
+  const canOnboard = canConfigureCompany;
   // Roteiro só com etapas do plano contratado/concessão, renumeradas.
   const visibleSteps = onboardingStepsForAccess(featureAccess);
   const receiptCustomization = featureAccess("personalizacao_comprovantes");
@@ -70,6 +80,7 @@ function OnboardingWizardPage() {
   const qc = useQueryClient();
 
   useEffect(() => {
+    if (!canOnboard) return;
     async function loadCompany() {
       const compId = await getCurrentCompanyId();
       if (compId) {
@@ -124,7 +135,7 @@ function OnboardingWizardPage() {
       }
     }
     loadCompany();
-  }, []);
+  }, [canOnboard]);
 
   function markMilestonesDone(nums: number[]) {
     setCompletedMilestones((prev) => {
@@ -261,7 +272,9 @@ function OnboardingWizardPage() {
       if (preview.hasErrors) {
         toast.error("A planilha tem erros de validação. Confira a prévia antes de importar.");
       } else {
-        toast.success(`${preview.rows.length} produto(s) lido(s) da planilha!`);
+        toast.success(
+          `${plural(preview.rows.length, "produto lido", "produtos lidos")} da planilha!`,
+        );
       }
     };
     reader.readAsText(file, "UTF-8");
@@ -296,6 +309,20 @@ function OnboardingWizardPage() {
       setImportingProducts(false);
     }
   }
+  if (permissionsLoading) return <PageLoadingSkeleton rows={5} cards={3} />;
+  if (!canOnboard) {
+    return (
+      <div className="p-6 max-w-2xl mx-auto">
+        <div className="rounded-xl border bg-card p-6 text-center space-y-2">
+          <h1 className="text-xl font-bold">Implantação restrita à gestão</h1>
+          <p className="text-sm text-muted-foreground">
+            Somente proprietário ou gerente configura a implantação da empresa.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
@@ -391,7 +418,7 @@ function OnboardingWizardPage() {
               <Label>Telefone / WhatsApp (sai no comprovante)</Label>
               <Input
                 value={phone}
-                onChange={(e) => setPhone(formatPhoneBR(e.target.value))}
+                onChange={(e) => setPhone(maskPhoneInput(e.target.value))}
                 inputMode="tel"
                 autoComplete="tel"
                 placeholder="(11) 99999-9999"
@@ -432,7 +459,7 @@ function OnboardingWizardPage() {
           </div>
 
           <div className="flex justify-end pt-2">
-            <Button type="submit" disabled={savingStore} className="gap-2">
+            <Button type="submit" disabled={savingStore || !licenseCanWrite} className="gap-2">
               {savingStore ? "Salvando..." : "Salvar e Avançar"}
               <ArrowRight className="h-4 w-4" />
             </Button>
@@ -530,7 +557,7 @@ function OnboardingWizardPage() {
             >
               {importingProducts
                 ? "Importando..."
-                : `Importar ${parsedProducts.length} Produto(s) e Continuar`}
+                : `Importar ${plural(parsedProducts.length, "produto", "produtos")} e Continuar`}
               <ArrowRight className="h-4 w-4" />
             </Button>
           </div>

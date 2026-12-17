@@ -18,7 +18,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { PageLoadingSkeleton, PageErrorState } from "@/components/PageFeedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { errMsg } from "@/utils/format";
+import { errMsg, plural } from "@/utils/format";
 
 export const Route = createFileRoute("/_authenticated/relatorios")({
   head: () => ({ meta: [{ title: "Relatórios Inteligentes — NexaPDV" }] }),
@@ -41,9 +41,8 @@ const PAGE_SIZE = 15;
 function SmartReportsPage() {
   const {
     canViewCosts,
+    canViewProfits,
     canConfigureCompany,
-    closeCashMode,
-    canSell,
     isLoading: loadingPerms,
   } = usePermissions();
 
@@ -61,16 +60,22 @@ function SmartReportsPage() {
   const [page, setPage] = useState<number>(1);
 
   const allowedReports = useMemo(
-    () => REPORT_CATALOG.filter((item) => !item.requiresCostPermission || canViewCosts),
-    [canViewCosts],
+    () =>
+      REPORT_CATALOG.filter(
+        (item) =>
+          (!item.requiresCostPermission || canViewCosts) &&
+          // Lucratividade é lucro: exige can_view_profits, não só custos.
+          (item.id !== "lucratividade" || canViewProfits),
+      ),
+    [canViewCosts, canViewProfits],
   );
 
   const activeReportType: ReportType = allowedReports.some((r) => r.id === selectedReport)
     ? selectedReport
     : allowedReports[0]?.id || "vendas";
 
-  const canAccessReports =
-    canSell || canViewCosts || canConfigureCompany || closeCashMode !== "none";
+  // Mesmo critério do menu (access-matrix).
+  const canAccessReports = canViewCosts || canViewProfits || canConfigureCompany;
 
   const {
     data: report,
@@ -384,7 +389,7 @@ function SmartReportsPage() {
             <div className="flex flex-col gap-2 border-t px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
               <div>
                 Exibindo <strong>{paginatedRows.length}</strong> de{" "}
-                <strong>{filteredRows.length}</strong> registro(s)
+                <strong>{plural(filteredRows.length, "registro", "registros")}</strong>
               </div>
               <div className="flex items-center gap-2">
                 <Button

@@ -23,8 +23,8 @@ const minhaAssinatura = readFileSync("src/routes/_authenticated/minha-assinatura
 describe("§5.1 harness acompanha o total de migrations", () => {
   it("EXPECTED_MIGRATIONS = arquivos SQL (70 com a QA70)", () => {
     const files = readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql"));
-    expect(files).toHaveLength(70);
-    expect(harness).toContain("const EXPECTED_MIGRATIONS = 70;");
+    expect(files).toHaveLength(71);
+    expect(harness).toContain("const EXPECTED_MIGRATIONS = 71;");
   });
 });
 

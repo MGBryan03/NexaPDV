@@ -259,7 +259,10 @@ export function usePermissions() {
     enabledModules: planContext?.enabledModules ?? [],
     concededFeatures: planContext?.concededFeatures ?? [],
     planModules: planContext?.planModules ?? [],
-    licenseCanWrite: Boolean(planContext?.licenseCanWrite),
+    // Escrita na UI: licença suspensa/vencida desabilita botões de
+    // escrita (consulta/exportação seguem). Superadmin Nexa mantém
+    // escrita para teste/suporte, como na política única.
+    licenseCanWrite: isSuperadmin || Boolean(planContext?.licenseCanWrite),
     offlineAuthorized: Boolean(planContext?.offlineAuthorized),
     userAuthorized: Boolean(planContext?.userAuthorized),
     companyActive: Boolean(planContext?.companyActive),

@@ -54,7 +54,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { brl, dateTime, errMsg } from "@/utils/format";
+import {
+  brl,
+  dateTime,
+  errMsg,
+  formatCnpjBR,
+  formatPhoneBR,
+  maskCpfCnpjInput,
+  maskPhoneInput,
+} from "@/utils/format";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/compras")({
@@ -89,8 +97,24 @@ function PurchasingPage() {
     canMoveStock,
     canViewCosts,
     canConfigureCompany,
+    canManageSuppliers,
+    canPaySuppliers,
+    licenseCanWrite,
     isLoading: loadingPerms,
   } = usePermissions();
+  // Subgates da matriz (banco é a autoridade; a tela reflete):
+  // criar pedido = fornecedores/produtos/estoque; aprovar/cancelar =
+  // fornecedores/produtos; receber/devolver = estoque/fornecedores/
+  // produtos; pagar = can_pay_suppliers; custos/total/comparação =
+  // can_view_costs. Estoquista não vê custo nem paga/aprova/cancela;
+  // financeiro não cria pedido nem recebe mercadoria.
+  const canCreateOrder =
+    licenseCanWrite && (canManageSuppliers || canManageProducts || canMoveStock);
+  const canApproveOrCancel = licenseCanWrite && (canManageSuppliers || canManageProducts);
+  const canReceive = licenseCanWrite && (canMoveStock || canManageSuppliers || canManageProducts);
+  const canPay = licenseCanWrite && canPaySuppliers;
+  const canEditSuppliers = licenseCanWrite && canManageSuppliers;
+  const canSeePayables = canViewCosts || canPaySuppliers;
 
   const [tab, setTab] = useState<PurchasingTab>("pedidos");
   const [poModalOpen, setPoModalOpen] = useState(false);
@@ -103,6 +127,15 @@ function PurchasingPage() {
   const [savingSup, setSavingSup] = useState(false);
 
   const canAccess = canManageProducts || canMoveStock || canViewCosts || canConfigureCompany;
+  // Downgrade/cargo sem a aba: resíduo de estado não mantém a tela aberta.
+  const visibleTabs: PurchasingTab[] = [
+    "pedidos",
+    "reposicao",
+    ...(canViewCosts ? (["custos"] as PurchasingTab[]) : []),
+    ...(canSeePayables ? (["pagar"] as PurchasingTab[]) : []),
+    "fornecedores",
+  ];
+  const effectiveTab: PurchasingTab = visibleTabs.includes(tab) ? tab : "pedidos";
 
   const { data: suppliers = [], isLoading: l1 } = useQuery({
     queryKey: ["suppliers"],
@@ -125,7 +158,7 @@ function PurchasingPage() {
   const { data: payables = [], isLoading: l3 } = useQuery({
     queryKey: ["supplier-payables"],
     queryFn: listSupplierPayables,
-    enabled: canAccess,
+    enabled: canAccess && canSeePayables,
   });
 
   const { data: analytics } = useQuery({
@@ -254,21 +287,25 @@ function PurchasingPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setSupForm(EMPTY_SUPPLIER);
-              setSupModalOpen(true);
-            }}
-          >
-            <Building2 className="h-4 w-4 mr-1.5" />
-            Novo Fornecedor
-          </Button>
-          <Button type="button" onClick={() => openNewOrder()} className="font-semibold">
-            <Plus className="h-4 w-4 mr-1.5" />
-            Novo Pedido de Compra
-          </Button>
+          {canEditSuppliers && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setSupForm(EMPTY_SUPPLIER);
+                setSupModalOpen(true);
+              }}
+            >
+              <Building2 className="h-4 w-4 mr-1.5" />
+              Novo Fornecedor
+            </Button>
+          )}
+          {canCreateOrder && (
+            <Button type="button" onClick={() => openNewOrder()} className="font-semibold">
+              <Plus className="h-4 w-4 mr-1.5" />
+              Novo Pedido de Compra
+            </Button>
+          )}
         </div>
       </div>
 
@@ -290,7 +327,9 @@ function PurchasingPage() {
             <span>Contas a Pagar (Aberto)</span>
             <Wallet className="h-4 w-4 text-rose-500" />
           </div>
-          <div className="mt-1 text-2xl font-bold text-rose-500">{brl(openPayablesTotal)}</div>
+          <div className="mt-1 text-2xl font-bold text-rose-500">
+            {canSeePayables ? brl(openPayablesTotal) : "—"}
+          </div>
         </div>
         <div className="rounded-2xl border bg-card p-4">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -306,29 +345,31 @@ function PurchasingPage() {
       {/* Navegação por Abas */}
       <div className="inline-flex flex-wrap rounded-xl border bg-card p-1 gap-1">
         {[
-          { id: "pedidos", label: "Pedidos & Recebimentos" },
-          { id: "reposicao", label: "Sugestões de Reposição" },
-          { id: "custos", label: "Comparação & Custo Médio" },
-          { id: "pagar", label: "Contas a Pagar" },
-          { id: "fornecedores", label: "Fornecedores" },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id as PurchasingTab)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-              tab === t.id
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+          { id: "pedidos", label: "Pedidos & Recebimentos", visible: true },
+          { id: "reposicao", label: "Sugestões de Reposição", visible: true },
+          { id: "custos", label: "Comparação & Custo Médio", visible: canViewCosts },
+          { id: "pagar", label: "Contas a Pagar", visible: canSeePayables },
+          { id: "fornecedores", label: "Fornecedores", visible: true },
+        ]
+          .filter((t) => t.visible)
+          .map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id as PurchasingTab)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                effectiveTab === t.id
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
       </div>
 
       {/* ABA 1: PEDIDOS DE COMPRA & HISTÓRICO */}
-      {tab === "pedidos" && (
+      {effectiveTab === "pedidos" && (
         <div className="rounded-2xl border bg-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -338,7 +379,7 @@ function PurchasingPage() {
                   <th className="px-4 py-3 text-left">Fornecedor</th>
                   <th className="px-4 py-3 text-left">Doc. Entrada / NF</th>
                   <th className="px-4 py-3 text-left">Data</th>
-                  <th className="px-4 py-3 text-left">Total</th>
+                  {canViewCosts && <th className="px-4 py-3 text-left">Total</th>}
                   <th className="px-4 py-3 text-left">Status</th>
                   <th className="px-4 py-3 text-right">Conferência / Ações</th>
                 </tr>
@@ -347,11 +388,16 @@ function PurchasingPage() {
                 {orders.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={7}
+                      colSpan={canViewCosts ? 7 : 6}
                       className="px-4 py-10 text-center text-sm text-muted-foreground"
                     >
-                      Nenhum pedido de compra registrado. Clique em{" "}
-                      <strong>Novo Pedido de Compra</strong>.
+                      Nenhum pedido de compra registrado.
+                      {canCreateOrder && (
+                        <>
+                          {" "}
+                          Clique em <strong>Novo Pedido de Compra</strong>.
+                        </>
+                      )}
                     </td>
                   </tr>
                 ) : (
@@ -361,7 +407,9 @@ function PurchasingPage() {
                       <td className="px-4 py-3 font-medium">{o.supplier_name}</td>
                       <td className="px-4 py-3 text-xs">{o.invoice_number || "—"}</td>
                       <td className="px-4 py-3 text-xs">{dateTime(o.created_at)}</td>
-                      <td className="px-4 py-3 font-bold text-primary">{brl(o.total_amount)}</td>
+                      {canViewCosts && (
+                        <td className="px-4 py-3 font-bold text-primary">{brl(o.total_amount)}</td>
+                      )}
                       <td className="px-4 py-3">
                         <Badge
                           variant={
@@ -378,7 +426,7 @@ function PurchasingPage() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex justify-end gap-1.5">
-                          {o.status === "draft" && (
+                          {o.status === "draft" && canApproveOrCancel && (
                             <Button
                               type="button"
                               size="sm"
@@ -397,11 +445,11 @@ function PurchasingPage() {
                             onClick={() => setSelectedOrder(o)}
                           >
                             <PackageCheck className="h-3.5 w-3.5 mr-1" />
-                            {canReceiveOrder(o.status)
+                            {canReceiveOrder(o.status) && canReceive
                               ? "Receber Mercadoria"
                               : "Detalhes / Devolução"}
                           </Button>
-                          {canCancelOrder(o.status) && (
+                          {canCancelOrder(o.status) && canApproveOrCancel && (
                             <Button
                               type="button"
                               size="sm"
@@ -425,7 +473,7 @@ function PurchasingPage() {
       )}
 
       {/* ABA 2: SUGESTÕES DE REPOSIÇÃO */}
-      {tab === "reposicao" && (
+      {effectiveTab === "reposicao" && (
         <div className="rounded-2xl border bg-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -464,29 +512,33 @@ function PurchasingPage() {
                       </td>
                       <td className="px-4 py-3 text-xs">
                         {s.best_supplier
-                          ? `${s.best_supplier} (${brl(s.best_cost || s.last_cost)})`
+                          ? canViewCosts
+                            ? `${s.best_supplier} (${brl(s.best_cost || s.last_cost)})`
+                            : s.best_supplier
                           : "—"}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <Button
-                          size="sm"
-                          className="h-8 text-xs"
-                          onClick={() =>
-                            openNewOrder(
-                              [
-                                {
-                                  product_id: s.product_id,
-                                  product_name: s.name,
-                                  quantity: s.suggested_qty,
-                                  unit_cost: s.best_cost || s.last_cost,
-                                },
-                              ],
-                              s.best_supplier || "",
-                            )
-                          }
-                        >
-                          Gerar Pedido
-                        </Button>
+                        {canCreateOrder && (
+                          <Button
+                            size="sm"
+                            className="h-8 text-xs"
+                            onClick={() =>
+                              openNewOrder(
+                                [
+                                  {
+                                    product_id: s.product_id,
+                                    product_name: s.name,
+                                    quantity: s.suggested_qty,
+                                    unit_cost: s.best_cost || s.last_cost,
+                                  },
+                                ],
+                                s.best_supplier || "",
+                              )
+                            }
+                          >
+                            Gerar Pedido
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -497,7 +549,7 @@ function PurchasingPage() {
         </div>
       )}
       {/* ABA 3: COMPARAÇÃO DE CUSTOS & CUSTO MÉDIO */}
-      {tab === "custos" && (
+      {effectiveTab === "custos" && (
         <div className="rounded-2xl border bg-card overflow-hidden">
           <div className="p-4 border-b flex items-center gap-2 text-sm font-bold">
             <Scale className="h-4 w-4 text-primary" />
@@ -548,7 +600,7 @@ function PurchasingPage() {
       )}
 
       {/* ABA 4: CONTAS A PAGAR */}
-      {tab === "pagar" && (
+      {effectiveTab === "pagar" && (
         <div className="rounded-2xl border bg-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -589,7 +641,7 @@ function PurchasingPage() {
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {!p.paid && (
+                        {!p.paid && canPay && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -610,7 +662,7 @@ function PurchasingPage() {
         </div>
       )}
       {/* ABA 5: CADASTRO DE FORNECEDORES */}
-      {tab === "fornecedores" && (
+      {effectiveTab === "fornecedores" && (
         <div className="rounded-2xl border bg-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -630,7 +682,13 @@ function PurchasingPage() {
                       colSpan={5}
                       className="px-4 py-10 text-center text-sm text-muted-foreground"
                     >
-                      Nenhum fornecedor cadastrado. Clique em <strong>Novo Fornecedor</strong>.
+                      Nenhum fornecedor cadastrado.
+                      {canEditSuppliers && (
+                        <>
+                          {" "}
+                          Clique em <strong>Novo Fornecedor</strong>.
+                        </>
+                      )}
                     </td>
                   </tr>
                 ) : (
@@ -642,18 +700,20 @@ function PurchasingPage() {
                           <div className="text-xs text-muted-foreground">{s.category}</div>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-xs">{s.cnpj || "—"}</td>
+                      <td className="px-4 py-3 text-xs">{s.cnpj ? formatCnpjBR(s.cnpj) : "—"}</td>
                       <td className="px-4 py-3 text-xs">
-                        <div>{s.phone || "—"}</div>
+                        <div>{s.phone ? formatPhoneBR(s.phone) : "—"}</div>
                         {s.contact_name && (
                           <div className="text-muted-foreground">Vendedor: {s.contact_name}</div>
                         )}
                       </td>
                       <td className="px-4 py-3 text-xs">{s.payment_terms || "—"}</td>
                       <td className="px-4 py-3 text-right">
-                        <Button variant="ghost" size="sm" onClick={() => openEditSupplier(s)}>
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </Button>
+                        {canEditSuppliers && (
+                          <Button variant="ghost" size="sm" onClick={() => openEditSupplier(s)}>
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -691,14 +751,22 @@ function PurchasingPage() {
                 <label className="text-xs font-medium">CNPJ / CPF</label>
                 <Input
                   value={supForm.cnpj}
-                  onChange={(e) => setSupForm({ ...supForm, cnpj: e.target.value })}
+                  onChange={(e) =>
+                    setSupForm({ ...supForm, cnpj: maskCpfCnpjInput(e.target.value) })
+                  }
+                  inputMode="numeric"
+                  placeholder="00.000.000/0001-00"
                 />
               </div>
               <div>
                 <label className="text-xs font-medium">Telefone / WhatsApp</label>
                 <Input
                   value={supForm.phone}
-                  onChange={(e) => setSupForm({ ...supForm, phone: e.target.value })}
+                  onChange={(e) =>
+                    setSupForm({ ...supForm, phone: maskPhoneInput(e.target.value) })
+                  }
+                  inputMode="tel"
+                  placeholder="(11) 99999-9999"
                 />
               </div>
               <div>

@@ -23,6 +23,7 @@ import {
 } from "@/services/omnichannel-orders.service";
 import { brl, dateTime, errMsg } from "@/utils/format";
 import { PageLoadingSkeleton } from "@/components/PageFeedback";
+import { usePermissions } from "@/hooks/usePermissions";
 
 export const Route = createFileRoute("/_authenticated/pedidos-online")({
   head: () => ({ meta: [{ title: "Pedidos Online — NexaPDV" }] }),
@@ -44,6 +45,7 @@ const TRANSITION_LABELS: Record<OmnichannelTransitionTarget, string> = {
 };
 
 function OmnichannelOrdersPage() {
+  const { licenseCanWrite } = usePermissions();
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [orders, setOrders] = useState<OmnichannelOrderRecord[]>([]);
@@ -271,7 +273,7 @@ function OmnichannelOrdersPage() {
                     key={target}
                     size="sm"
                     variant={target === "cancelled" ? "destructive" : "default"}
-                    disabled={busyId === order.id}
+                    disabled={busyId === order.id || !licenseCanWrite}
                     onClick={() => handleTransition(order, target)}
                   >
                     {TRANSITION_LABELS[target]}
@@ -281,7 +283,7 @@ function OmnichannelOrdersPage() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={busyId === order.id}
+                    disabled={busyId === order.id || !licenseCanWrite}
                     onClick={() => handlePartialCancel(order)}
                   >
                     Cancelar itens informados
@@ -292,7 +294,7 @@ function OmnichannelOrdersPage() {
                     <Button
                       size="sm"
                       variant="secondary"
-                      disabled={busyId === order.id}
+                      disabled={busyId === order.id || !licenseCanWrite}
                       onClick={() => handleManualPayment(order)}
                     >
                       Confirmar pagamento manual ({brl(order.total_amount)})

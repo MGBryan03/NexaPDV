@@ -142,7 +142,7 @@ antes de tocar produção. Ordem obrigatória:
    venda, cancelamento, estoque, impressão e relatórios; módulos
    experimentais (fiscal real, Pix automático, offline) bloqueados;
    monitoramento da operação inicial.
-10. **Runner das 70 migrations (P6, fonte única).** A 70ª (`202612170002_audit_qa_backend_locks`, QA visual 17/12) entrou em 17/12; harness de sexta roda às 70 com o script 20 atualizado. A 67ª
+10. **Runner das 71 migrations (P6, fonte única).** A 71ª (`202612170003_qa_matrix_backend_locks`, matriz QA backend 4 planos × 5 cargos) e a 70ª (`202612170002_audit_qa_backend_locks`, QA visual 17/12) entraram em 17/12; harness de sexta roda às 71 com o script 20 atualizado. A 67ª
     (`202612160004_billing_single_pending_invoice`) e a 68ª
     (`202612160005_billing_rev8_permissions_webhook_locks`, Auditoria
     Revisão 8 §5.2/§5.4/§5.5) entraram depois da homologação das 66.
@@ -386,12 +386,12 @@ restauração que o backup não sustenta.
   pendência sem registro.
 - **Histórico de migrations do oficial**: hoje 0 registradas
   (integração GitHub falhou sem aplicar). Pós-virada, registrar as
-  **70 migrations como aplicadas** no histórico do projeto
+  **71 migrations como aplicadas** no histórico do projeto
   (`supabase_migrations.schema_migrations`, via CLI `migration repair`
   ou registro equivalente conferido no painel) para nenhuma
   ferramenta tentar reaplicá-las; a aplicação em si continua sendo
   pelo runner do §4.10, nunca `db push` sobre o legado. Comandos
-  exatos de `migration repair` applied/reverted com a lista das 70
+  exatos de `migration repair` applied/reverted com a lista das 71
   gerada dos arquivos: §6 (R5).
 - **Auth no rollback**: senhas novas trocadas na janela **continuam
   valendo** (rollback de banco não restaura hashes antigos — o backup

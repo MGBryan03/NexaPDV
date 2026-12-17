@@ -53,6 +53,9 @@ export interface ResolvedPermissions {
   canViewCosts: boolean;
   canViewProfits: boolean;
   canConfigureCompany: boolean;
+  canManageSuppliers: boolean;
+  canPaySuppliers: boolean;
+  canManageSubscription: boolean;
   cancelSaleMode: AuthorizationMode;
   refundSaleMode: AuthorizationMode;
   discountMode: DiscountMode;
@@ -75,6 +78,9 @@ export function resolvePermissions(
       canViewCosts: true,
       canViewProfits: true,
       canConfigureCompany: true,
+      canManageSuppliers: true,
+      canPaySuppliers: true,
+      canManageSubscription: true,
       cancelSaleMode: "direct",
       refundSaleMode: "direct",
       discountMode: "all",
@@ -91,6 +97,14 @@ export function resolvePermissions(
     canViewCosts: Boolean(permissions?.can_view_costs),
     canViewProfits: Boolean(permissions?.can_view_profits),
     canConfigureCompany: Boolean(permissions?.can_configure_company),
+    // Matriz canônica 37.4: fornecedores = proprietário/gerente (únicos
+    // com can_configure_company); pagar fornecedores = proprietário/
+    // gerente/financeiro (únicos com can_view_costs); assinatura =
+    // só proprietário. Se o RPC passar a expor as flags, elas vencem.
+    canManageSuppliers:
+      permissions?.can_manage_suppliers ?? Boolean(permissions?.can_configure_company),
+    canPaySuppliers: permissions?.can_pay_suppliers ?? Boolean(permissions?.can_view_costs),
+    canManageSubscription: permissions?.can_manage_subscription ?? false,
     cancelSaleMode: normalizeAuthorizationMode(permissions?.cancel_sale_mode),
     refundSaleMode: normalizeAuthorizationMode(permissions?.refund_sale_mode),
     discountMode: normalizeDiscountMode(permissions?.discount_mode),

@@ -121,6 +121,8 @@ await admin.query(`
       END IF;
     END LOOP;
   END $$;
+  -- Supabase real: service_role tem BYPASSRLS (edge/purge/cascade).
+  ALTER ROLE service_role BYPASSRLS;
   CREATE SCHEMA IF NOT EXISTS auth;
   CREATE SCHEMA IF NOT EXISTS extensions;
   CREATE SCHEMA IF NOT EXISTS realtime;
@@ -145,7 +147,7 @@ for (const file of migrationFiles) {
   await admin.query(readFileSync(path.join(ROOT, "supabase/migrations", file), "utf8"));
 }
 console.log(`migrations aplicadas: ${migrationFiles.length}`);
-check("migrations = 70 arquivos", migrationFiles.length === 70, String(migrationFiles.length));
+check("migrations = 71 arquivos", migrationFiles.length === 71, String(migrationFiles.length));
 
 // ---- Fixtures descartáveis -------------------------------------------
 const U = {
@@ -222,7 +224,7 @@ async function expectDeny(label, client, sql, params = []) {
   } catch (e) {
     check(
       label,
-      /permiss|42501|Apenas|Sem permissão|justificativa|Muitas requisições|pertence a outro|permission denied/i.test(
+      /permiss|42501|Apenas|Sem permissão|justificativa|Muitas requisições|pertence a outro|permission denied|não incluí|não pode|imutá|insuficiente|Limite|inválid|negada|BLOQUEIO|row-level|exclusivo|restrito|só podem|Gerentes/i.test(
         `${e.code} ${e.message}`,
       ),
       e.message,
@@ -520,6 +522,872 @@ async function subscription(company) {
     JSON.stringify(reversed),
   );
   await c2.end();
+}
+
+// ---- QA71 (migration 71): matriz 4 planos x 5 cargos + superadmin ----
+// Fixtures: empresa nasce enterprise p/ caber os 5 cargos (Essencial
+// max_users=3) e depois assume o plano alvo + enabled_modules do card,
+// como um downgrade real. Sessões authenticated reais por cargo.
+{
+  let qa71UserSeq = 100;
+  async function qa71Company(plan) {
+    const company = await newCompany("enterprise", 20);
+    const ids = {};
+    const clientsByRole = {};
+    for (const role of ["proprietario", "gerente", "caixa", "estoquista", "financeiro"]) {
+      qa71UserSeq += 1;
+      const uid = `c0000000-0000-4000-8000-${String(qa71UserSeq).padStart(12, "0")}`;
+      ids[role] = uid;
+      await admin.query(`INSERT INTO auth.users (id, email) VALUES ($1,$2)`, [
+        uid,
+        `qa71-${qa71UserSeq}@rev8.local`,
+      ]);
+      await admin.query(
+        `INSERT INTO public.user_profiles (id, company_id, role, status, full_name)
+         VALUES ($1,$2,$3,'ativo',$3)`,
+        [uid, company, role],
+      );
+      await admin.query(
+        `UPDATE public.user_profiles SET role_id =
+           (SELECT id FROM public.company_roles
+            WHERE company_id=$2 AND slug=$3)
+         WHERE id=$1`,
+        [uid, company, role],
+      );
+      clientsByRole[role] = await connect(uid);
+    }
+    await admin.query(`UPDATE public.saas_subscriptions SET plan_code=$2 WHERE company_id=$1`, [
+      company,
+      plan,
+    ]);
+    await admin.query(
+      `UPDATE public.companies SET enabled_modules =
+         (SELECT allowed_modules FROM public.saas_plans WHERE code=$2)
+       WHERE id=$1`,
+      [company, plan],
+    );
+    return { company, ids, c: clientsByRole, plan };
+  }
+  async function qa71SetPlan(fx, plan) {
+    await admin.query(`UPDATE public.saas_subscriptions SET plan_code=$2 WHERE company_id=$1`, [
+      fx.company,
+      plan,
+    ]);
+    await admin.query(
+      `UPDATE public.companies SET enabled_modules =
+         (SELECT allowed_modules FROM public.saas_plans WHERE code=$2)
+       WHERE id=$1`,
+      [fx.company, plan],
+    );
+    fx.plan = plan;
+  }
+  async function qa71Product(fx, barcode) {
+    return (
+      await admin.query(
+        `INSERT INTO public.products (company_id, name, barcode, price, cost, stock, active, sync_online)
+         VALUES ($1,'Produto QA71',$2,10,5,100,true,false) RETURNING id`,
+        [fx.company, barcode],
+      )
+    ).rows[0].id;
+  }
+  async function qa71Sale(fx, client, productId, key) {
+    const opened = await rpc(
+      client,
+      `SELECT public.open_cash_session_tx(100,NULL::uuid,'Terminal QA71','Turno QA71',false) AS r`,
+    );
+    const sale = (
+      await client.query(
+        `SELECT * FROM public.checkout_sale_v2(
+           _items=>'[{"id":"${productId}","qty":1,"price":10}]'::jsonb,
+           _payments=>'[{"method":"dinheiro","amount":10,"status":"manual_registered"}]'::jsonb,
+           _idempotency_key=>$1, _client_operation_id=>$1,
+           _cash_session_id=>$2::uuid)`,
+        [key, opened.session.id],
+      )
+    ).rows[0];
+    return { sessionId: opened.session.id, saleId: sale.sale_id };
+  }
+  const indicators = (client) =>
+    rpc(client, `SELECT public.get_commercial_indicators(CURRENT_DATE-1, CURRENT_DATE+1) AS r`);
+
+  const ess = await qa71Company("essencial");
+  const pro = await qa71Company("pro");
+  const biz = await qa71Company("business");
+  const ent = await qa71Company("enterprise");
+  const plans = [ess, pro, biz, ent];
+
+  // C1: gerente não vira proprietário nem cria/apaga cargo; convite limitado.
+  for (const fx of [ess, biz]) {
+    await expectDeny(
+      `QA71 C1 gerente UPDATE slug=proprietario (${fx.plan})`,
+      fx.c.gerente,
+      `UPDATE public.company_roles SET slug='proprietario' WHERE company_id=$1 AND slug='gerente'`,
+      [fx.company],
+    );
+    await expectDeny(
+      `QA71 C1 gerente INSERT cargo todo-poderoso (${fx.plan})`,
+      fx.c.gerente,
+      `INSERT INTO public.company_roles (company_id, slug, name, is_system, can_sell, can_view_profits, manage_users_mode)
+       VALUES ($1,'super_gerente','Super',false,true,true,'all')`,
+      [fx.company],
+    );
+    await expectDeny(
+      `QA71 C1 gerente DELETE cargo (${fx.plan})`,
+      fx.c.gerente,
+      `DELETE FROM public.company_roles WHERE company_id=$1 AND slug='caixa'`,
+      [fx.company],
+    );
+    const ownerRole = (
+      await admin.query(
+        `SELECT id FROM public.company_roles WHERE company_id=$1 AND slug='proprietario'`,
+        [fx.company],
+      )
+    ).rows[0].id;
+    const caixaRole = (
+      await admin.query(
+        `SELECT id FROM public.company_roles WHERE company_id=$1 AND slug='caixa'`,
+        [fx.company],
+      )
+    ).rows[0].id;
+    await expectDeny(
+      `QA71 C1 gerente INSERT direto convite proprietario (${fx.plan})`,
+      fx.c.gerente,
+      `INSERT INTO public.company_invites (company_id, email, role_id, invited_by, status)
+       VALUES ($1,'x@qa71.local',$2,$3,'pendente')`,
+      [fx.company, ownerRole, fx.ids.gerente],
+    );
+    await expectDeny(
+      `QA71 C1 gerente RPC convite proprietario (${fx.plan})`,
+      fx.c.gerente,
+      `SELECT public.invite_company_member('y@qa71.local','Y',$1::uuid)`,
+      [ownerRole],
+    );
+    const inviteId = await rpc(
+      fx.c.gerente,
+      `SELECT public.invite_company_member('op@qa71.local','Operador',$1::uuid) AS r`,
+      [caixaRole],
+    );
+    check(`QA71 C1 gerente convida operador (${fx.plan})`, !!inviteId);
+    await fx.c.gerente.query(`UPDATE public.company_invites SET status='cancelado' WHERE id=$1`, [
+      inviteId,
+    ]);
+    check(`QA71 C1 gerente cancela convite direto (${fx.plan})`, true);
+    await expectDeny(
+      `QA71 C1 gerente RPC cria cargo (${fx.plan})`,
+      fx.c.gerente,
+      `SELECT public.upsert_company_role(NULL,'Cargo Gerente',true,true,true,true,'direct','all',100,'any',true,'all',true)`,
+    );
+    await expectDeny(
+      `QA71 C1 proprietario UPDATE direto slug (${fx.plan})`,
+      fx.c.proprietario,
+      `UPDATE public.company_roles SET slug='dono' WHERE company_id=$1 AND slug='proprietario'`,
+      [fx.company],
+    );
+  }
+  // Proprietário gerencia matriz conforme plano: Essencial sem
+  // permissoes_avancadas, Pro+ cria cargo personalizado.
+  await expectDeny(
+    "QA71 C1 proprietario Essencial sem cargo personalizado (plano)",
+    ess.c.proprietario,
+    `SELECT public.upsert_company_role(NULL,'Cargo Essencial',true,false,false,false,'pin','limited',5,'own',false,'none',false)`,
+  );
+  const customRole = await rpc(
+    pro.c.proprietario,
+    `SELECT public.upsert_company_role(NULL,'Supervisor QA71',true,true,true,true,'direct','all',50,'any',false,'limited',false) AS r`,
+  );
+  check("QA71 C1 proprietario Pro cria cargo personalizado", !!customRole);
+  await expectDeny(
+    "QA71 C1 gerente convida cargo personalizado com manage_users (Pro)",
+    pro.c.gerente,
+    `SELECT public.invite_company_member('sup@qa71.local','Sup',$1::uuid)`,
+    [customRole],
+  );
+
+  // A1: indicadores/dashboard/DRE/fluxo por plano x cargo; custo sem Caixa.
+  for (const fx of plans) {
+    const hasReports = fx.plan !== "essencial";
+    const hasFinance = ["business", "enterprise"].includes(fx.plan);
+    for (const role of ["proprietario", "gerente", "caixa", "estoquista", "financeiro"]) {
+      const shouldPass = hasReports && role !== "estoquista";
+      if (shouldPass) {
+        const ind = await indicators(fx.c[role]);
+        const canCost = role !== "caixa";
+        check(
+          `QA71 A1 indicadores ${fx.plan}/${role} custo=${canCost}`,
+          canCost ? ind.cmv_cost !== null : ind.cmv_cost === null && ind.gross_profit === null,
+          JSON.stringify({ cmv: ind.cmv_cost, lucro: ind.gross_profit }),
+        );
+      } else {
+        await expectDeny(
+          `QA71 A1 indicadores negado ${fx.plan}/${role}`,
+          fx.c[role],
+          `SELECT public.get_commercial_indicators(CURRENT_DATE-1, CURRENT_DATE+1)`,
+        );
+      }
+    }
+    if (hasFinance) {
+      const dre = await rpc(
+        fx.c.financeiro,
+        `SELECT public.get_dre_report(to_char(now(),'YYYY-MM')) AS r`,
+      );
+      check(`QA71 A1 DRE financeiro ${fx.plan}`, dre !== null);
+      await expectDeny(
+        `QA71 A1 DRE caixa ${fx.plan}`,
+        fx.c.caixa,
+        `SELECT public.get_dre_report(to_char(now(),'YYYY-MM'))`,
+      );
+      await expectDeny(
+        `QA71 A1 DRE gerente sem lucros ${fx.plan}`,
+        fx.c.gerente,
+        `SELECT public.get_dre_report(to_char(now(),'YYYY-MM'))`,
+      );
+    } else {
+      await expectDeny(
+        `QA71 A1 DRE proprietario sem financeiro ${fx.plan}`,
+        fx.c.proprietario,
+        `SELECT public.get_dre_report(to_char(now(),'YYYY-MM'))`,
+      );
+      await expectDeny(
+        `QA71 A1 fluxo financeiro sem plano ${fx.plan}`,
+        fx.c.financeiro,
+        `SELECT public.get_cash_flow_realized(CURRENT_DATE-7, CURRENT_DATE)`,
+      );
+    }
+  }
+  await expectDeny(
+    "QA71 A1 dashboard Essencial proprietario",
+    ess.c.proprietario,
+    `SELECT public.get_dashboard_indicators('today')`,
+  );
+  const dash = await rpc(pro.c.caixa, `SELECT public.get_dashboard_indicators('today') AS r`);
+  check("QA71 A1 dashboard Pro caixa sem CMV", dash.cmv_cost === null);
+  await expectDeny(
+    "QA71 A1 commercial_indicators_json direto proprietario",
+    biz.c.proprietario,
+    `SELECT public.commercial_indicators_json($1::uuid, CURRENT_DATE-1, CURRENT_DATE+1, true)`,
+    [biz.company],
+  );
+  // Views: custo mascarado p/ Caixa, zero linhas fora do plano/cargo.
+  const proProduct = await qa71Product(pro, "7900071");
+  await qa71Sale(pro, pro.c.caixa, proProduct, "qa71-venda-pro-1");
+  const factsCashier = await pro.c.caixa.query(
+    `SELECT cmv_known_cost FROM public.vw_commercial_sale_facts WHERE company_id=$1`,
+    [pro.company],
+  );
+  check(
+    "QA71 A1 view fatos Pro caixa CMV mascarado",
+    factsCashier.rows.length >= 1 && factsCashier.rows.every((r) => r.cmv_known_cost === null),
+  );
+  const factsOwner = await pro.c.proprietario.query(
+    `SELECT cmv_known_cost FROM public.vw_commercial_sale_facts WHERE company_id=$1`,
+    [pro.company],
+  );
+  check(
+    "QA71 A1 view fatos Pro proprietario CMV visivel",
+    factsOwner.rows.length >= 1 && factsOwner.rows.some((r) => r.cmv_known_cost !== null),
+  );
+  const factsStock = await pro.c.estoquista.query(
+    `SELECT * FROM public.vw_commercial_sale_facts WHERE company_id=$1`,
+    [pro.company],
+  );
+  check("QA71 A1 view fatos Pro estoquista zero linhas", factsStock.rows.length === 0);
+  const factsEss = await ess.c.proprietario.query(
+    `SELECT * FROM public.vw_commercial_sale_facts WHERE company_id=$1`,
+    [ess.company],
+  );
+  check("QA71 A1 view fatos Essencial proprietario zero linhas", factsEss.rows.length === 0);
+  const valCashier = await pro.c.caixa.query(
+    `SELECT cost, stock_value_cost FROM public.vw_inventory_valuation WHERE company_id=$1`,
+    [pro.company],
+  );
+  check(
+    "QA71 A1 view estoque Pro caixa custo mascarado",
+    valCashier.rows.length >= 1 && valCashier.rows.every((r) => r.cost === null),
+  );
+  await expectDeny(
+    "QA71 A1 view raw sem grant caixa",
+    pro.c.caixa,
+    `SELECT * FROM public.vw_commercial_sale_facts_qa71_raw`,
+  );
+
+  // C2 + residual caixa: blind_closing imutável direto; leitura por operador.
+  const bizProduct = await qa71Product(biz, "7900072");
+  const blindOpened = await rpc(
+    biz.c.caixa,
+    `SELECT public.open_cash_session_tx(100,NULL::uuid,'Terminal QA71','Turno QA71',true) AS r`,
+  );
+  const blindId = blindOpened.session.id;
+  await expectDeny(
+    "QA71 C2 caixa desliga blind_closing direto",
+    biz.c.caixa,
+    `UPDATE public.cash_sessions SET blind_closing=false WHERE id=$1`,
+    [blindId],
+  );
+  await expectDeny(
+    "QA71 C2 gerente troca register_id direto",
+    biz.c.gerente,
+    `UPDATE public.cash_sessions SET register_id=NULL, terminal_name='Outro' WHERE id=$1`,
+    [blindId],
+  );
+  await expectDeny(
+    "QA71 C2 proprietario UPDATE direto sessao",
+    biz.c.proprietario,
+    `UPDATE public.cash_sessions SET notes='x' WHERE id=$1`,
+    [blindId],
+  );
+  const mgrSale = await qa71Sale(biz, biz.c.gerente, bizProduct, "qa71-venda-biz-gerente");
+  const cashierSeesMgr = await biz.c.caixa.query(
+    `SELECT id FROM public.cash_sessions WHERE id=$1`,
+    [mgrSale.sessionId],
+  );
+  check("QA71 residual caixa nao le sessao alheia", cashierSeesMgr.rows.length === 0);
+  const financeSeesAll = await biz.c.financeiro.query(
+    `SELECT id FROM public.cash_sessions WHERE id=$1`,
+    [mgrSale.sessionId],
+  );
+  check("QA71 residual financeiro le sessoes (gerencial)", financeSeesAll.rows.length === 1);
+  await rpc(
+    biz.c.gerente,
+    `SELECT public.register_cash_movement_tx($1::uuid,'sangria',10,'sangria qa71') AS r`,
+    [blindId],
+  );
+  const stockMovements = await biz.c.estoquista.query(
+    `SELECT id FROM public.cash_movements WHERE session_id=$1`,
+    [blindId],
+  );
+  check("QA71 residual estoquista nao le movimentos caixa", stockMovements.rows.length === 0);
+  const cashierMovements = await biz.c.caixa.query(
+    `SELECT id FROM public.cash_movements WHERE session_id=$1`,
+    [blindId],
+  );
+  check("QA71 residual caixa le movimentos proprios", cashierMovements.rows.length >= 1);
+  // sale_payments: próprio x alheio x financeiro.
+  const ownPayments = await biz.c.caixa.query(
+    `SELECT sp.id FROM public.sale_payments sp JOIN public.sales s ON s.id=sp.sale_id
+     WHERE s.user_id=$1`,
+    [biz.ids.caixa],
+  );
+  const mgrPaymentsAsCashier = await biz.c.caixa.query(
+    `SELECT id FROM public.sale_payments WHERE sale_id=$1`,
+    [mgrSale.saleId],
+  );
+  check(
+    "QA71 residual sale_payments caixa so proprios",
+    mgrPaymentsAsCashier.rows.length === 0,
+    `proprios=${ownPayments.rows.length}`,
+  );
+  const mgrPaymentsAsFinance = await biz.c.financeiro.query(
+    `SELECT id FROM public.sale_payments WHERE sale_id=$1`,
+    [mgrSale.saleId],
+  );
+  check("QA71 residual sale_payments financeiro le todos", mgrPaymentsAsFinance.rows.length >= 1);
+
+  // A2: terminais por cargo e seed respeitando limite.
+  const essRegistersCashier = await rpc(
+    ess.c.caixa,
+    `SELECT public.get_company_cash_registers() AS r`,
+  );
+  const essRegisterCount = (
+    await admin.query(`SELECT count(*)::int n FROM public.cash_registers WHERE company_id=$1`, [
+      ess.company,
+    ])
+  ).rows[0].n;
+  check(
+    "QA71 A2 caixa Essencial nao semeia terminal",
+    essRegistersCashier.length === 0 && essRegisterCount === 0,
+  );
+  const essRegistersOwner = await rpc(
+    ess.c.proprietario,
+    `SELECT public.get_company_cash_registers() AS r`,
+  );
+  check(
+    "QA71 A2 proprietario Essencial semeia 1 terminal (limite)",
+    essRegistersOwner.length === 1,
+  );
+  await expectDeny(
+    "QA71 A2 gerente INSERT terminal direto",
+    ess.c.gerente,
+    `INSERT INTO public.cash_registers (company_id, name, terminal_code) VALUES ($1,'X','PDV-99')`,
+    [ess.company],
+  );
+  const hackRegister = await ess.c.caixa.query(
+    `UPDATE public.cash_registers SET name='Hack' WHERE company_id=$1`,
+    [ess.company],
+  );
+  check("QA71 A2 caixa UPDATE terminal direto 0 linhas", hackRegister.rowCount === 0);
+  await expectDeny(
+    "QA71 A2 proprietario Essencial 2o terminal estoura limite",
+    ess.c.proprietario,
+    `INSERT INTO public.cash_registers (company_id, name, terminal_code) VALUES ($1,'Segundo','PDV-02')`,
+    [ess.company],
+  );
+  const proRegisters = await rpc(
+    pro.c.proprietario,
+    `SELECT public.get_company_cash_registers() AS r`,
+  );
+  check("QA71 A2 proprietario Pro semeia 2 terminais", proRegisters.length === 2);
+  await expectDeny(
+    "QA71 A2 estoquista lista terminais",
+    pro.c.estoquista,
+    `SELECT public.get_company_cash_registers()`,
+  );
+  await expectDeny(
+    "QA71 A2 financeiro lista terminais",
+    pro.c.financeiro,
+    `SELECT public.get_company_cash_registers()`,
+  );
+
+  // A3: compras por cargo (Business) e plano (Essencial/Pro).
+  const purchaseItems = JSON.stringify([{ product_id: bizProduct, quantity: 2, unit_cost: 5 }]);
+  for (const role of ["gerente", "estoquista", "financeiro", "caixa"]) {
+    await expectDeny(
+      `QA71 A3 ${role} cria compra Business`,
+      biz.c[role],
+      `SELECT public.create_purchase_order_tx('Fornecedor QA71', $1::jsonb)`,
+      [purchaseItems],
+    );
+  }
+  await expectDeny(
+    "QA71 A3 proprietario cria compra Pro (sem compras)",
+    pro.c.proprietario,
+    `SELECT public.create_purchase_order_tx('Fornecedor QA71', $1::jsonb)`,
+    [JSON.stringify([{ product_id: proProduct, quantity: 1, unit_cost: 5 }])],
+  );
+  const order1 = await rpc(
+    biz.c.proprietario,
+    `SELECT public.create_purchase_order_tx('Fornecedor QA71', $1::jsonb) AS r`,
+    [purchaseItems],
+  );
+  check("QA71 A3 proprietario cria compra Business", !!order1.order_id);
+  await expectDeny(
+    "QA71 A3 gerente aprova compra",
+    biz.c.gerente,
+    `SELECT public.approve_purchase_order_tx($1::uuid)`,
+    [order1.order_id],
+  );
+  await expectDeny(
+    "QA71 A3 estoquista aprova compra",
+    biz.c.estoquista,
+    `SELECT public.approve_purchase_order_tx($1::uuid)`,
+    [order1.order_id],
+  );
+  await rpc(biz.c.proprietario, `SELECT public.approve_purchase_order_tx($1::uuid) AS r`, [
+    order1.order_id,
+  ]);
+  const item1 = (
+    await admin.query(`SELECT id FROM public.purchase_order_items WHERE purchase_order_id=$1`, [
+      order1.order_id,
+    ])
+  ).rows[0].id;
+  const receipt1 = await rpc(
+    biz.c.estoquista,
+    `SELECT public.receive_purchase_order_tx($1::uuid,'qa71-rec-1',$2::jsonb) AS r`,
+    [order1.order_id, JSON.stringify([{ purchase_order_item_id: item1, quantity: 2 }])],
+  );
+  check(
+    "QA71 A3 estoquista recebe fisico sem payable",
+    receipt1.ok === true && !receipt1.payable_id,
+    JSON.stringify(receipt1),
+  );
+  await expectDeny(
+    "QA71 A3 estoquista confirma payable",
+    biz.c.estoquista,
+    `SELECT public.confirm_purchase_receipt_payable($1::uuid)`,
+    [receipt1.receipt_id],
+  );
+  const confirmed = await rpc(
+    biz.c.financeiro,
+    `SELECT public.confirm_purchase_receipt_payable($1::uuid) AS r`,
+    [receipt1.receipt_id],
+  );
+  check("QA71 A3 financeiro confirma payable do recebimento", !!confirmed.payable_id);
+  const confirmedAgain = await rpc(
+    biz.c.financeiro,
+    `SELECT public.confirm_purchase_receipt_payable($1::uuid) AS r`,
+    [receipt1.receipt_id],
+  );
+  check(
+    "QA71 A3 confirmacao payable idempotente",
+    confirmedAgain.idempotent_replay === true && confirmedAgain.payable_id === confirmed.payable_id,
+  );
+  const order2 = await rpc(
+    biz.c.proprietario,
+    `SELECT public.create_purchase_order_tx('Fornecedor QA71', $1::jsonb) AS r`,
+    [purchaseItems],
+  );
+  await rpc(biz.c.proprietario, `SELECT public.approve_purchase_order_tx($1::uuid) AS r`, [
+    order2.order_id,
+  ]);
+  const item2 = (
+    await admin.query(`SELECT id FROM public.purchase_order_items WHERE purchase_order_id=$1`, [
+      order2.order_id,
+    ])
+  ).rows[0].id;
+  const receipt2 = await rpc(
+    biz.c.proprietario,
+    `SELECT public.receive_purchase_order_tx($1::uuid,'qa71-rec-2',$2::jsonb) AS r`,
+    [order2.order_id, JSON.stringify([{ purchase_order_item_id: item2, quantity: 2 }])],
+  );
+  check("QA71 A3 proprietario recebe com payable", !!receipt2.payable_id);
+  const order3 = await rpc(
+    biz.c.proprietario,
+    `SELECT public.create_purchase_order_tx('Fornecedor QA71', $1::jsonb) AS r`,
+    [purchaseItems],
+  );
+  await expectDeny(
+    "QA71 A3 gerente cancela compra",
+    biz.c.gerente,
+    `SELECT public.cancel_purchase_order_tx($1::uuid,'motivo qa71')`,
+    [order3.order_id],
+  );
+  const cancelledOrder = await rpc(
+    biz.c.proprietario,
+    `SELECT public.cancel_purchase_order_tx($1::uuid,'motivo qa71') AS r`,
+    [order3.order_id],
+  );
+  check("QA71 A3 proprietario cancela compra", cancelledOrder.status === "cancelled");
+
+  // A4/M1: escrita direta fechada; RPCs financeiras/CRM com gate.
+  const directWrites = [
+    [
+      "customer_credits",
+      `INSERT INTO public.customer_credits (company_id, customer_key, customer_name, balance) VALUES ($1,'hack','Hack',1000)`,
+    ],
+    [
+      "gift_cards",
+      `INSERT INTO public.gift_cards (company_id, code, initial_balance, current_balance) VALUES ($1,'HACK71',1000,1000)`,
+    ],
+    [
+      "loyalty_ledger",
+      `INSERT INTO public.loyalty_ledger (company_id, entry_type, points_delta) VALUES ($1,'earn',1000)`,
+    ],
+    [
+      "payment_transactions",
+      `INSERT INTO public.payment_transactions (company_id, payment_method, gross_amount, net_amount, status, verified_by_provider) VALUES ($1,'pix',100,100,'confirmed',true)`,
+    ],
+    [
+      "stock_ledger",
+      `INSERT INTO public.stock_ledger (company_id, product_id, movement_type, quantity_delta) VALUES ($1,'${bizProduct}','adjustment',100)`,
+    ],
+    [
+      "fiscal_number_voids",
+      `INSERT INTO public.fiscal_number_voids (company_id, doc_model, series, start_number, end_number, justification, status) VALUES ($1,'65','1',1,10,'hack qa71','authorized')`,
+    ],
+  ];
+  for (const [table, sql] of directWrites) {
+    await expectDeny(`QA71 A4 caixa INSERT direto ${table}`, biz.c.caixa, sql, [biz.company]);
+  }
+  const creditFixture = (
+    await admin.query(
+      `INSERT INTO public.customer_credits (company_id, customer_key, customer_name, balance)
+       VALUES ($1,'cliente-qa71','Cliente QA71',50) RETURNING id`,
+      [biz.company],
+    )
+  ).rows[0].id;
+  await expectDeny(
+    "QA71 A4 caixa UPDATE saldo customer_credits",
+    biz.c.caixa,
+    `UPDATE public.customer_credits SET balance=9999 WHERE id=$1`,
+    [creditFixture],
+  );
+  await expectDeny(
+    "QA71 A4 caixa RPC add_customer_credit",
+    biz.c.caixa,
+    `SELECT public.add_customer_credit_tx('cliente-qa71','Cliente QA71',10)`,
+  );
+  await expectDeny(
+    "QA71 A4 gerente RPC add_customer_credit (sem financeiro)",
+    biz.c.gerente,
+    `SELECT public.add_customer_credit_tx('cliente-qa71','Cliente QA71',10)`,
+  );
+  const creditAfter = await rpc(
+    biz.c.financeiro,
+    `SELECT public.add_customer_credit_tx('cliente-qa71','Cliente QA71',10) AS r`,
+  );
+  check("QA71 A4 financeiro add_customer_credit Business", Number(creditAfter.balance) === 60);
+  await expectDeny(
+    "QA71 A4 financeiro add_customer_credit Essencial (plano)",
+    ess.c.financeiro,
+    `SELECT public.add_customer_credit_tx('x','X',10)`,
+  );
+  await expectDeny(
+    "QA71 A4 caixa RPC create_gift_card",
+    biz.c.caixa,
+    `SELECT public.create_gift_card_tx('QA71GC',50,'Cliente')`,
+  );
+  const gift = await rpc(
+    biz.c.financeiro,
+    `SELECT public.create_gift_card_tx('QA71GC',50,'Cliente') AS r`,
+  );
+  check(
+    "QA71 A4 financeiro create_gift_card saldo=inicial",
+    Number(gift.current_balance) === 50 && Number(gift.initial_balance) === 50,
+  );
+  // CRM: saldo só por lançamento; PII/cadastro editável por atendimento.
+  const customer = (
+    await admin.query(
+      `INSERT INTO public.customers (company_id, full_name, phone, fiado_balance, credit_limit)
+       VALUES ($1,'Cliente Fiado QA71','11999990000',50,200) RETURNING id`,
+      [biz.company],
+    )
+  ).rows[0].id;
+  await expectDeny(
+    "QA71 A4 caixa zera fiado direto",
+    biz.c.caixa,
+    `UPDATE public.customers SET fiado_balance=0 WHERE id=$1`,
+    [customer],
+  );
+  await expectDeny(
+    "QA71 A4 caixa sobe limite credito direto",
+    biz.c.caixa,
+    `UPDATE public.customers SET credit_limit=99999 WHERE id=$1`,
+    [customer],
+  );
+  await biz.c.caixa.query(`UPDATE public.customers SET phone='11988880000' WHERE id=$1`, [
+    customer,
+  ]);
+  check("QA71 A4 caixa edita cadastro cliente", true);
+  await expectDeny(
+    "QA71 A4 caixa INSERT cliente com saldo",
+    biz.c.caixa,
+    `INSERT INTO public.customers (company_id, full_name, fiado_balance) VALUES ($1,'Novo Saldo',100)`,
+    [biz.company],
+  );
+  const ledgerResult = await rpc(
+    biz.c.caixa,
+    `SELECT public.add_customer_ledger_entry_tx($1::uuid,'fiado_payment',20,0,'pagamento qa71') AS r`,
+    [customer],
+  );
+  check("QA71 A4 caixa lanca fiado_payment via RPC", Number(ledgerResult.fiado_balance) === 30);
+  await expectDeny(
+    "QA71 A4 estoquista lanca CRM",
+    biz.c.estoquista,
+    `SELECT public.add_customer_ledger_entry_tx($1::uuid,'fiado_payment',10,0,'x')`,
+    [customer],
+  );
+  await expectDeny(
+    "QA71 A4 caixa INSERT direto customer_ledger",
+    biz.c.caixa,
+    `INSERT INTO public.customer_ledger (company_id, customer_id, kind, amount) VALUES ($1,$2,'fiado_payment',30)`,
+    [biz.company, customer],
+  );
+  // Pix estático: nasce pending por quem vende; confirmar direto não.
+  const pix = (
+    await biz.c.caixa.query(
+      `INSERT INTO public.pix_charges (company_id, txid, amount, copy_paste, status, expires_at)
+       VALUES ($1,'QA71PIX1',10,'copia-cola','pending',now()+interval '15 minutes')
+       RETURNING id`,
+      [biz.company],
+    )
+  ).rows[0];
+  check("QA71 A4 caixa cria pix pending", !!pix.id);
+  await expectDeny(
+    "QA71 A4 caixa cria pix paid",
+    biz.c.caixa,
+    `INSERT INTO public.pix_charges (company_id, txid, amount, copy_paste, status, expires_at)
+     VALUES ($1,'QA71PIX2',10,'copia-cola','paid',now()+interval '15 minutes')`,
+    [biz.company],
+  );
+  await expectDeny(
+    "QA71 A4 caixa confirma pix direto",
+    biz.c.caixa,
+    `UPDATE public.pix_charges SET status='paid', paid_at=now() WHERE id=$1`,
+    [pix.id],
+  );
+  await expectDeny(
+    "QA71 A4 estoquista cria pix",
+    biz.c.estoquista,
+    `INSERT INTO public.pix_charges (company_id, txid, amount, copy_paste, status, expires_at)
+     VALUES ($1,'QA71PIX3',10,'copia-cola','pending',now()+interval '15 minutes')`,
+    [biz.company],
+  );
+  // Segment orders: operacoes Business+, total imutável.
+  const segmentOrder = (
+    await biz.c.caixa.query(
+      `INSERT INTO public.segment_orders (company_id, segment, order_type, reference_label, items_summary, total_amount, status)
+       VALUES ($1,'meal_prep','comanda','Mesa 1','1 item',25,'pending') RETURNING id`,
+      [biz.company],
+    )
+  ).rows[0];
+  check("QA71 A4 caixa cria comanda Business", !!segmentOrder.id);
+  await expectDeny(
+    "QA71 A4 caixa altera total comanda",
+    biz.c.caixa,
+    `UPDATE public.segment_orders SET total_amount=0 WHERE id=$1`,
+    [segmentOrder.id],
+  );
+  await biz.c.caixa.query(`UPDATE public.segment_orders SET status='preparing' WHERE id=$1`, [
+    segmentOrder.id,
+  ]);
+  check("QA71 A4 caixa avanca status comanda", true);
+  await expectDeny(
+    "QA71 A4 caixa cria comanda Essencial (plano)",
+    ess.c.caixa,
+    `INSERT INTO public.segment_orders (company_id, segment, order_type, reference_label, items_summary, total_amount, status)
+     VALUES ($1,'meal_prep','comanda','Mesa 1','1 item',25,'pending')`,
+    [ess.company],
+  );
+  await expectDeny(
+    "QA71 A4 financeiro cria comanda (cargo)",
+    biz.c.financeiro,
+    `INSERT INTO public.segment_orders (company_id, segment, order_type, reference_label, items_summary, total_amount, status)
+     VALUES ($1,'meal_prep','comanda','Mesa 2','1 item',25,'pending')`,
+    [biz.company],
+  );
+
+  // M3: integrações Enterprise, segredos server-only, downgrade fecha.
+  const apiKey = (
+    await ent.c.proprietario.query(
+      `INSERT INTO public.api_keys (company_id, name, key_prefix, key_hash, scopes, active)
+       VALUES ($1,'Integracao QA71','nxp_live_qa71...','hash-qa71',ARRAY['sales:read'],true)
+       RETURNING id, key_prefix`,
+      [ent.company],
+    )
+  ).rows[0];
+  check("QA71 M3 proprietario Enterprise cria api_key", !!apiKey.id);
+  await expectDeny(
+    "QA71 M3 proprietario le key_hash",
+    ent.c.proprietario,
+    `SELECT key_hash FROM public.api_keys WHERE id=$1`,
+    [apiKey.id],
+  );
+  const webhook = await rpc(
+    ent.c.proprietario,
+    `SELECT public.create_webhook_endpoint('Webhook QA71','https://example.com/hook',ARRAY['sale.created']) AS r`,
+  );
+  check("QA71 M3 cria webhook Enterprise (segredo 1x)", !!webhook.id && !!webhook.secret);
+  await expectDeny(
+    "QA71 M3 proprietario le secret webhook",
+    ent.c.proprietario,
+    `SELECT secret FROM public.webhook_endpoints WHERE id=$1`,
+    [webhook.id],
+  );
+  await rpc(
+    ent.c.proprietario,
+    `SELECT public.save_integration_connection_tx('erp_bling_tiny','erp','ERP QA71',$1::jsonb,true) AS r`,
+    [JSON.stringify({ erp_name: "Bling", api_token: "token-secreto-qa71" })],
+  );
+  const connections = await rpc(
+    ent.c.proprietario,
+    `SELECT public.list_integration_connections_tx() AS r`,
+  );
+  check(
+    "QA71 M3 lista conexoes sem segredo",
+    connections.length >= 1 &&
+      connections[0].config.erp_name === "Bling" &&
+      !("api_token" in connections[0].config),
+    JSON.stringify(connections),
+  );
+  await expectDeny(
+    "QA71 M3 proprietario le config direto",
+    ent.c.proprietario,
+    `SELECT config FROM public.integration_connections WHERE company_id=$1`,
+    [ent.company],
+  );
+  // Outbox entrega no Enterprise; downgrade p/ Business para de entregar.
+  const outboxEvent = (
+    await admin.query(
+      `INSERT INTO public.integration_outbox_events (company_id, event_type, aggregate_type, aggregate_id, payload, status)
+       VALUES ($1,'sale.created','sale',gen_random_uuid(),'{}'::jsonb,'pending') RETURNING id`,
+      [ent.company],
+    )
+  ).rows[0].id;
+  await admin.query(
+    `INSERT INTO public.integration_outbox_deliveries (company_id, outbox_event_id, endpoint_id, status, next_retry_at)
+     VALUES ($1,$2,$3,'pending',now())`,
+    [ent.company, outboxEvent, webhook.id],
+  );
+  await qa71SetPlan(ent, "business");
+  await expectDeny(
+    "QA71 M3 downgrade: UPDATE api_key scopes",
+    ent.c.proprietario,
+    `UPDATE public.api_keys SET scopes=ARRAY['*'] WHERE id=$1`,
+    [apiKey.id],
+  );
+  await ent.c.proprietario.query(`UPDATE public.api_keys SET active=false WHERE id=$1`, [
+    apiKey.id,
+  ]);
+  check("QA71 M3 downgrade: revogar api_key permitido", true);
+  await expectDeny(
+    "QA71 M3 downgrade: UPDATE webhook url",
+    ent.c.proprietario,
+    `UPDATE public.webhook_endpoints SET url='https://evil.example.com' WHERE id=$1`,
+    [webhook.id],
+  );
+  await expectDeny(
+    "QA71 M3 downgrade: save integration connection",
+    ent.c.proprietario,
+    `SELECT public.save_integration_connection_tx('erp_bling_tiny','erp','ERP QA71','{}'::jsonb,true)`,
+  );
+  const claimDowngraded = await service.query(
+    `SELECT * FROM public.claim_outbox_deliveries('qa71-worker',25,120,$1::uuid)`,
+    [ent.company],
+  );
+  check(
+    "QA71 M3 outbox nao entrega sem plano",
+    claimDowngraded.rows.length === 0,
+    String(claimDowngraded.rows.length),
+  );
+  await qa71SetPlan(ent, "enterprise");
+  const claimEnterprise = await service.query(
+    `SELECT * FROM public.claim_outbox_deliveries('qa71-worker',25,120,$1::uuid)`,
+    [ent.company],
+  );
+  check(
+    "QA71 M3 outbox entrega no Enterprise",
+    claimEnterprise.rows.length === 1 && claimEnterprise.rows[0].endpoint_secret === webhook.secret,
+  );
+
+  // M5: numeração só quem vende; taxas seed só configurar.
+  await expectDeny(
+    "QA71 M5 estoquista aloca numero comprovante",
+    biz.c.estoquista,
+    `SELECT public.allocate_next_receipt_number()`,
+  );
+  await expectDeny(
+    "QA71 M5 financeiro aloca numero comprovante",
+    biz.c.financeiro,
+    `SELECT public.allocate_next_receipt_number()`,
+  );
+  const receiptNumber = await rpc(biz.c.caixa, `SELECT public.allocate_next_receipt_number() AS r`);
+  check("QA71 M5 caixa aloca numero comprovante", Number(receiptNumber) >= 1);
+  const essFeesCashier = await rpc(ess.c.caixa, `SELECT public.get_company_payment_fees() AS r`);
+  const essFeeCount = (
+    await admin.query(
+      `SELECT count(*)::int n FROM public.payment_fee_configs WHERE company_id=$1`,
+      [ess.company],
+    )
+  ).rows[0].n;
+  check("QA71 M5 caixa le taxas sem semear", essFeesCashier.length === 0 && essFeeCount === 0);
+  const essFeesOwner = await rpc(
+    ess.c.proprietario,
+    `SELECT public.get_company_payment_fees() AS r`,
+  );
+  check("QA71 M5 proprietario semeia taxas", essFeesOwner.length === 6);
+  await expectDeny(
+    "QA71 M5 estoquista le taxas",
+    ess.c.estoquista,
+    `SELECT public.get_company_payment_fees()`,
+  );
+
+  // service_role (edge/purge/cascade) não é barrado pelos guards.
+  const serviceRole = (
+    await service.query(
+      `INSERT INTO public.company_roles (company_id, slug, name, is_system)
+       VALUES ($1,'cargo_service_qa71','Service QA71',false) RETURNING id`,
+      [biz.company],
+    )
+  ).rows[0];
+  await service.query(`DELETE FROM public.company_roles WHERE id=$1`, [serviceRole.id]);
+  check("QA71 service_role gerencia cargos (purge/cascade)", true);
+
+  // Superadmin: total dentro do contexto (indicadores c/ custo, cargos).
+  const superInd = await indicators(clients.superadmin);
+  check("QA71 superadmin indicadores com custo", superInd.cmv_cost !== null);
+
+  for (const fx of plans) {
+    for (const client of Object.values(fx.c)) await client.end().catch(() => {});
+  }
 }
 
 // ---- §5.2 Permissões por cargo ---------------------------------------

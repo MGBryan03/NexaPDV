@@ -59,6 +59,9 @@ import {
   type CashFlowRealized,
   type PendingReconciliation,
 } from "@/services/financial-erp.service";
+import { usePermissions } from "@/hooks/usePermissions";
+import { PageLoadingSkeleton } from "@/components/PageFeedback";
+import { enumLabel, percentBR, plural } from "@/utils/format";
 
 function formatBRL(value: number) {
   return new Intl.NumberFormat("pt-BR", {
@@ -74,6 +77,8 @@ function formatDateBR(isoDate: string) {
 }
 
 export default function FinancialManagement() {
+  // DRE/lucro/margem exigem can_view_profits; escrita exige licença ativa.
+  const { canViewProfits, licenseCanWrite, isLoading: loadingPerms } = usePermissions();
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("cashflow");
 
@@ -173,8 +178,10 @@ export default function FinancialManagement() {
       setPendingReconciliations(pending);
       setCashFlowRealized(realized);
 
-      const dre = await buildDreReport(dreMonth);
-      setDreData(dre);
+      if (canViewProfits) {
+        const dre = await buildDreReport(dreMonth);
+        setDreData(dre);
+      }
     } catch (err) {
       toast.error((err as Error)?.message || "Erro ao carregar dados financeiros.");
     } finally {
@@ -187,12 +194,12 @@ export default function FinancialManagement() {
   }, []);
 
   useEffect(() => {
-    if (!loading) {
+    if (!loading && canViewProfits) {
       buildDreReport(dreMonth)
         .then(setDreData)
         .catch(() => {});
     }
-  }, [dreMonth, entries, costCenters, cardReceivables]);
+  }, [dreMonth, entries, costCenters, cardReceivables, canViewProfits]);
 
   const todayIso = new Date().toISOString().slice(0, 10);
 
@@ -443,6 +450,9 @@ export default function FinancialManagement() {
       toast.error((err as Error)?.message || "Erro ao conciliar.");
     }
   }
+  if (loadingPerms || loading) return <PageLoadingSkeleton rows={5} cards={4} />;
+  const effectiveTab = activeTab === "dre" && !canViewProfits ? "cashflow" : activeTab;
+
   return (
     <div className="space-y-6 p-4 md:p-6">
       {/* Cabeçalho */}
@@ -450,7 +460,8 @@ export default function FinancialManagement() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Gestão Financeira</h1>
           <p className="text-sm text-muted-foreground">
-            Fluxo de caixa diário, contas a pagar/receber, cartões e DRE gerencial.
+            Fluxo de caixa diário, contas a pagar/receber e cartões
+            {canViewProfits ? " e DRE gerencial" : ""}.
           </p>
         </div>
 
@@ -459,19 +470,34 @@ export default function FinancialManagement() {
             <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             Atualizar
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setNewAccountOpen(true)}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!licenseCanWrite}
+            onClick={() => setNewAccountOpen(true)}
+          >
             <Landmark className="mr-2 h-4 w-4" />
             Nova Conta
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setTransferOpen(true)}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!licenseCanWrite}
+            onClick={() => setTransferOpen(true)}
+          >
             <Wallet className="mr-2 h-4 w-4" />
             Transferência
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setNewCostCenterOpen(true)}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!licenseCanWrite}
+            onClick={() => setNewCostCenterOpen(true)}
+          >
             <Layers className="mr-2 h-4 w-4" />
             Centro de Custo
           </Button>
-          <Button size="sm" onClick={() => setNewEntryOpen(true)}>
+          <Button size="sm" disabled={!licenseCanWrite} onClick={() => setNewEntryOpen(true)}>
             <Plus className="mr-2 h-4 w-4" />
             Novo Lançamento
           </Button>
@@ -488,7 +514,7 @@ export default function FinancialManagement() {
           <CardContent>
             <div className="text-2xl font-bold">{formatBRL(summary.totalBankBalance)}</div>
             <p className="text-xs text-muted-foreground">
-              {bankAccounts.filter((a) => a.active).length} conta(s) ativa(s)
+              {plural(bankAccounts.filter((a) => a.active).length, "conta ativa", "contas ativas")}
             </p>
           </CardContent>
         </Card>
@@ -523,33 +549,35 @@ export default function FinancialManagement() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Resultado DRE ({dreMonth})</CardTitle>
-            <DollarSign className="h-4 w-4 text-primary" />
-          </CardHeader>
-          <CardContent>
-            <div
-              className={`text-2xl font-bold ${
-                (dreData?.netProfit || 0) >= 0 ? "text-emerald-600" : "text-red-600"
-              }`}
-            >
-              {formatBRL(dreData?.netProfit || 0)}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Margem líquida: {(dreData?.netMarginPercent || 0).toFixed(1)}%
-            </p>
-          </CardContent>
-        </Card>
+        {canViewProfits && (
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium">Resultado DRE ({dreMonth})</CardTitle>
+              <DollarSign className="h-4 w-4 text-primary" />
+            </CardHeader>
+            <CardContent>
+              <div
+                className={`text-2xl font-bold ${
+                  (dreData?.netProfit || 0) >= 0 ? "text-emerald-600" : "text-red-600"
+                }`}
+              >
+                {formatBRL(dreData?.netProfit || 0)}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Margem líquida: {percentBR(dreData?.netMarginPercent || 0, 1)}
+              </p>
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {/* Abas Principais */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+      <Tabs value={effectiveTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList className="flex flex-wrap h-auto gap-1">
           <TabsTrigger value="cashflow">Fluxo de Caixa</TabsTrigger>
           <TabsTrigger value="entries">Contas a Pagar / Receber</TabsTrigger>
           <TabsTrigger value="cards">Recebíveis Cartão</TabsTrigger>
-          <TabsTrigger value="dre">DRE & Centros de Custo</TabsTrigger>
+          {canViewProfits && <TabsTrigger value="dre">DRE & Centros de Custo</TabsTrigger>}
         </TabsList>
 
         {/* ABA 1: FLUXO DE CAIXA */}
@@ -586,7 +614,7 @@ export default function FinancialManagement() {
                         key={channel.channel}
                         className="flex justify-between text-xs text-muted-foreground"
                       >
-                        <span className="capitalize">{channel.channel.replaceAll("_", " ")}</span>
+                        <span>{enumLabel(channel.channel)}</span>
                         <span>{formatBRL(channel.net)}</span>
                       </div>
                     ))}
@@ -615,12 +643,13 @@ export default function FinancialManagement() {
                       <div>
                         <p className="font-medium">{pending.description}</p>
                         <p className="text-xs text-muted-foreground">
-                          {pending.kind} · {formatBRL(pending.amount)}
+                          {enumLabel(pending.kind)} · {formatBRL(pending.amount)}
                         </p>
                       </div>
                       <Button
                         size="sm"
                         variant="outline"
+                        disabled={!licenseCanWrite}
                         onClick={() => handleSettlePending(pending)}
                       >
                         Baixar
@@ -923,7 +952,7 @@ export default function FinancialManagement() {
                             </span>
                           </td>
                           <td className="p-2.5 text-right">{formatBRL(c.gross_amount)}</td>
-                          <td className="p-2.5 text-right">{c.fee_percent.toFixed(2)}%</td>
+                          <td className="p-2.5 text-right">{percentBR(c.fee_percent, 2)}</td>
                           <td className="p-2.5 text-right font-semibold text-emerald-600">
                             {formatBRL(c.net_amount)}
                           </td>
@@ -958,112 +987,116 @@ export default function FinancialManagement() {
           </Card>
         </TabsContent>
         {/* ABA 4: DRE & CENTROS DE CUSTO */}
-        <TabsContent value="dre" className="space-y-4">
-          <div className="grid gap-4 lg:grid-cols-3">
-            {/* Demonstrativo DRE */}
-            <Card className="lg:col-span-2">
-              <CardHeader className="flex flex-row items-center justify-between">
-                <div>
-                  <CardTitle className="text-base">DRE Gerencial Mensal</CardTitle>
-                  <CardDescription>
-                    Demonstrativo do Resultado do Exercício ({dreData?.periodLabel})
-                  </CardDescription>
-                </div>
-                <Input
-                  type="month"
-                  value={dreMonth}
-                  onChange={(e) => setDreMonth(e.target.value)}
-                  className="w-[165px]"
-                />
-              </CardHeader>
-              <CardContent>
-                {dreData ? (
-                  <div className="divide-y rounded-md border text-sm">
-                    <div className="flex justify-between p-3 font-medium">
-                      <span>(+) Receita Bruta de Vendas</span>
-                      <span>{formatBRL(dreData.grossRevenue)}</span>
-                    </div>
-                    <div className="flex justify-between p-3 text-red-600">
-                      <span>(-) Descontos em Vendas</span>
-                      <span>- {formatBRL(dreData.salesDiscounts)}</span>
-                    </div>
-                    <div className="flex justify-between p-3 text-red-600">
-                      <span>(-) Devoluções e Estornos (dedução de receita)</span>
-                      <span>- {formatBRL(dreData.refundsDeduction)}</span>
-                    </div>
-                    <div className="flex justify-between p-3 text-muted-foreground">
-                      <span>(+) Outras Receitas Operacionais</span>
-                      <span>{formatBRL(dreData.otherIncome)}</span>
-                    </div>
-                    <div className="flex justify-between p-3 text-red-600">
-                      <span>(-) Deduções e Impostos sobre Vendas</span>
-                      <span>- {formatBRL(dreData.deductionsAndTaxes)}</span>
-                    </div>
-                    <div className="flex justify-between bg-muted/40 p-3 font-semibold">
-                      <span>(=) Receita Líquida</span>
-                      <span>{formatBRL(dreData.netRevenue)}</span>
-                    </div>
-                    <div className="flex justify-between p-3 text-red-600">
-                      <span>(-) CMV (Custo da Mercadoria Vendida)</span>
-                      <span>- {formatBRL(dreData.cmv)}</span>
-                    </div>
-                    <div className="flex justify-between bg-muted/40 p-3 font-semibold">
-                      <span>(=) Lucro Bruto ({dreData.grossMarginPercent.toFixed(1)}%)</span>
-                      <span>{formatBRL(dreData.grossProfit)}</span>
-                    </div>
-                    <div className="flex justify-between p-3 text-red-600">
-                      <span>(-) Despesas Fixas e Folha</span>
-                      <span>- {formatBRL(dreData.fixedExpenses)}</span>
-                    </div>
-                    <div className="flex justify-between p-3 text-red-600">
-                      <span>(-) Despesas Variáveis</span>
-                      <span>- {formatBRL(dreData.variableExpenses)}</span>
-                    </div>
-                    <div className="flex justify-between p-3 text-red-600">
-                      <span>(-) Taxas de Cartão / Maquininha</span>
-                      <span>- {formatBRL(dreData.cardFees)}</span>
-                    </div>
-                    <div className="flex justify-between bg-muted/60 p-3.5 text-base font-bold">
-                      <span>(=) Resultado Líquido ({dreData.netMarginPercent.toFixed(1)}%)</span>
-                      <span
-                        className={dreData.netProfit >= 0 ? "text-emerald-600" : "text-red-600"}
-                      >
-                        {formatBRL(dreData.netProfit)}
-                      </span>
-                    </div>
+        {canViewProfits && (
+          <TabsContent value="dre" className="space-y-4">
+            <div className="grid gap-4 lg:grid-cols-3">
+              {/* Demonstrativo DRE */}
+              <Card className="lg:col-span-2">
+                <CardHeader className="flex flex-row items-center justify-between">
+                  <div>
+                    <CardTitle className="text-base">DRE Gerencial Mensal</CardTitle>
+                    <CardDescription>
+                      Demonstrativo do Resultado do Exercício ({dreData?.periodLabel})
+                    </CardDescription>
                   </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">Calculando DRE...</p>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Rateio por Centro de Custo */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Despesas por Centro de Custo</CardTitle>
-                <CardDescription>Distribuição no mês selecionado</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {!dreData || dreData.byCostCenter.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    Nenhuma despesa lançada neste período.
-                  </p>
-                ) : (
-                  dreData.byCostCenter.map((item) => (
-                    <div
-                      key={item.name}
-                      className="flex items-center justify-between rounded-lg border p-3 text-sm"
-                    >
-                      <span className="font-medium">{item.name}</span>
-                      <span className="font-semibold text-red-600">{formatBRL(item.total)}</span>
+                  <Input
+                    type="month"
+                    value={dreMonth}
+                    onChange={(e) => setDreMonth(e.target.value)}
+                    className="w-[165px]"
+                  />
+                </CardHeader>
+                <CardContent>
+                  {dreData ? (
+                    <div className="divide-y rounded-md border text-sm">
+                      <div className="flex justify-between p-3 font-medium">
+                        <span>(+) Receita Bruta de Vendas</span>
+                        <span>{formatBRL(dreData.grossRevenue)}</span>
+                      </div>
+                      <div className="flex justify-between p-3 text-red-600">
+                        <span>(-) Descontos em Vendas</span>
+                        <span>- {formatBRL(dreData.salesDiscounts)}</span>
+                      </div>
+                      <div className="flex justify-between p-3 text-red-600">
+                        <span>(-) Devoluções e Estornos (dedução de receita)</span>
+                        <span>- {formatBRL(dreData.refundsDeduction)}</span>
+                      </div>
+                      <div className="flex justify-between p-3 text-muted-foreground">
+                        <span>(+) Outras Receitas Operacionais</span>
+                        <span>{formatBRL(dreData.otherIncome)}</span>
+                      </div>
+                      <div className="flex justify-between p-3 text-red-600">
+                        <span>(-) Deduções e Impostos sobre Vendas</span>
+                        <span>- {formatBRL(dreData.deductionsAndTaxes)}</span>
+                      </div>
+                      <div className="flex justify-between bg-muted/40 p-3 font-semibold">
+                        <span>(=) Receita Líquida</span>
+                        <span>{formatBRL(dreData.netRevenue)}</span>
+                      </div>
+                      <div className="flex justify-between p-3 text-red-600">
+                        <span>(-) CMV (Custo da Mercadoria Vendida)</span>
+                        <span>- {formatBRL(dreData.cmv)}</span>
+                      </div>
+                      <div className="flex justify-between bg-muted/40 p-3 font-semibold">
+                        <span>(=) Lucro Bruto ({percentBR(dreData.grossMarginPercent, 1)})</span>
+                        <span>{formatBRL(dreData.grossProfit)}</span>
+                      </div>
+                      <div className="flex justify-between p-3 text-red-600">
+                        <span>(-) Despesas Fixas e Folha</span>
+                        <span>- {formatBRL(dreData.fixedExpenses)}</span>
+                      </div>
+                      <div className="flex justify-between p-3 text-red-600">
+                        <span>(-) Despesas Variáveis</span>
+                        <span>- {formatBRL(dreData.variableExpenses)}</span>
+                      </div>
+                      <div className="flex justify-between p-3 text-red-600">
+                        <span>(-) Taxas de Cartão / Maquininha</span>
+                        <span>- {formatBRL(dreData.cardFees)}</span>
+                      </div>
+                      <div className="flex justify-between bg-muted/60 p-3.5 text-base font-bold">
+                        <span>
+                          (=) Resultado Líquido ({percentBR(dreData.netMarginPercent, 1)})
+                        </span>
+                        <span
+                          className={dreData.netProfit >= 0 ? "text-emerald-600" : "text-red-600"}
+                        >
+                          {formatBRL(dreData.netProfit)}
+                        </span>
+                      </div>
                     </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-          </div>
-        </TabsContent>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">Calculando DRE...</p>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Rateio por Centro de Custo */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Despesas por Centro de Custo</CardTitle>
+                  <CardDescription>Distribuição no mês selecionado</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {!dreData || dreData.byCostCenter.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      Nenhuma despesa lançada neste período.
+                    </p>
+                  ) : (
+                    dreData.byCostCenter.map((item) => (
+                      <div
+                        key={item.name}
+                        className="flex items-center justify-between rounded-lg border p-3 text-sm"
+                      >
+                        <span className="font-medium">{item.name}</span>
+                        <span className="font-semibold text-red-600">{formatBRL(item.total)}</span>
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+        )}
       </Tabs>
       {/* MODAL: NOVO LANÇAMENTO */}
       <Dialog open={newEntryOpen} onOpenChange={setNewEntryOpen}>

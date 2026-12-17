@@ -52,7 +52,9 @@ import {
 import { APP_VERSION } from "@/lib/app-version";
 import { planCatalogEntry } from "@/lib/commercial-catalog";
 import { parseMoneyInput } from "@/lib/money";
-import { decimalBR } from "@/utils/format";
+import { brl, dateTime, decimalBR, enumLabel } from "@/utils/format";
+import { usePermissions } from "@/hooks/usePermissions";
+import { PageLoadingSkeleton } from "@/components/PageFeedback";
 import { isMeaningfulJustification, JUSTIFICATION_HINT } from "@/lib/justification";
 import {
   normalizeSubscriptionStatus,
@@ -61,6 +63,7 @@ import {
 } from "@/lib/subscription-state";
 
 export const Route = createFileRoute("/_authenticated/superadmin")({
+  head: () => ({ meta: [{ title: "Superadmin — NexaPDV" }] }),
   component: SuperAdminPage,
 });
 
@@ -94,6 +97,9 @@ function maskEmail(email: string): string {
 
 function SuperAdminPage() {
   const qc = useQueryClient();
+  // Self-guard: sem superadmin confirmado no banco, nenhuma query
+  // administrativa é montada (nem por URL direta).
+  const { isSuperadmin, isLoading: loadingPerms } = usePermissions();
   const [tab, setTab] = useState<AdminTab>("companies");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -104,6 +110,7 @@ function SuperAdminPage() {
     error,
   } = useQuery({
     queryKey: ["superadmin-overview"],
+    enabled: isSuperadmin,
     queryFn: fetchSuperAdminOverview,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
@@ -111,12 +118,14 @@ function SuperAdminPage() {
 
   const { data: livePlans } = useQuery({
     queryKey: ["public-saas-plans"],
+    enabled: isSuperadmin,
     queryFn: fetchActiveSaasPlans,
     staleTime: 30_000,
   });
 
   const { data: billingData } = useQuery({
     queryKey: ["saas-billing-settings"],
+    enabled: isSuperadmin,
     queryFn: getSaasBillingSettings,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
@@ -144,12 +153,14 @@ function SuperAdminPage() {
     refetch: refetchPendingInvoices,
   } = useQuery({
     queryKey: ["superadmin-pending-invoices"],
+    enabled: isSuperadmin,
     queryFn: listPendingSaasInvoices,
     staleTime: 30_000,
   });
 
   const { data: allTickets = [], refetch: refetchAllTickets } = useQuery({
     queryKey: ["superadmin-all-tickets"],
+    enabled: isSuperadmin,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("saas_support_tickets")
@@ -612,6 +623,19 @@ function SuperAdminPage() {
       editPlan !== (liveSelectedCompany.plan_code || "essencial")),
   );
 
+  if (loadingPerms) return <PageLoadingSkeleton rows={5} cards={3} />;
+  if (!isSuperadmin) {
+    return (
+      <div className="p-6 max-w-2xl mx-auto">
+        <div className="rounded-xl border bg-card p-6 text-center space-y-2">
+          <h1 className="text-xl font-bold">Área restrita à equipe Nexa</h1>
+          <p className="text-sm text-muted-foreground">
+            Esta tela é exclusiva do superadmin da plataforma.
+          </p>
+        </div>
+      </div>
+    );
+  }
   if (isLoading) {
     return (
       <div className="p-6 text-sm text-muted-foreground">Carregando Painel Super Admin...</div>
@@ -1085,14 +1109,17 @@ function SuperAdminPage() {
               </div>
 
               {inspectedData && (
-                <div className="rounded-lg border bg-background p-3 space-y-1 font-mono text-[11px]">
+                <div className="rounded-lg border bg-background p-3 space-y-1 text-[11px]">
                   <div>
-                    ID: {inspectedData.company?.id} • Criada em: {inspectedData.company?.created_at}
+                    Empresa criada em:{" "}
+                    {inspectedData.company?.created_at
+                      ? dateTime(inspectedData.company.created_at)
+                      : "—"}
                   </div>
                   <div>Membros vinculados: {inspectedData.members?.length || 0}</div>
                   {inspectedData.members?.map((m, i) => (
                     <div key={i} className="text-muted-foreground">
-                      • Usuário {m.user_id} — Cargo: {m.role}
+                      • Membro {i + 1} — Cargo: {enumLabel(m.role)}
                     </div>
                   ))}
                 </div>
@@ -1280,13 +1307,10 @@ function SuperAdminPage() {
                     {p.badge_label && <Badge variant="secondary">{p.badge_label}</Badge>}
                   </div>
                   <div className="text-muted-foreground">
-                    R$ {Number(p.monthly_price).toFixed(2).replace(".", ",")}
+                    {brl(Number(p.monthly_price))}
                     {p.price_suffix || "/mês"} •{" "}
-                    {p.setup_fee_label ||
-                      `Implantação: R$ ${Number(p.setup_fee || 0)
-                        .toFixed(2)
-                        .replace(".", ",")}`}{" "}
-                    • {Array.isArray(p.features) ? `${p.features.length} funções` : ""} • Fiscal:{" "}
+                    {p.setup_fee_label || `Implantação: ${brl(Number(p.setup_fee || 0))}`} •{" "}
+                    {Array.isArray(p.features) ? `${p.features.length} funções` : ""} • Fiscal:{" "}
                     {p.fiscal_included ? "Sim" : "Não"}
                   </div>
                 </div>
@@ -1299,10 +1323,7 @@ function SuperAdminPage() {
                     setPlanPrice(decimalBR(p.monthly_price));
                     setPlanSetupFee(decimalBR(p.setup_fee ?? 0));
                     setPlanSetupLabel(
-                      p.setup_fee_label ||
-                        `Implantação: R$ ${Number(p.setup_fee || 0)
-                          .toFixed(2)
-                          .replace(".", ",")}`,
+                      p.setup_fee_label || `Implantação: ${brl(Number(p.setup_fee || 0))}`,
                     );
                     setPlanPriceSuffix(p.price_suffix || "/mês");
                     setPlanBadge(p.badge_label || "");
@@ -1355,13 +1376,13 @@ function SuperAdminPage() {
                           <span className="uppercase">{inv.current_plan_code || "sem plano"}</span>
                           {" → "}
                           <span className="uppercase">{inv.plan_code}</span>
-                          {inv.kind ? ` (${inv.kind})` : ""}
+                          {inv.kind ? ` (${enumLabel(inv.kind)})` : ""}
                           {inv.status === "overdue" ? " • VENCIDA" : ""}
                         </div>
                         <div className="text-muted-foreground">
                           Valor:{" "}
                           <strong className="text-emerald-500">
-                            R$ {Number(inv.final_amount).toFixed(2).replace(".", ",")}
+                            {brl(Number(inv.final_amount))}
                           </strong>{" "}
                           • Ciclo:{" "}
                           {inv.billing_cycle === "yearly" ? "Anual (total do ano)" : "Mensal"} •
@@ -1540,11 +1561,11 @@ function SuperAdminPage() {
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="outline" className="border-emerald-500/40 text-emerald-500">
-                          {t.companies?.name || `Empresa ${t.company_id?.slice(0, 8)}`}
+                          {t.companies?.name || "Empresa"}
                         </Badge>
                         <Badge variant="secondary">{t.category}</Badge>
                         <Badge variant={t.status === "resolvido" ? "default" : "destructive"}>
-                          {t.status}
+                          {enumLabel(t.status)}
                         </Badge>
                       </div>
                       <div className="font-bold text-sm pt-1">{t.subject}</div>

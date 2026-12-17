@@ -118,21 +118,13 @@ export async function createGiftCard(params: {
   initial_balance: number;
   customer_name?: string;
 }): Promise<GiftCard> {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
-
-  const { data, error } = await supabase
-    .from("gift_cards")
-    .insert({
-      company_id: companyId,
-      code: params.code.trim().toUpperCase(),
-      initial_balance: params.initial_balance,
-      current_balance: params.initial_balance,
-      customer_name: params.customer_name?.trim() || null,
-      active: true,
-    })
-    .select("*")
-    .single();
+  // Migration 71: vale-presente nasce só pela RPC financeira (saldo
+  // inicial = atual, gate financeiro Business+); escrita direta fechada.
+  const { data, error } = await supabase.rpc("create_gift_card_tx", {
+    _code: params.code,
+    _initial_balance: params.initial_balance,
+    _customer_name: params.customer_name ?? undefined,
+  });
   if (error) throw error;
   return data as unknown as GiftCard;
 }
@@ -154,36 +146,13 @@ export async function addCustomerCredit(params: {
   customer_name: string;
   amount: number;
 }): Promise<void> {
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) throw new Error("Empresa não identificada.");
-
-  const key = params.customer_key.trim().toLowerCase();
-  const { data: existing } = await supabase
-    .from("customer_credits")
-    .select("*")
-    .eq("company_id", companyId)
-    .eq("customer_key", key)
-    .maybeSingle();
-
-  if (existing) {
-    const { error } = await supabase
-      .from("customer_credits")
-      .update({
-        customer_name: params.customer_name.trim() || existing.customer_name,
-        balance: Number(existing.balance) + params.amount,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", existing.id);
-    if (error) throw error;
-  } else {
-    const { error } = await supabase.from("customer_credits").insert({
-      company_id: companyId,
-      customer_key: key,
-      customer_name: params.customer_name.trim(),
-      balance: params.amount,
-    });
-    if (error) throw error;
-  }
+  // Migration 71: crédito de cliente só pela RPC financeira transacional.
+  const { error } = await supabase.rpc("add_customer_credit_tx", {
+    _customer_key: params.customer_key,
+    _customer_name: params.customer_name,
+    _amount: params.amount,
+  });
+  if (error) throw error;
 }
 
 export async function fetchSalePayments(limit = 100): Promise<SalePaymentRecord[]> {

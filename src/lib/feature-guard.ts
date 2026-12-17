@@ -1,5 +1,4 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
-import { isDemoModeActive } from "@/services/demo-environment.service";
 
 /**
  * Guard de escrita dos serviços (correções residuais pré-piloto §4.2).
@@ -28,8 +27,8 @@ export async function assertFeatureAccess(
   module: string,
   opts: { allowOfflineQueue?: boolean } = {},
 ): Promise<void> {
-  if (isDemoModeActive()) return;
-
+  // Sem bypass por flag local (demo em localStorage não fura plano):
+  // a autorização vem sempre do banco.
   const companyId = await getCurrentCompanyId();
   if (!companyId) {
     throw new Error("Empresa não identificada: operação bloqueada.");

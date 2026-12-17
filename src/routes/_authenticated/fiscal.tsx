@@ -36,9 +36,10 @@ import {
   printFiscalDanfe,
 } from "@/services/fiscal.service";
 import { toast } from "sonner";
-import { brl, formatCnpjBR, formatPhoneBR, decimalBR } from "@/utils/format";
+import { brl, formatPhoneBR, decimalBR, maskCnpjInput, maskCpfCnpjInput } from "@/utils/format";
 
 export const Route = createFileRoute("/_authenticated/fiscal")({
+  head: () => ({ meta: [{ title: "Módulo Fiscal — NexaPDV" }] }),
   component: () => (
     <FeatureGate module="nexa_fiscal" allowReadOnly={false}>
       <FiscalModulePage />
@@ -430,7 +431,7 @@ function FiscalModulePage() {
               <div className="space-y-1">
                 <Label className="text-xs">CNPJ do Emitente</Label>
                 <Input
-                  value={formatCnpjBR(current.cnpj)}
+                  value={maskCnpjInput(current.cnpj || "")}
                   inputMode="numeric"
                   autoComplete="off"
                   onChange={(e) =>
@@ -772,9 +773,10 @@ function FiscalModulePage() {
               <div className="space-y-1">
                 <Label className="text-xs">CPF / CNPJ Destinatário (Opcional)</Label>
                 <Input
-                  value={testCustomerDoc}
-                  onChange={(e) => setTestCustomerDoc(e.target.value)}
-                  placeholder="Somente números"
+                  value={maskCpfCnpjInput(testCustomerDoc)}
+                  inputMode="numeric"
+                  onChange={(e) => setTestCustomerDoc(e.target.value.replace(/\D/g, ""))}
+                  placeholder="000.000.000-00"
                   className="h-9 text-xs"
                 />
               </div>

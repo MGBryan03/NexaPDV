@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { brl, errMsg } from "@/utils/format";
+import { usePermissions } from "@/hooks/usePermissions";
 import { toast } from "sonner";
 
 const STATUS_LABEL: Record<PurchaseOrderRecord["status"], string> = {
@@ -36,6 +37,11 @@ export function ReceivePurchaseModal({
   onClose: () => void;
 }) {
   const qc = useQueryClient();
+  // Receber/devolver = estoque/fornecedores/produtos; custo/total só
+  // para quem vê custos. Financeiro consulta sem movimentar estoque.
+  const { canViewCosts, canMoveStock, canManageProducts, canManageSuppliers, licenseCanWrite } =
+    usePermissions();
+  const canReceive = licenseCanWrite && (canMoveStock || canManageSuppliers || canManageProducts);
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [invoiceKey, setInvoiceKey] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -154,7 +160,7 @@ export function ReceivePurchaseModal({
     }
   }
 
-  const showReceiveForm = canReceiveOrder(order.status);
+  const showReceiveForm = canReceiveOrder(order.status) && canReceive;
 
   return (
     <Dialog open={Boolean(order)} onOpenChange={(o) => !processing && !o && onClose()}>
@@ -179,8 +185,8 @@ export function ReceivePurchaseModal({
                   <th className="px-3 py-2 text-right">Recebido</th>
                   <th className="px-3 py-2 text-right">Devolvido</th>
                   {showReceiveForm && <th className="px-3 py-2 text-right">Receber agora</th>}
-                  <th className="px-3 py-2 text-right">Custo Unit.</th>
-                  <th className="px-3 py-2 text-right">Total</th>
+                  {canViewCosts && <th className="px-3 py-2 text-right">Custo Unit.</th>}
+                  {canViewCosts && <th className="px-3 py-2 text-right">Total</th>}
                   <th className="px-3 py-2 text-right">Devolução</th>
                 </tr>
               </thead>
@@ -206,12 +212,14 @@ export function ReceivePurchaseModal({
                         />
                       </td>
                     )}
-                    <td className="px-3 py-2 text-right">{brl(it.unit_cost)}</td>
-                    <td className="px-3 py-2 text-right font-bold">
-                      {brl(it.quantity * it.unit_cost)}
-                    </td>
+                    {canViewCosts && <td className="px-3 py-2 text-right">{brl(it.unit_cost)}</td>}
+                    {canViewCosts && (
+                      <td className="px-3 py-2 text-right font-bold">
+                        {brl(it.quantity * it.unit_cost)}
+                      </td>
+                    )}
                     <td className="px-3 py-2 text-right">
-                      {maxReturnable(it) > 0 && (
+                      {maxReturnable(it) > 0 && canReceive && (
                         <Button
                           type="button"
                           variant="outline"
@@ -324,8 +332,14 @@ export function ReceivePurchaseModal({
 
               <p className="text-xs text-muted-foreground">
                 A entrada no estoque e o custo médio são atualizados só pela quantidade recebida
-                agora. Será lançada automaticamente uma conta a pagar de{" "}
-                <strong>{brl(totalToReceive)}</strong> (valor efetivamente recebido).
+                agora.
+                {canViewCosts && (
+                  <>
+                    {" "}
+                    Será lançada automaticamente uma conta a pagar de{" "}
+                    <strong>{brl(totalToReceive)}</strong> (valor efetivamente recebido).
+                  </>
+                )}
               </p>
 
               <Button

@@ -230,7 +230,7 @@ function AuthPage() {
               <Input
                 id="companyName"
                 type="text"
-                placeholder="Ex: Marmitaria Sabor & Fit, Bar do Naldo..."
+                placeholder="Ex: Marmitaria Sabor & Fit, Mercado Central..."
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
                 className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"

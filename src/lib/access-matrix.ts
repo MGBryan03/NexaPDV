@@ -45,7 +45,6 @@ export interface MenuAccessContext {
   hasModule: (module: string) => boolean;
   /** Segmento da empresa tem tela de operação própria. */
   hasSegmentOperation: boolean;
-  demoActive?: boolean;
 }
 
 export function canAccessMenu(key: MenuKey, ctx: MenuAccessContext): boolean {
@@ -66,7 +65,8 @@ export function canAccessMenu(key: MenuKey, ctx: MenuAccessContext): boolean {
         read("operacoes") && ctx.hasModule("segment_ops") && ctx.hasSegmentOperation && p.canSell
       );
     case "pedidos-online":
-      return (Boolean(ctx.demoActive) || read("nexacommerce")) && (p.canSell || p.canMoveStock);
+      // Flag demo em localStorage NÃO libera módulo fora do plano.
+      return read("nexacommerce") && (p.canSell || p.canMoveStock);
     case "produtos":
       return (
         read("estoque") && ctx.hasModule("products") && (p.canManageProducts || p.canMoveStock)
@@ -108,6 +108,9 @@ export function canAccessMenu(key: MenuKey, ctx: MenuAccessContext): boolean {
       return ctx.featureAccess("nexa_fiscal") && p.canConfigureCompany;
     case "assinatura":
     case "implantacao":
+      // Consulta: proprietário e gerente (can_configure_company).
+      // Escrita comercial é só do proprietário (canManageSubscription),
+      // aplicada na própria tela.
       return p.canConfigureCompany;
     case "suporte":
       return true;

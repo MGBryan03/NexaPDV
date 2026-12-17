@@ -23,7 +23,7 @@ import { PageLoadingSkeleton, PageErrorState } from "@/components/PageFeedback";
 import { usePermissions } from "@/hooks/usePermissions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { brl, errMsg } from "@/utils/format";
+import { brl, errMsg, percentBR, plural } from "@/utils/format";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({ meta: [{ title: "Dashboard Administrativo — NexaPDV" }] }),
@@ -41,22 +41,14 @@ const PERIOD_OPTIONS: { id: DashboardPeriod; label: string; compareLabel: string
   { id: "month", label: "Mês Atual", compareLabel: "vs. mês ant." },
 ];
 
-function DeltaBadge({
-  value,
-  suffix = "%",
-  isCount = false,
-}: {
-  value: number | null;
-  suffix?: string;
-  isCount?: boolean;
-}) {
+function DeltaBadge({ value, isCount = false }: { value: number | null; isCount?: boolean }) {
   if (value === null) {
     return <span className="text-xs text-muted-foreground">sem base anterior</span>;
   }
   const positive = value >= 0;
   const formatted = isCount
     ? `${positive ? "+" : ""}${value} vendas`
-    : `${positive ? "+" : ""}${value.toFixed(1).replace(".", ",")}${suffix}`;
+    : `${positive ? "+" : ""}${percentBR(value, 1)}`;
 
   return (
     <span
@@ -75,12 +67,14 @@ function AdminDashboardPage() {
   const {
     permissions,
     canViewCosts,
+    canViewProfits,
     canConfigureCompany,
-    closeCashMode,
     isLoading: loadingPerms,
   } = usePermissions();
 
-  const canAccessDashboard = canViewCosts || canConfigureCompany || closeCashMode !== "none";
+  // Mesmo critério do menu (access-matrix): caixa/estoquista não entram
+  // por URL direta; lucro/margem exigem can_view_profits.
+  const canAccessDashboard = canViewCosts || canViewProfits || canConfigureCompany;
 
   const {
     data: metrics,
@@ -138,7 +132,7 @@ function AdminDashboardPage() {
             Visão geral do estabelecimento
           </h1>
           <p className="text-xs text-muted-foreground sm:text-sm">
-            Indicadores reais de faturamento, margem, estoque e operação (
+            Indicadores reais de faturamento{canViewProfits ? ", margem" : ""}, estoque e operação (
             {currentPeriodMeta.compareLabel})
           </p>
         </div>
@@ -204,23 +198,25 @@ function AdminDashboardPage() {
           </div>
         </div>
 
-        <div className="rounded-2xl border bg-card p-5 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>Lucro bruto</span>
-            <Badge variant="secondary" className="text-[11px] font-bold">
-              Margem {metrics.marginPct.toFixed(1).replace(".", ",")}%
-            </Badge>
+        {canViewProfits && (
+          <div className="rounded-2xl border bg-card p-5 shadow-xs">
+            <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+              <span>Lucro bruto</span>
+              <Badge variant="secondary" className="text-[11px] font-bold">
+                Margem {percentBR(metrics.marginPct, 1)}
+              </Badge>
+            </div>
+            <div className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
+              {brl(metrics.grossProfit)}
+            </div>
+            <div className="mt-1.5 flex items-center gap-2">
+              <DeltaBadge value={metrics.grossProfitDeltaPct} />
+              <span className="text-[11px] text-muted-foreground">
+                {currentPeriodMeta.compareLabel}
+              </span>
+            </div>
           </div>
-          <div className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
-            {brl(metrics.grossProfit)}
-          </div>
-          <div className="mt-1.5 flex items-center gap-2">
-            <DeltaBadge value={metrics.grossProfitDeltaPct} />
-            <span className="text-[11px] text-muted-foreground">
-              {currentPeriodMeta.compareLabel}
-            </span>
-          </div>
-        </div>
+        )}
 
         <div className="rounded-2xl border bg-card p-5 shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
@@ -326,7 +322,8 @@ function AdminDashboardPage() {
                       {p.name}
                     </div>
                     <div className="text-xs text-muted-foreground">
-                      {p.qty} un. vendidas · Lucro est. {brl(p.profit)}
+                      {p.qty} un. vendidas
+                      {canViewProfits ? ` · Lucro est. ${brl(p.profit)}` : ""}
                     </div>
                   </div>
                   <div className="font-bold text-primary shrink-0">{brl(p.revenue)}</div>
@@ -363,10 +360,12 @@ function AdminDashboardPage() {
                         : `Última saída há ${p.daysSinceLastSale}d`}
                     </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-bold text-amber-500">{brl(p.totalCost)}</div>
-                    <div className="text-[10px] text-muted-foreground">custo parado</div>
-                  </div>
+                  {canViewCosts && (
+                    <div className="text-right shrink-0">
+                      <div className="font-bold text-amber-500">{brl(p.totalCost)}</div>
+                      <div className="text-[10px] text-muted-foreground">custo parado</div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -394,7 +393,7 @@ function AdminDashboardPage() {
                   <div className="min-w-0 pr-3">
                     <div className="font-semibold truncate">{op.name}</div>
                     <div className="text-xs text-muted-foreground">
-                      {op.salesCount} venda(s) · Ticket médio {brl(op.avgTicket)}
+                      {plural(op.salesCount, "venda", "vendas")} · Ticket médio {brl(op.avgTicket)}
                     </div>
                   </div>
                   <div className="font-bold shrink-0">{brl(op.revenue)}</div>
@@ -432,7 +431,9 @@ function AdminDashboardPage() {
                     >
                       {slot.hourLabel}
                     </Badge>
-                    <span className="text-xs text-muted-foreground">{slot.count} venda(s)</span>
+                    <span className="text-xs text-muted-foreground">
+                      {plural(slot.count, "venda", "vendas")}
+                    </span>
                   </div>
                   <div className="font-bold text-emerald-500">{brl(slot.revenue)}</div>
                 </div>

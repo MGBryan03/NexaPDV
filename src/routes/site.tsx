@@ -18,14 +18,18 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { brl } from "@/utils/format";
 
 export const Route = createFileRoute("/site")({
+  head: () => ({ meta: [{ title: "NexaPDV — Sistema de Caixa e Gestão" }] }),
   component: NexaCommercialSitePage,
 });
 
 interface CommercialPlan {
   code: string;
   name: string;
+  monthlyPrice: number;
+  setupFee: number;
   priceLabel: string;
   priceSuffix: string;
   setupFeeLabel: string;
@@ -39,12 +43,14 @@ interface CommercialPlan {
 const COMMERCIAL_PLANS: CommercialPlan[] = PLAN_CATALOG.map((plan) => ({
   code: plan.code,
   name: plan.name,
-  priceLabel: `R$ ${plan.monthlyPrice.toFixed(2).replace(".", ",")}`,
+  monthlyPrice: plan.monthlyPrice,
+  setupFee: plan.setupFee,
+  priceLabel: brl(plan.monthlyPrice),
   priceSuffix: plan.code === "enterprise" ? "/mês, a partir de" : "/mês",
   setupFeeLabel:
     plan.code === "enterprise"
-      ? "Implantação: a partir de R$ 1.800,00"
-      : `Implantação: R$ ${plan.setupFee.toFixed(2).replace(".", ",")}`,
+      ? `Implantação: a partir de ${brl(plan.setupFee)}`
+      : `Implantação: ${brl(plan.setupFee)}`,
   badge: plan.code === "pro" ? "Principal oferta" : undefined,
   idealFor:
     plan.code === "essencial"
@@ -76,18 +82,29 @@ function NexaCommercialSitePage() {
     staleTime: 30_000,
   });
 
+  // Status só é afirmado quando medido agora via /api/health.
+  const { data: health, isLoading: healthLoading } = useQuery({
+    queryKey: ["public-health"],
+    queryFn: async () => {
+      const res = await fetch("/api/health", { cache: "no-store" });
+      if (!res.ok) throw new Error("health indisponível");
+      return (await res.json()) as { status?: string };
+    },
+    staleTime: 60_000,
+    retry: false,
+  });
+  const measuredOnline = health?.status === "ok";
+
   const displayedPlans: CommercialPlan[] =
     dbPlans && dbPlans.length > 0
       ? dbPlans.map((p) => ({
           code: p.code,
           name: p.name,
-          priceLabel: `R$ ${Number(p.monthly_price).toFixed(2).replace(".", ",")}`,
+          monthlyPrice: Number(p.monthly_price),
+          setupFee: Number(p.setup_fee || 0),
+          priceLabel: brl(Number(p.monthly_price)),
           priceSuffix: p.price_suffix || "/mês",
-          setupFeeLabel:
-            p.setup_fee_label ||
-            `Implantação: R$ ${Number(p.setup_fee || 0)
-              .toFixed(2)
-              .replace(".", ",")}`,
+          setupFeeLabel: p.setup_fee_label || `Implantação: ${brl(Number(p.setup_fee || 0))}`,
           badge: p.badge_label || undefined,
           idealFor: p.ideal_for || "",
           features: p.features || [],
@@ -128,7 +145,6 @@ function NexaCommercialSitePage() {
               Comparativo
             </a>
             <a href="#status" className="hover:text-foreground flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
               Status dos serviços
             </a>
           </nav>
@@ -239,9 +255,7 @@ function NexaCommercialSitePage() {
                     className="rounded-lg border p-3 text-left hover:border-emerald-500 transition text-xs space-y-1 bg-background"
                   >
                     <div className="font-semibold">{item.name}</div>
-                    <div className="text-emerald-500 font-bold">
-                      R$ {item.price.toFixed(2).replace(".", ",")}
-                    </div>
+                    <div className="text-emerald-500 font-bold">{brl(item.price)}</div>
                   </button>
                 ))}
               </div>
@@ -273,7 +287,7 @@ function NexaCommercialSitePage() {
                         <span>
                           {c.qty}x {c.name}
                         </span>
-                        <strong>R$ {(c.price * c.qty).toFixed(2).replace(".", ",")}</strong>
+                        <strong>{brl(c.price * c.qty)}</strong>
                       </div>
                     ))}
                   </div>
@@ -283,16 +297,14 @@ function NexaCommercialSitePage() {
               <div className="border-t pt-3 flex items-center justify-between">
                 <div>
                   <div className="text-muted-foreground">Total a Pagar</div>
-                  <div className="text-xl font-extrabold text-emerald-500">
-                    R$ {demoTotal.toFixed(2).replace(".", ",")}
-                  </div>
+                  <div className="text-xl font-extrabold text-emerald-500">{brl(demoTotal)}</div>
                 </div>
                 <Button
                   size="sm"
                   disabled={demoCart.length === 0}
                   onClick={() => {
                     toast.success(
-                      `Venda demo de R$ ${demoTotal.toFixed(2).replace(".", ",")} finalizada em menos de 1 segundo!`,
+                      `Venda demo de ${brl(demoTotal)} finalizada em menos de 1 segundo!`,
                     );
                     setDemoCart([]);
                   }}
@@ -375,50 +387,81 @@ function NexaCommercialSitePage() {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {[
-                { label: "PDV", values: [true, true, true, true] },
-                { label: "Estoque básico", values: [true, true, true, true] },
-                { label: "Controle de caixa", values: [true, true, true, true] },
-                { label: "Estoque avançado", values: [false, true, true, true] },
-                { label: "Múltiplos caixas", values: [false, true, true, true] },
-                { label: "Permissões avançadas", values: [false, true, true, true] },
-                { label: "Dashboard", values: [false, true, true, true] },
-                { label: "Relatórios avançados", values: [false, true, true, true] },
-                { label: "CRM", values: [false, false, true, true] },
-                { label: "Fornecedores", values: [false, false, true, true] },
-                { label: "Financeiro", values: [false, false, true, true] },
-                { label: "Fidelização", values: [false, false, true, true] },
-                { label: "Offline", values: [false, false, false, true] },
-                { label: "API", values: [false, false, false, true] },
-                { label: "E-commerce integrado", values: [false, false, false, true] },
-                { label: "Múltiplas filiais", values: [false, false, false, true] },
-              ].map((row) => (
+              {(
+                [
+                  { label: "PDV", module: "pdv" },
+                  { label: "Estoque básico", module: "products" },
+                  { label: "Controle de caixa", module: "cash" },
+                  { label: "Estoque avançado", module: "estoque_avancado" },
+                  {
+                    label: "Múltiplos caixas",
+                    module: null,
+                    check: (p: (typeof PLAN_CATALOG)[number]) => p.maxRegisters > 1,
+                  },
+                  { label: "Permissões avançadas", module: "permissoes_avancadas" },
+                  { label: "Dashboard", module: "reports" },
+                  { label: "Relatórios avançados", module: "reports" },
+                  { label: "CRM", module: "customers" },
+                  { label: "Fornecedores", module: "purchases" },
+                  { label: "Financeiro", module: "finance" },
+                  { label: "Fidelização", module: "customers" },
+                  { label: "Offline (piloto acompanhado)", module: "offline" },
+                  { label: "API", module: "api" },
+                  { label: "E-commerce integrado", module: "nexacommerce" },
+                  {
+                    label: "Múltiplas filiais",
+                    module: null,
+                    check: (p: (typeof PLAN_CATALOG)[number]) => p.maxBranches > 1,
+                  },
+                ] as Array<{
+                  label: string;
+                  module: string | null;
+                  check?: (p: (typeof PLAN_CATALOG)[number]) => boolean;
+                }>
+              ).map((row) => (
                 <tr key={row.label} className="hover:bg-muted/30">
                   <td className="p-3.5 font-medium">{row.label}</td>
-                  {row.values.map((has, idx) => (
-                    <td key={idx} className="p-3.5 text-center">
-                      {has ? (
-                        <Check className="h-4 w-4 text-emerald-500 mx-auto" />
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </td>
-                  ))}
+                  {PLAN_CATALOG.map((plan) => {
+                    const has = row.check
+                      ? row.check(plan)
+                      : row.module
+                        ? plan.allowedModules.includes(row.module)
+                        : false;
+                    return (
+                      <td key={plan.code} className="p-3.5 text-center">
+                        {has ? (
+                          <Check className="h-4 w-4 text-emerald-500 mx-auto" />
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
               <tr className="font-semibold bg-muted/20">
                 <td className="p-3.5">Implantação</td>
-                <td className="p-3.5 text-center">R$ 400</td>
-                <td className="p-3.5 text-center">R$ 700</td>
-                <td className="p-3.5 text-center">R$ 1.000</td>
-                <td className="p-3.5 text-center">R$ 1.800+</td>
+                {PLAN_CATALOG.map((plan) => {
+                  const shown = displayedPlans.find((p) => p.code === plan.code);
+                  return (
+                    <td key={plan.code} className="p-3.5 text-center">
+                      {brl(shown?.setupFee ?? plan.setupFee)}
+                      {plan.code === "enterprise" ? " (a partir de)" : ""}
+                    </td>
+                  );
+                })}
               </tr>
               <tr className="font-bold bg-muted/20">
                 <td className="p-3.5">Mensalidade</td>
-                <td className="p-3.5 text-center">R$ 100</td>
-                <td className="p-3.5 text-center">R$ 159,90</td>
-                <td className="p-3.5 text-center">R$ 229,90</td>
-                <td className="p-3.5 text-center">R$ 349,90+</td>
+                {PLAN_CATALOG.map((plan) => {
+                  const shown = displayedPlans.find((p) => p.code === plan.code);
+                  return (
+                    <td key={plan.code} className="p-3.5 text-center">
+                      {brl(shown?.monthlyPrice ?? plan.monthlyPrice)}
+                      {plan.code === "enterprise" ? " (a partir de)" : ""}
+                    </td>
+                  );
+                })}
               </tr>
             </tbody>
           </table>
@@ -528,16 +571,25 @@ function NexaCommercialSitePage() {
         <div className="rounded-xl border bg-card p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-sm">Status dos Serviços NexaPDV</h3>
-            <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/30">
-              Infraestrutura Monitorada • Suporte Seg-Sex 08h-18h
-            </Badge>
+            <Badge variant="outline">Suporte Seg–Sex 08h–18h</Badge>
           </div>
           <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-4 text-xs">
             {[
-              { name: "API & Autenticação", status: "Online", online: true },
-              { name: "Frente de Caixa Web", status: "Online", online: true },
-              { name: "Banco de Dados & Backup", status: "Online", online: true },
+              {
+                name: "Aplicação web (medição agora)",
+                status: healthLoading
+                  ? "Medindo..."
+                  : measuredOnline
+                    ? "Respondendo"
+                    : "Não foi possível medir",
+                online: measuredOnline,
+              },
               { name: "Emissão Fiscal (NFC-e / NF-e)", status: "Em homologação", online: false },
+              {
+                name: "Aplicativo desktop / offline",
+                status: "Piloto acompanhado",
+                online: false,
+              },
             ].map((srv) => (
               <div
                 key={srv.name}

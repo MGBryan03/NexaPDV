@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { brl, dateTime, paymentLabel } from "@/lib/format";
+import { brl, dateTime, formatCnpjBR, formatPhoneBR, paymentLabel } from "@/lib/format";
 
 export type ReceiptData = {
   number: number;
@@ -50,24 +50,23 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
 
       if (!profile?.company_id) return null;
 
-      const { data: comp } = await supabase
-        .from("companies")
-        .select("name")
-        .eq("id", profile.company_id)
-        .maybeSingle();
+      const [{ data: comp }, { data: settings }] = await Promise.all([
+        supabase.from("companies").select("name").eq("id", profile.company_id).maybeSingle(),
+        supabase
+          .from("receipt_settings")
+          .select("store_name, phone, pix_key, address, city, cnpj, footer_message")
+          .eq("company_id", profile.company_id)
+          .maybeSingle(),
+      ]);
 
-      return comp;
+      return { companyName: comp?.name || null, settings };
     },
   });
 
   if (!data) return null;
 
   return (
-    /* 
-      👉 AQUI ESTÁ O SEGREDO: 
-      - Mudamos a largura máxima para 54mm (padrão físico da POS58)
-      - Adicionamos padding-left de 14px para empurrar o texto e não comer mais letras do lado esquerdo!
-    */
+    /* Largura útil da bobina 58mm (POS58), com respiro à esquerda. */
     <div
       className="receipt-print"
       style={{
@@ -81,7 +80,8 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
         boxSizing: "border-box",
       }}
     >
-      {/* 1. NOME MESTRE */}
+      {/* Cabeçalho da empresa logada (receipt_settings); sem dado fixo
+          de nenhum cliente — campo vazio simplesmente não imprime. */}
       <div
         style={{
           textAlign: "center",
@@ -91,56 +91,41 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
           letterSpacing: "0.5px",
         }}
       >
-        {company?.name || "NEXAPDV"}
+        {company?.settings?.store_name || company?.companyName || "NEXAPDV"}
       </div>
-
-      {/* 2. LINHA DO TELEFONE FIXO COM SÍMBOLO */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "center",
-          gap: "4px",
-          fontSize: "10px",
-          margin: "3px 0 2px 0",
-        }}
-      >
-        <span>📞</span> <span>4181-8377</span>
-      </div>
-
-      {/* 3. LINHA DO PIX + CELULAR + WHATSAPP */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "center",
-          gap: "4px",
-          fontSize: "10px",
-          margin: "2px 0 4px 0",
-        }}
-      >
-        <span>❖</span> <span style={{ fontWeight: 700 }}>Pix:</span>
-        <span>98580-9651</span>
-        <span style={{ marginLeft: "2px" }}>💬</span>
-      </div>
-
-      {/* 4. LINHA DO ENDEREÇO */}
-      <div style={{ textAlign: "center", fontSize: "10px", textTransform: "uppercase" }}>
-        RUA FLORA RICA, 63
-      </div>
-
-      {/* 5. LINHA DA CIDADE ISOLADA */}
-      <div
-        style={{
-          textAlign: "center",
-          fontSize: "10px",
-          textTransform: "uppercase",
-          fontWeight: 700,
-          margin: "1px 0 3px 0",
-        }}
-      >
-        ARISTON / CARAPICUIBA
-      </div>
+      {company?.settings?.cnpj && (
+        <div style={{ textAlign: "center", fontSize: "10px" }}>
+          CNPJ {formatCnpjBR(company.settings.cnpj)}
+        </div>
+      )}
+      {company?.settings?.phone && (
+        <div style={{ textAlign: "center", fontSize: "10px", margin: "3px 0 2px 0" }}>
+          Tel/WhatsApp: {formatPhoneBR(company.settings.phone)}
+        </div>
+      )}
+      {company?.settings?.pix_key && (
+        <div style={{ textAlign: "center", fontSize: "10px", margin: "2px 0 4px 0" }}>
+          <span style={{ fontWeight: 700 }}>Pix:</span> {company.settings.pix_key}
+        </div>
+      )}
+      {company?.settings?.address && (
+        <div style={{ textAlign: "center", fontSize: "10px", textTransform: "uppercase" }}>
+          {company.settings.address}
+        </div>
+      )}
+      {company?.settings?.city && (
+        <div
+          style={{
+            textAlign: "center",
+            fontSize: "10px",
+            textTransform: "uppercase",
+            fontWeight: 700,
+            margin: "1px 0 3px 0",
+          }}
+        >
+          {company.settings.city}
+        </div>
+      )}
 
       <div style={{ textAlign: "center", fontSize: "9px", color: "#333" }}>Cupom não fiscal</div>
       <div style={{ textAlign: "center", fontSize: "10px" }}>{dateTime(data.created_at)}</div>
@@ -203,7 +188,7 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
       <div
         style={{ textAlign: "center", fontSize: "11px", fontWeight: 700, margin: "4px 0 2px 0" }}
       >
-        Obrigado e volte sempre!
+        {company?.settings?.footer_message || "Obrigado e volte sempre!"}
       </div>
       <div style={{ textAlign: "center", fontSize: "9px", color: "#444" }}>
         Documento sem valor fiscal

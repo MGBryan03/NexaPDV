@@ -34,7 +34,17 @@ import {
   type ProfessionalCashSession,
 } from "@/repositories/cash.repository";
 import { buildDailyClosureSummary, buildMovementReceipt } from "@/services/cash.service";
-import { brl, dateTime, errMsg, paymentLabel } from "@/utils/format";
+import { brl, dateTime, enumLabel, errMsg, paymentLabel } from "@/utils/format";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -61,6 +71,7 @@ function CaixaProfissionalPage() {
     isLoading: loadingPerms,
     planCode,
     isSuperadmin,
+    licenseCanWrite,
   } = usePermissions();
   // Terminais do card: Essencial 1, Pro até 3, Business até 5.
   const maxRegisters = isSuperadmin
@@ -121,6 +132,7 @@ function CaixaProfissionalPage() {
   const [onlyDivergent, setOnlyDivergent] = useState(false);
 
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (!selectedRegisterId && registers.length > 0) {
@@ -149,7 +161,10 @@ function CaixaProfissionalPage() {
   };
   const sessionOwnerId = session?.user_id ?? null;
   const isOwnSession = !!session && sessionOwnerId === permissions?.user_id;
-  const canOperateMovement = isOwnSession || isOwner || closeCashMode === "any";
+  // Licença suspensa bloqueia movimentação; fechamento/conferência seguem
+  // como reconciliação (canCloseThisCash, sem licenseCanWrite).
+  const canOperateMovement =
+    licenseCanWrite && (isOwnSession || isOwner || closeCashMode === "any");
   const sessionAgeHours = session
     ? (Date.now() - new Date(session.opened_at).getTime()) / 3_600_000
     : 0;
@@ -178,6 +193,8 @@ function CaixaProfissionalPage() {
   }, [sessionHistory, onlyDivergent]);
 
   async function handleOpenRegister() {
+    if (!licenseCanWrite)
+      return void toast.error("Licença em modo consulta: abertura de caixa bloqueada.");
     if (!isOwner && !canSell)
       return void toast.error("Seu cargo não tem permissão para abrir o caixa.");
     if (!permissions?.user_id) return void toast.error("Operador não identificado.");
@@ -206,6 +223,8 @@ function CaixaProfissionalPage() {
   }
 
   async function handleMovement(kind: "sangria" | "suprimento") {
+    if (!licenseCanWrite)
+      return void toast.error("Licença em modo consulta: movimentação bloqueada.");
     if (!canOperateMovement)
       return void toast.error(
         "Este caixa pertence a outro operador. Sangria/suprimento só no seu caixa ou por gerente/proprietário.",
@@ -241,7 +260,7 @@ function CaixaProfissionalPage() {
     setTimeout(() => setReceipt(receiptPayload), 100);
   }
 
-  async function handleCloseCash() {
+  function handleCloseCash() {
     if (!session) return;
     if (!canCloseThisCash) {
       return void toast.error("Seu cargo permite fechar apenas o seu próprio caixa.");
@@ -252,7 +271,12 @@ function CaixaProfissionalPage() {
         "Há divergência no fechamento. Digite uma justificativa obrigatória (mín. 5 caracteres).",
       );
     }
-    if (!confirm("Confirmar fechamento definitivo deste caixa?")) return;
+    setCloseConfirmOpen(true);
+  }
+
+  async function executeCloseCash() {
+    if (!session) return;
+    setCloseConfirmOpen(false);
 
     try {
       const closed = await closeCashSessionPro({
@@ -420,7 +444,12 @@ function CaixaProfissionalPage() {
                 />
               </label>
 
-              <Button size="lg" className="w-full font-bold" onClick={handleOpenRegister}>
+              <Button
+                size="lg"
+                className="w-full font-bold"
+                disabled={!licenseCanWrite}
+                onClick={handleOpenRegister}
+              >
                 Abrir Caixa no Terminal
               </Button>
             </div>
@@ -534,7 +563,7 @@ function CaixaProfissionalPage() {
                         className="flex items-center justify-between rounded bg-muted/40 px-2.5 py-1.5"
                       >
                         <span>
-                          {dateTime(m.created_at)} · <strong className="uppercase">{m.kind}</strong>{" "}
+                          <strong>{enumLabel(m.kind)}</strong> · {dateTime(m.created_at)}{" "}
                           {m.reason ? `— ${m.reason}` : ""}
                         </span>
                         <div className="flex items-center gap-2">
@@ -760,6 +789,15 @@ function CaixaProfissionalPage() {
                 </tr>
               </thead>
               <tbody>
+                {filteredHistory.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="p-8 text-center text-muted-foreground">
+                      {onlyDivergent
+                        ? "Nenhuma sessão com divergência no histórico."
+                        : "Nenhuma sessão de caixa registrada ainda."}
+                    </td>
+                  </tr>
+                )}
                 {filteredHistory.map((s) => {
                   const diff = Number(s.difference_amount || 0);
                   return (
@@ -843,7 +881,7 @@ function CaixaProfissionalPage() {
                       variant={m.kind === "suprimento" ? "default" : "destructive"}
                       className="uppercase"
                     >
-                      {m.kind.replaceAll("_", " ")}
+                      {enumLabel(m.kind)}
                     </Badge>
                   </td>
                   <td className="text-xs text-muted-foreground">{m.reason || "—"}</td>
@@ -875,6 +913,22 @@ function CaixaProfissionalPage() {
           </table>
         </div>
       )}
+
+      <AlertDialog open={closeConfirmOpen} onOpenChange={setCloseConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Fechar este caixa definitivamente?</AlertDialogTitle>
+            <AlertDialogDescription>
+              O fechamento encerra o turno e não pode ser desfeito. Confira o valor contado antes de
+              confirmar.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Voltar</AlertDialogCancel>
+            <AlertDialogAction onClick={executeCloseCash}>Fechar caixa</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Receipt data={receipt} />
     </div>

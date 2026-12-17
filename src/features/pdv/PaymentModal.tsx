@@ -41,18 +41,21 @@ export interface AdvancedPaymentConfirmPayload {
 const METHOD_CARDS: {
   id: AdvancedPaymentMethod;
   label: string;
-  shortcut: string;
+  // Atalho vem do mapa configurável do PDV (remapear vale no modal).
+  // Vale/crédito do cliente não têm atalho: não exibir tecla morta.
+  shortcutAction?: "pay_dinheiro" | "pay_pix" | "pay_debito" | "pay_credito";
   icon: typeof Banknote;
 }[] = [
-  { id: "dinheiro", label: "Dinheiro", shortcut: "F1", icon: Banknote },
-  { id: "pix", label: "Pix estático", shortcut: "F2", icon: QrCode },
-  { id: "debito", label: "Débito", shortcut: "F3", icon: CreditCard },
-  { id: "credito", label: "Crédito", shortcut: "F4", icon: CreditCard },
-  { id: "vale_presente", label: "Vale-Presente", shortcut: "F5", icon: Gift },
-  { id: "credito_cliente", label: "Crédito Cliente", shortcut: "F6", icon: Wallet },
+  { id: "dinheiro", label: "Dinheiro", shortcutAction: "pay_dinheiro", icon: Banknote },
+  { id: "pix", label: "Pix estático", shortcutAction: "pay_pix", icon: QrCode },
+  { id: "debito", label: "Débito", shortcutAction: "pay_debito", icon: CreditCard },
+  { id: "credito", label: "Crédito", shortcutAction: "pay_credito", icon: CreditCard },
+  { id: "vale_presente", label: "Vale-Presente", icon: Gift },
+  { id: "credito_cliente", label: "Crédito Cliente", icon: Wallet },
 ];
 
 export function PaymentModal({
+  shortcuts,
   open,
   onOpenChange,
   subtotal,
@@ -66,6 +69,7 @@ export function PaymentModal({
   onCustomerPhoneChange,
   onConfirm,
 }: {
+  shortcuts?: Partial<Record<string, string>>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   subtotal: number;
@@ -175,11 +179,16 @@ export function PaymentModal({
     }
   }, [remaining, open]);
 
-  // Atalhos F1 a F6 dentro do modal de pagamento
+  const shortcutOf = (card: (typeof METHOD_CARDS)[number]) =>
+    card.shortcutAction ? shortcuts?.[card.shortcutAction] : undefined;
+
+  // Atalhos das formas de pagamento dentro do modal (mapa do PDV).
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      const card = availableMethods.find((c) => c.shortcut === e.key);
+      const card = availableMethods.find(
+        (c) => c.shortcutAction && shortcuts?.[c.shortcutAction] === e.key,
+      );
       if (card) {
         e.preventDefault();
         setSelectedMethod(card.id);
@@ -187,7 +196,19 @@ export function PaymentModal({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, availableMethods]);
+  }, [open, availableMethods, shortcuts]);
+
+  // Downgrade com o modal aberto: forma fora do plano sai da seleção e
+  // dos pagamentos já lançados; sem split, sobra no máximo 1 pagamento.
+  useEffect(() => {
+    if (!open) return;
+    const allowed = new Set(availableMethods.map((c) => c.id));
+    setPayments((prev) => {
+      const kept = prev.filter((p) => allowed.has(p.method));
+      return splitAccess ? kept : kept.slice(0, 1);
+    });
+    setSelectedMethod((prev) => (allowed.has(prev) ? prev : "dinheiro"));
+  }, [open, availableMethods, splitAccess]);
   function handleAddPayment() {
     if (!splitAccess && payments.length >= 1) return;
     const val = Math.max(0, Number(amountInput.replace(",", ".")) || 0);
@@ -458,7 +479,7 @@ export function PaymentModal({
                         active ? "text-primary-foreground/80" : "text-muted-foreground"
                       }`}
                     >
-                      {card.shortcut}
+                      {shortcutOf(card) ?? ""}
                     </span>
                   </button>
                 );

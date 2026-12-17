@@ -71,6 +71,14 @@ describe("39.11/39.12 — desempenho 1k/10k/50k (Postgres embarcado)", () => {
       VALUES ('${USER}', '${COMPANY}', 'admin', 'ativo', 'Operador Perf');
       SELECT set_config('test.uid', '${USER}', false);
       SELECT set_config('test.role', 'authenticated', false);
+      -- Migration 71: relatório/dashboard é Pro+; empresa de desempenho
+      -- opera no Pro (assinatura + módulo reports provisionado).
+      INSERT INTO public.saas_subscriptions (company_id, plan_code, status)
+      VALUES ('${COMPANY}', 'pro', 'active')
+      ON CONFLICT (company_id) DO UPDATE SET plan_code = 'pro', status = 'active';
+      UPDATE public.companies
+         SET enabled_modules = enabled_modules || '["reports"]'::jsonb
+       WHERE id = '${COMPANY}';
     `);
     const opened = await one(
       `SELECT public.open_cash_session_tx(0, NULL::uuid, 'Terminal Perf', 'Turno perf', false) AS r`,

@@ -30,14 +30,16 @@ export interface Product20 {
 
 export const PRODUCT_UNITS = ["UN", "KG", "G", "L", "ML", "CX", "PCT", "M", "PAR"];
 
-export function exportCatalogToCsv(
+export function buildCatalogCsv(
   products: Product20[],
-  opts: { includeIdealStock?: boolean } = {},
-) {
+  opts: { includeIdealStock?: boolean; includeCost?: boolean } = {},
+): string {
   // Estoque ideal/reposição é estoque avançado (Pro+): fora do plano
-  // a coluna nem sai na exportação. Preço online/sync de e-commerce
-  // (Enterprise) nunca foram exportados.
+  // a coluna nem sai na exportação. Custo só sai para quem pode ver
+  // custos (can_view_costs) — estoquista exporta sem a coluna.
+  // Preço online/sync de e-commerce (Enterprise) nunca foram exportados.
   const includeIdealStock = opts.includeIdealStock === true;
+  const includeCost = opts.includeCost === true;
   const headers = [
     "SKU",
     "Codigo_Barras",
@@ -48,7 +50,7 @@ export function exportCatalogToCsv(
     "Unidade",
     "Por_Peso",
     "Localizacao",
-    "Custo",
+    ...(includeCost ? ["Custo"] : []),
     "Preco_Venda",
     "Estoque_Atual",
     "Estoque_Minimo",
@@ -66,7 +68,7 @@ export function exportCatalogToCsv(
     p.unit || "UN",
     p.is_weighted ? "SIM" : "NAO",
     `"${(p.location || "").replace(/"/g, '""')}"`,
-    String(p.cost ?? 0).replace(".", ","),
+    ...(includeCost ? [String(p.cost ?? 0).replace(".", ",")] : []),
     String(p.price ?? 0).replace(".", ","),
     String(p.stock ?? 0).replace(".", ","),
     String(p.min_stock ?? 0).replace(".", ","),
@@ -74,8 +76,16 @@ export function exportCatalogToCsv(
     p.active ? "SIM" : "NAO",
   ]);
 
-  const csvContent = "\uFEFF" + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\n");
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  return "\uFEFF" + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\n");
+}
+
+export function exportCatalogToCsv(
+  products: Product20[],
+  opts: { includeIdealStock?: boolean; includeCost?: boolean } = {},
+) {
+  const blob = new Blob([buildCatalogCsv(products, opts)], {
+    type: "text/csv;charset=utf-8;",
+  });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
