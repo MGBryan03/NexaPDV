@@ -60,7 +60,7 @@ function FinanceiroPage() {
 
   const totalBruto = payments.reduce((a, b) => a + Number(b.amount), 0);
   const totalTaxas = payments.reduce((a, b) => a + Number(b.card_fee_amount), 0);
-  const totalLiquido = payments.reduce((a, b) => a + Number(b.net_amount), 0);
+  const totalLiquido = Math.max(totalBruto - totalTaxas, 0);
   const pendentesConciliacao = payments.filter((p) => !p.reconciled).length;
 
   async function handleToggleReconcile(id: string, current: boolean) {

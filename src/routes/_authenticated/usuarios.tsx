@@ -1,3 +1,4 @@
+import { PageLoadingSkeleton } from "@/components/PageFeedback";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -116,7 +117,22 @@ function UsuariosPage() {
     }
   }
 
-  async function handleChangeRole(memberId: string, newRoleId: string, currentStatus: string) {
+  async function handleChangeRole(
+    memberId: string,
+    newRoleId: string,
+    currentStatus: string,
+    memberLabel = "",
+    newRoleName = "",
+  ) {
+    // QA 17/12: troca de cargo inline sem confirmação visível.
+    if (
+      !confirm(
+        `Alterar o cargo de ${memberLabel || "este usuário"} para ${newRoleName || "o novo cargo"}? As permissões mudam imediatamente.`,
+      )
+    ) {
+      refreshAll();
+      return;
+    }
     try {
       await updateMemberRpc({ memberId, roleId: newRoleId, status: currentStatus });
       toast.success("Cargo atualizado!");
@@ -150,7 +166,7 @@ function UsuariosPage() {
       toast.error(errMsg(err));
     }
   }
-  if (loadingPerms) return null;
+  if (loadingPerms) return <PageLoadingSkeleton rows={5} cards={3} />;
 
   if (!canManage) {
     return (
@@ -203,6 +219,7 @@ function UsuariosPage() {
           />
           <Input
             type="email"
+            autoComplete="email"
             placeholder="E-mail de acesso"
             value={inviteEmail}
             onChange={(e) => setInviteEmail(e.target.value)}
@@ -297,7 +314,15 @@ function UsuariosPage() {
                     {canEditThisMember && m.role_id ? (
                       <select
                         value={m.role_id}
-                        onChange={(e) => handleChangeRole(m.id, e.target.value, m.status)}
+                        onChange={(e) =>
+                          handleChangeRole(
+                            m.id,
+                            e.target.value,
+                            m.status,
+                            m.email,
+                            assignableRoles.find((r) => r.id === e.target.value)?.name,
+                          )
+                        }
                         className="rounded-md border bg-background px-2 py-1 text-xs"
                       >
                         {assignableRoles.map((r) => (
@@ -329,7 +354,12 @@ function UsuariosPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          title="Encerrar sessões remotamente"
+                          title={
+                            m.active_sessions > 0
+                              ? "Encerrar sessões remotamente"
+                              : "Nenhuma sessão ativa para encerrar"
+                          }
+                          disabled={m.active_sessions === 0}
                           onClick={() => handleRevokeSessions(m.id, m.email)}
                         >
                           <LogOut className="h-3.5 w-3.5 mr-1" /> Deslogar

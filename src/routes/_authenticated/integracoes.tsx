@@ -51,6 +51,7 @@ import {
   type HardwareProfile,
 } from "@/services/peripherals.service";
 import { toast } from "sonner";
+import { brl, formatPhoneBR } from "@/utils/format";
 
 export const Route = createFileRoute("/_authenticated/integracoes")({
   component: () => (
@@ -390,6 +391,8 @@ function IntegracoesApiPage() {
               <Label className="text-xs">URL da Loja Virtual</Label>
               <Input
                 value={matosUrl}
+                type="url"
+                autoComplete="off"
                 onChange={(e) => setMatosUrl(e.target.value)}
                 placeholder="https://sualojavirtual.com.br"
                 className="h-9 text-xs"
@@ -397,6 +400,7 @@ function IntegracoesApiPage() {
               <Label className="text-xs">Token / Segredo de Sincronização</Label>
               <Input
                 type="password"
+                autoComplete="off"
                 value={matosToken}
                 onChange={(e) => setMatosToken(e.target.value)}
                 placeholder="Token exclusivo desta loja"
@@ -453,6 +457,7 @@ function IntegracoesApiPage() {
               <Label className="text-xs">API Token do ERP</Label>
               <Input
                 type="password"
+                autoComplete="off"
                 value={erpToken}
                 onChange={(e) => setErpToken(e.target.value)}
                 placeholder="Cole o token gerado no painel do ERP"
@@ -501,9 +506,11 @@ function IntegracoesApiPage() {
             <div className="space-y-2">
               <Label className="text-xs">Número WhatsApp Comercial (com DDD)</Label>
               <Input
-                value={whatsPhone}
-                onChange={(e) => setWhatsPhone(e.target.value)}
-                placeholder="Ex: 11999998888"
+                value={formatPhoneBR(whatsPhone)}
+                inputMode="tel"
+                autoComplete="tel"
+                onChange={(e) => setWhatsPhone(e.target.value.replace(/\D/g, ""))}
+                placeholder="(11) 99999-8888"
                 className="h-9 text-xs"
               />
             </div>
@@ -550,6 +557,8 @@ function IntegracoesApiPage() {
               <Label className="text-xs">URL de Retorno de Status (Callback)</Label>
               <Input
                 value={deliveryHubUrl}
+                type="url"
+                autoComplete="off"
                 onChange={(e) => setDeliveryHubUrl(e.target.value)}
                 placeholder="https://hub-delivery.com"
                 className="h-9 text-xs"
@@ -993,7 +1002,7 @@ function IntegracoesApiPage() {
                   </div>
                   <p className="text-[11px] text-muted-foreground">
                     Aponte a câmera do aplicativo do banco para ler o QR Code no valor exato de{" "}
-                    <strong>R$ {Number(activePixTest.amount || 0).toFixed(2)}</strong>.
+                    <strong>{brl(activePixTest.amount || 0)}</strong>.
                   </p>
                 </div>
               </div>
@@ -1075,7 +1084,7 @@ function IntegracoesApiPage() {
                   Cód. Produto: <strong>{scalePreview.productCode}</strong> •{" "}
                   {scalePreview.weightKg !== undefined
                     ? `Peso: ${scalePreview.weightKg} kg`
-                    : `Valor: R$ ${scalePreview.totalPrice?.toFixed(2)}`}
+                    : `Valor: ${brl(scalePreview.totalPrice ?? 0)}`}
                 </div>
               ) : (
                 <div className="text-muted-foreground">Digite 13 dígitos iniciando com 2.</div>

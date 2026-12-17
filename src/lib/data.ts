@@ -33,7 +33,7 @@ export async function checkUserStatus() {
     .eq("id", user.id)
     .maybeSingle();
 
-  // Erro transit?rio de rede/aborto na navega??o n?o deve derrubar sess?o v?lida
+  // Erro transitório de rede/aborto na navegação não deve derrubar sessão válida
   if (profileError && !profile) return "ativo";
   // Superadmin Nexa (platform_staff, Revisão 3 §6.1) nunca fica preso
   // na trava de ativação; flag/e-mail do perfil não concedem nada.
@@ -43,7 +43,7 @@ export async function checkUserStatus() {
   const status = String(profile?.status || "pendente").toLowerCase();
   if (status !== "ativo") return status;
 
-  // Assinatura suspensa/vencida entra em modo consulta (?5.3), sem expulsar o usu?rio
+  // Assinatura suspensa/vencida entra em modo consulta (§5.3), sem expulsar o usuário
   return "ativo";
 }
 
@@ -136,6 +136,27 @@ export const ownOpenSessionQuery = {
       .maybeSingle();
     if (error) throw error;
     return data;
+  },
+};
+
+/** Sessões abertas de outros operadores (só para explicar o bloqueio no PDV). */
+export const otherOpenSessionsQuery = {
+  queryKey: ["open-sessions-others"],
+  queryFn: async () => {
+    const companyId = await getCurrentCompanyId();
+    if (!companyId) return [];
+    const {
+      data: { session: authSession },
+    } = await supabase.auth.getSession();
+    const uid = authSession?.user?.id;
+    const { data, error } = await supabase
+      .from("cash_sessions")
+      .select("id,user_id,terminal_name,shift_label,opened_at")
+      .eq("company_id", companyId)
+      .eq("status", "open")
+      .order("opened_at", { ascending: false });
+    if (error) throw error;
+    return (data || []).filter((row) => row.user_id !== uid);
   },
 };
 

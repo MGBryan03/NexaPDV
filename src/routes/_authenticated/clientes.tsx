@@ -35,7 +35,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { brl, errMsg } from "@/utils/format";
+import { brl, errMsg, formatPhoneBR } from "@/utils/format";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/clientes")({
@@ -368,7 +368,7 @@ function CustomersCrmPage() {
                           )}
                         </td>
                         <td className="px-4 py-3 text-xs">
-                          <div>{c.phone || "Sem telefone"}</div>
+                          <div>{c.phone ? formatPhoneBR(c.phone) : "Sem telefone"}</div>
                           {c.address && (
                             <div className="text-muted-foreground flex items-center gap-1 mt-0.5">
                               <MapPin className="h-3 w-3 shrink-0" />
@@ -456,7 +456,9 @@ function CustomersCrmPage() {
                     return (
                       <tr key={c.id}>
                         <td className="px-4 py-3 font-semibold">{c.full_name}</td>
-                        <td className="px-4 py-3 text-xs">{c.phone || "—"}</td>
+                        <td className="px-4 py-3 text-xs">
+                          {c.phone ? formatPhoneBR(c.phone) : "—"}
+                        </td>
                         <td className="px-4 py-3 text-xs">{brl(c.credit_limit)}</td>
                         <td className="px-4 py-3 font-bold text-rose-500">
                           {brl(c.fiado_balance)}
@@ -588,6 +590,7 @@ function CustomersCrmPage() {
                 <label className="text-xs font-medium">E-mail</label>
                 <Input
                   type="email"
+                  autoComplete="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                 />

@@ -36,6 +36,7 @@ import {
   printFiscalDanfe,
 } from "@/services/fiscal.service";
 import { toast } from "sonner";
+import { brl, formatCnpjBR, formatPhoneBR, decimalBR } from "@/utils/format";
 
 export const Route = createFileRoute("/_authenticated/fiscal")({
   component: () => (
@@ -425,12 +426,16 @@ function FiscalModulePage() {
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-4 text-xs">
+            <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 text-xs">
               <div className="space-y-1">
                 <Label className="text-xs">CNPJ do Emitente</Label>
                 <Input
-                  value={current.cnpj}
-                  onChange={(e) => setDraft({ ...current, cnpj: e.target.value })}
+                  value={formatCnpjBR(current.cnpj)}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  onChange={(e) =>
+                    setDraft({ ...current, cnpj: e.target.value.replace(/\D/g, "").slice(0, 14) })
+                  }
                   placeholder="00.000.000/0001-00"
                   className="h-9 text-xs"
                 />
@@ -439,7 +444,17 @@ function FiscalModulePage() {
                 <Label className="text-xs">Inscrição Estadual (IE)</Label>
                 <Input
                   value={current.ie}
-                  onChange={(e) => setDraft({ ...current, ie: e.target.value })}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  onChange={(e) =>
+                    setDraft({
+                      ...current,
+                      ie: e.target.value
+                        .toUpperCase()
+                        .replace(/[^0-9A-Z]/g, "")
+                        .slice(0, 14),
+                    })
+                  }
                   placeholder="Ex: 110042490114"
                   className="h-9 text-xs"
                 />
@@ -501,6 +516,7 @@ function FiscalModulePage() {
                   <Label className="text-xs">Código CSC NFC-e</Label>
                   <Input
                     type="password"
+                    autoComplete="off"
                     value={current.nfce_csc_token || ""}
                     onChange={(e) => setDraft({ ...current, nfce_csc_token: e.target.value })}
                     placeholder={
@@ -512,11 +528,13 @@ function FiscalModulePage() {
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-4 gap-2 pt-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                 <div>
                   <Label className="text-[11px]">Série NFC-e</Label>
                   <Input
                     type="number"
+                    min={1}
+                    step={1}
                     value={current.nfce_series}
                     onChange={(e) =>
                       setDraft({ ...current, nfce_series: Number(e.target.value) || 1 })
@@ -528,6 +546,8 @@ function FiscalModulePage() {
                   <Label className="text-[11px]">Próx. NFC-e</Label>
                   <Input
                     type="number"
+                    min={1}
+                    step={1}
                     value={current.nfce_next_number}
                     onChange={(e) =>
                       setDraft({ ...current, nfce_next_number: Number(e.target.value) || 1 })
@@ -539,6 +559,8 @@ function FiscalModulePage() {
                   <Label className="text-[11px]">Série NF-e</Label>
                   <Input
                     type="number"
+                    min={1}
+                    step={1}
                     value={current.nfe_series}
                     onChange={(e) =>
                       setDraft({ ...current, nfe_series: Number(e.target.value) || 1 })
@@ -550,6 +572,8 @@ function FiscalModulePage() {
                   <Label className="text-[11px]">Próx. NF-e</Label>
                   <Input
                     type="number"
+                    min={1}
+                    step={1}
                     value={current.nfe_next_number}
                     onChange={(e) =>
                       setDraft({ ...current, nfe_next_number: Number(e.target.value) || 1 })
@@ -848,7 +872,7 @@ function FiscalModulePage() {
                     </div>
                     <div className="text-muted-foreground">
                       Protocolo: {doc.protocol_number || "—"} • Valor:{" "}
-                      <strong>R$ {Number(doc.total_amount).toFixed(2)}</strong>
+                      <strong>{brl(doc.total_amount)}</strong>
                     </div>
                   </div>
 

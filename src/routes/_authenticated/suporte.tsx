@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { errMsg } from "@/utils/format";
+import { usePermissions } from "@/hooks/usePermissions";
 import {
   BookOpen,
   Search,
@@ -66,66 +67,20 @@ function SuportePage() {
     if (assuntoParam) setSubject(assuntoParam);
   }, []);
 
-  // Busca dados de perfil, plano e módulos da empresa no Supabase
-  const { data: accessState } = useQuery({
-    queryKey: ["support-access-state"],
-    queryFn: async () => {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      if (!session?.user) {
-        return {
-          isSuperadmin: false,
-          planCode: "essencial",
-          hasSegmentOps: false,
-          fiscalIncluded: false,
-        };
-      }
-
-      const [{ data: profile }, { data: nexaAdmin }] = await Promise.all([
-        supabase.from("user_profiles").select("company_id").eq("id", session.user.id).maybeSingle(),
-        // Superadmin só via platform_staff (Revisão 3 §6.1).
-        supabase.rpc("is_nexa_admin"),
-      ]);
-
-      const isSuperadmin = Boolean(nexaAdmin);
-      if (!profile?.company_id) {
-        return {
-          isSuperadmin,
-          planCode: "essencial",
-          hasSegmentOps: false,
-          fiscalIncluded: false,
-        };
-      }
-
-      // companies não tem plan_code/fiscal_enabled: plano vem da
-      // assinatura e fiscal só é acessível ao superadmin (política
-      // única). Selecionar coluna inexistente quebrava esta leitura.
-      const [{ data: comp }, { data: sub }] = await Promise.all([
-        supabase
-          .from("companies")
-          .select("enabled_modules")
-          .eq("id", profile.company_id)
-          .maybeSingle(),
-        supabase
-          .from("saas_subscriptions")
-          .select("plan_code")
-          .eq("company_id", profile.company_id)
-          .maybeSingle(),
-      ]);
-
-      const mods: string[] = Array.isArray(comp?.enabled_modules)
-        ? (comp.enabled_modules as string[])
-        : [];
-
-      return {
-        isSuperadmin,
-        planCode: String(sub?.plan_code || "essencial").toLowerCase(),
-        hasSegmentOps: mods.includes("segment_ops") || mods.includes("operacoes"),
-        fiscalIncluded: isSuperadmin,
-      };
-    },
-  });
+  // QA 17/12: fonte única de acesso (usePermissions) — a leitura
+  // duplicada fazia o badge piscar Essencial -> SuperAdmin e ignorava
+  // o cargo (Caixa via manual de módulo inacessível).
+  const {
+    isSuperadmin,
+    planCode,
+    fiscalIncluded,
+    featureAccess,
+    permissions,
+    isOwner,
+    isLoading: accessLoading,
+  } = usePermissions();
+  const hasSegmentOps = featureAccess("operacoes");
+  const roleSlug = permissions?.role_slug ?? null;
 
   // Lista chamados da empresa na tabela oficial saas_support_tickets
   const { data: tickets = [] } = useQuery({
@@ -183,11 +138,6 @@ function SuportePage() {
     },
   });
 
-  const isSuperadmin = Boolean(accessState?.isSuperadmin);
-  const planCode = accessState?.planCode || "essencial";
-  const hasSegmentOps = Boolean(accessState?.hasSegmentOps);
-  const fiscalIncluded = Boolean(accessState?.fiscalIncluded);
-
   // Filtra apenas os manuais permitidos para o plano/perfil atual
   const allowedArticles = useMemo(() => {
     return NEXAPDV_MANUAL_ARTICLES.filter((article) =>
@@ -196,9 +146,11 @@ function SuportePage() {
         planCode,
         hasSegmentOps,
         fiscalIncluded,
+        roleSlug,
+        isOwner,
       }),
     );
-  }, [isSuperadmin, planCode, hasSegmentOps, fiscalIncluded]);
+  }, [isSuperadmin, planCode, hasSegmentOps, fiscalIncluded, roleSlug, isOwner]);
 
   const categories = useMemo(() => {
     const unique = Array.from(new Set(allowedArticles.map((a) => a.category)));
@@ -237,7 +189,9 @@ function SuportePage() {
           <div className="flex flex-wrap items-center gap-2">
             <Headphones className="w-6 h-6 text-[#10b981]" />
             <h1 className="text-2xl font-bold text-white">Central de Ajuda & Suporte</h1>
-            {isSuperadmin ? (
+            {accessLoading ? (
+              <span className="text-xs text-muted-foreground">Carregando acesso…</span>
+            ) : isSuperadmin ? (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">
                 <ShieldCheck className="w-3.5 h-3.5" /> Modo SuperAdmin (Acesso Total)
               </span>

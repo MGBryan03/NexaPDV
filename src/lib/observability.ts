@@ -1,4 +1,6 @@
-export const APP_RELEASE_VERSION = "1.20.0";
+import { APP_VERSION } from "./app-version";
+
+export const APP_RELEASE_VERSION = APP_VERSION;
 
 const SENSITIVE_KEYS = new Set([
   "password",

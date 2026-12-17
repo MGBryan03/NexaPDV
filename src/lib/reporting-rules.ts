@@ -345,8 +345,9 @@ export function overdueReceivables(
   };
 }
 
-function deltaPct(current: number, previous: number): number {
-  if (previous <= 0) return current > 0 ? 100 : 0;
+function deltaPct(current: number, previous: number): number | null {
+  // QA 17/12: anterior zero não é "+100%" — é sem base de comparação.
+  if (previous <= 0) return current > 0 ? null : 0;
   return roundMoney(((current - previous) / previous) * 100);
 }
 
@@ -355,17 +356,17 @@ export function dashboardCoreFromIndicators(current: CommercialIndicators) {
   const previous = current.previous;
   return {
     revenue: current.net_revenue,
-    revenueDeltaPct: previous ? deltaPct(current.net_revenue, previous.net_revenue) : 0,
+    revenueDeltaPct: previous ? deltaPct(current.net_revenue, previous.net_revenue) : null,
     grossProfit: current.gross_profit ?? 0,
     grossProfitDeltaPct: previous
       ? deltaPct(current.gross_profit ?? 0, previous.gross_profit ?? 0)
-      : 0,
+      : null,
     marginPct: current.margin_pct ?? 0,
     markupPct: current.markup_pct ?? 0,
     salesCount: current.sales_count,
     salesCountDelta: previous ? current.sales_count - previous.sales_count : 0,
     avgTicket: current.avg_ticket,
-    avgTicketDeltaPct: previous ? deltaPct(current.avg_ticket, previous.avg_ticket) : 0,
+    avgTicketDeltaPct: previous ? deltaPct(current.avg_ticket, previous.avg_ticket) : null,
   };
 }
 

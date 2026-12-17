@@ -49,6 +49,11 @@ import {
   startAdminTotpEnrollment,
   verifyAdminTotpCode,
 } from "@/services/superadmin.service";
+import { APP_VERSION } from "@/lib/app-version";
+import { planCatalogEntry } from "@/lib/commercial-catalog";
+import { parseMoneyInput } from "@/lib/money";
+import { decimalBR } from "@/utils/format";
+import { isMeaningfulJustification, JUSTIFICATION_HINT } from "@/lib/justification";
 import {
   normalizeSubscriptionStatus,
   resolveLicenseState,
@@ -74,6 +79,18 @@ const EDITABLE_STATUS_OPTIONS: Array<{ value: SubscriptionStatus; label: string 
   { value: "past_due", label: "Inadimplente" },
   { value: "suspended", label: "Suspenso" },
 ];
+
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  invoice_approved: "Fatura aprovada",
+  invoice_rejected: "Fatura recusada",
+  invoice_cancelled: "Fatura cancelada",
+  company_updated: "Empresa atualizada",
+  plan_updated: "Plano atualizado",
+  billing_settings_updated: "Dados de recebimento atualizados",
+};
+function maskEmail(email: string): string {
+  return email.includes("@") ? email.replace(/^(.).*(@.*)$/, "$1•••$2") : email;
+}
 
 function SuperAdminPage() {
   const qc = useQueryClient();
@@ -176,8 +193,8 @@ function SuperAdminPage() {
 
   async function handleReviewInvoice(invoiceId: string, decision: InvoiceReviewDecision) {
     const justification = (invoiceJustifications[invoiceId] || "").trim();
-    if (justification.length < 10) {
-      return toast.error("Informe a justificativa (mínimo 10 caracteres) para auditoria.");
+    if (!isMeaningfulJustification(justification)) {
+      return toast.error(JUSTIFICATION_HINT);
     }
     setActionBusy(true);
     try {
@@ -205,7 +222,18 @@ function SuperAdminPage() {
   const plans = livePlans && livePlans.length > 0 ? livePlans : overview?.plans || [];
   const announcements = overview?.announcements || [];
   const logs = overview?.logs || [];
-  const audits = overview?.audits || [];
+  const auditsRaw = overview?.audits || [];
+  // QA 17/12: pares duplicados no mesmo segundo (trigger + RPC) — exibe um.
+  const audits = auditsRaw.filter((au, i) => {
+    const key = `${au.action}|${au.admin_email}|${au.justification}|${String(au.created_at).slice(0, 19)}`;
+    return (
+      auditsRaw.findIndex(
+        (x) =>
+          `${x.action}|${x.admin_email}|${x.justification}|${String(x.created_at).slice(0, 19)}` ===
+          key,
+      ) === i
+    );
+  });
 
   const stats = useMemo(() => summarizeLicenseStates(companies), [companies]);
 
@@ -477,18 +505,23 @@ function SuperAdminPage() {
   }
 
   // Estados de Planos e Comunicados
+  // QA 17/12: o formulário nascia com preço antigo (149,90) e features
+  // vazias; a fonte é o catálogo comercial (Pro = 159,90).
+  const catalogPro = planCatalogEntry("pro");
   const [planCode, setPlanCode] = useState("pro");
-  const [planName, setPlanName] = useState("Pro");
-  const [planPrice, setPlanPrice] = useState("149.90");
+  const [planName, setPlanName] = useState(catalogPro?.name ?? "NexaPDV Pro");
+  const [planPrice, setPlanPrice] = useState(decimalBR(catalogPro?.monthlyPrice ?? 159.9));
   const [planRegisters, setPlanRegisters] = useState("3");
   const [planUsers, setPlanUsers] = useState("10");
   const [planFiscal, setPlanFiscal] = useState(false);
-  const [planSetupFee, setPlanSetupFee] = useState("700.00");
+  const [planSetupFee, setPlanSetupFee] = useState(decimalBR(catalogPro?.setupFee ?? 700));
   const [planSetupLabel, setPlanSetupLabel] = useState("Implantação: R$ 700,00");
   const [planPriceSuffix, setPlanPriceSuffix] = useState("/mês");
   const [planBadge, setPlanBadge] = useState("Principal oferta");
   const [planIdealFor, setPlanIdealFor] = useState("");
-  const [planFeaturesText, setPlanFeaturesText] = useState("");
+  const [planFeaturesText, setPlanFeaturesText] = useState(
+    (catalogPro?.highlights ?? []).join("\n"),
+  );
 
   const [annTitle, setAnnTitle] = useState("");
   const [annMessage, setAnnMessage] = useState("");
@@ -507,13 +540,10 @@ function SuperAdminPage() {
       await saveSaasPlan({
         code: planCode.trim().toLowerCase(),
         name: planName.trim(),
-        monthly_price: Number(planPrice) || 0,
-        setup_fee: Number(planSetupFee) || 0,
+        monthly_price: parseMoneyInput(planPrice),
+        setup_fee: parseMoneyInput(planSetupFee),
         setup_fee_label:
-          planSetupLabel.trim() ||
-          `Implantação: R$ ${Number(planSetupFee || 0)
-            .toFixed(2)
-            .replace(".", ",")}`,
+          planSetupLabel.trim() || `Implantação: R$ ${decimalBR(parseMoneyInput(planSetupFee))}`,
         price_suffix: planPriceSuffix.trim() || "/mês",
         badge_label: planBadge.trim() || null,
         ideal_for: planIdealFor.trim() || null,
@@ -675,8 +705,10 @@ function SuperAdminPage() {
           <div className="text-3xl font-bold mt-1 text-emerald-500">{stats.active}</div>
         </div>
         <div className="rounded-xl border bg-card p-4">
-          <div className="text-xs text-muted-foreground">Aguardando ativação</div>
-          <div className="text-3xl font-bold mt-1 text-amber-400">{stats.pending}</div>
+          <div className="text-xs text-muted-foreground">Aguardando ativação / pagamento</div>
+          <div className="text-3xl font-bold mt-1 text-amber-400">
+            {stats.pending + pendingInvoices.length}
+          </div>
         </div>
         <div className="rounded-xl border bg-card p-4">
           <div className="text-xs text-muted-foreground">Licenças suspensas / inadimplentes</div>
@@ -835,7 +867,7 @@ function SuperAdminPage() {
                     )}
                     {plans.map((p) => (
                       <option key={p.code} value={p.code}>
-                        {p.name} — R$ {Number(p.monthly_price).toFixed(2)}/mês
+                        {p.name} — R$ {decimalBR(p.monthly_price)}/mês
                       </option>
                     ))}
                   </select>
@@ -1134,8 +1166,7 @@ function SuperAdminPage() {
               <div>
                 <label className="block mb-1 text-muted-foreground">Mensalidade (R$)</label>
                 <Input
-                  type="number"
-                  step="0.01"
+                  inputMode="decimal"
                   value={planPrice}
                   onChange={(e) => setPlanPrice(e.target.value)}
                   className="h-9 text-xs"
@@ -1144,8 +1175,7 @@ function SuperAdminPage() {
               <div>
                 <label className="block mb-1 text-muted-foreground">Implantação (R$)</label>
                 <Input
-                  type="number"
-                  step="0.01"
+                  inputMode="decimal"
                   value={planSetupFee}
                   onChange={(e) => setPlanSetupFee(e.target.value)}
                   className="h-9 text-xs"
@@ -1266,8 +1296,8 @@ function SuperAdminPage() {
                   onClick={() => {
                     setPlanCode(p.code);
                     setPlanName(p.name);
-                    setPlanPrice(String(p.monthly_price));
-                    setPlanSetupFee(String(p.setup_fee ?? 0));
+                    setPlanPrice(decimalBR(p.monthly_price));
+                    setPlanSetupFee(decimalBR(p.setup_fee ?? 0));
                     setPlanSetupLabel(
                       p.setup_fee_label ||
                         `Implantação: R$ ${Number(p.setup_fee || 0)
@@ -1414,7 +1444,13 @@ function SuperAdminPage() {
                 <Input
                   value={currentBilling.receiver_city}
                   onChange={(e) =>
-                    setBillingDraft({ ...currentBilling, receiver_city: e.target.value })
+                    setBillingDraft({
+                      ...currentBilling,
+                      receiver_city: e.target.value
+                        .normalize("NFD")
+                        .replace(/[\u0300-\u036f]/g, "")
+                        .toUpperCase(),
+                    })
                   }
                   placeholder="Ex: SAO PAULO"
                   className="h-9 text-xs"
@@ -1643,7 +1679,7 @@ function SuperAdminPage() {
           {logs.length === 0 ? (
             <div className="p-6 text-center text-muted-foreground">
               Nenhum erro registrado pelos terminais até o momento. Versão atual do sistema:{" "}
-              <strong>v2.3.0</strong>.
+              <strong>v{APP_VERSION}</strong>.
             </div>
           ) : (
             logs.map((l) => (
@@ -1692,7 +1728,8 @@ function SuperAdminPage() {
               <div key={au.id} className="p-4 space-y-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-bold">
-                    {au.action} — <span className="text-primary">{au.admin_email}</span>
+                    {AUDIT_ACTION_LABELS[au.action] || au.action} —{" "}
+                    <span className="text-primary">{maskEmail(au.admin_email)}</span>
                   </div>
                   <span className="text-[11px] text-muted-foreground">
                     {new Date(au.created_at).toLocaleString("pt-BR")}

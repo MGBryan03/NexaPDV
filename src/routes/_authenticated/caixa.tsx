@@ -1,3 +1,4 @@
+import { PageLoadingSkeleton } from "@/components/PageFeedback";
 import { parseMoneyInput } from "@/lib/money";
 import { FeatureGate } from "@/components/FeatureGate";
 import { createFileRoute } from "@tanstack/react-router";
@@ -147,6 +148,11 @@ function CaixaProfissionalPage() {
     qc.invalidateQueries({ queryKey: ["cash-registers"] });
   };
   const sessionOwnerId = session?.user_id ?? null;
+  const isOwnSession = !!session && sessionOwnerId === permissions?.user_id;
+  const canOperateMovement = isOwnSession || isOwner || closeCashMode === "any";
+  const sessionAgeHours = session
+    ? (Date.now() - new Date(session.opened_at).getTime()) / 3_600_000
+    : 0;
   const canCloseThisCash =
     isOwner ||
     closeCashMode === "any" ||
@@ -200,6 +206,10 @@ function CaixaProfissionalPage() {
   }
 
   async function handleMovement(kind: "sangria" | "suprimento") {
+    if (!canOperateMovement)
+      return void toast.error(
+        "Este caixa pertence a outro operador. Sangria/suprimento só no seu caixa ou por gerente/proprietário.",
+      );
     const val = num(mvAmount);
     if (val <= 0) return void toast.error("Informe um valor maior que zero.");
     if (!session) return;
@@ -251,7 +261,7 @@ function CaixaProfissionalPage() {
         difference_justification: justification.trim() || null,
       });
 
-      if (session.blind_closing && !canViewProfits) {
+      if (session.blind_closing) {
         toast.success("Fechamento cego registrado! Aguardando conferência do gerente.");
       } else {
         toast.success(`Caixa fechado! Diferença apurada: ${brl(closed.differenceAmount)}`);
@@ -295,7 +305,7 @@ function CaixaProfissionalPage() {
     }
   }
 
-  if (isLoading || loadingPerms) return null;
+  if (isLoading || loadingPerms) return <PageLoadingSkeleton rows={5} cards={4} />;
 
   if (!isOwner && !canSell && closeCashMode === "none") {
     return (
@@ -432,6 +442,18 @@ function CaixaProfissionalPage() {
                     Aberto em {dateTime(session.opened_at)} · Fundo inicial:{" "}
                     {brl(session.opening_amount)}
                   </p>
+                  {!isOwnSession && (
+                    <p className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+                      Este caixa pertence a outro operador. Você não vende nem movimenta nesta
+                      sessão; abra o seu caixa em terminal livre ou peça ao gerente/proprietário.
+                    </p>
+                  )}
+                  {sessionAgeHours >= 24 && (
+                    <p className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+                      Turno aberto há mais de 24 horas. Confira se é o turno correto antes de
+                      vender, movimentar ou fechar.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -449,17 +471,17 @@ function CaixaProfissionalPage() {
               <div className="grid gap-4 lg:grid-cols-2">
                 <div className="space-y-3 rounded-xl border bg-card p-5">
                   <h2 className="text-xl font-bold uppercase">Resumo da Gaveta</h2>
-                  <Line l="Vendas no turno" r={String(sum?.count ?? 0)} />
+                  <Line l="Vendas no turno" r={sum ? String(sum.count) : "…"} />
                   <Line l="Fundo inicial" r={brl(session.opening_amount)} />
                   {sum?.cashSales !== null && sum?.cashSales !== undefined && (
                     <Line l="Vendas em dinheiro (líquido)" r={brl(sum.cashSales)} />
                   )}
-                  <Line l="Suprimentos" r={brl(sum?.sup)} />
-                  <Line l="Sangrias" r={`-${brl(sum?.san)}`} />
+                  <Line l="Suprimentos" r={sum ? brl(sum.sup) : "…"} />
+                  <Line l="Sangrias" r={sum ? `-${brl(sum.san)}` : "…"} />
                   {Number(sum?.cashRefunds || 0) > 0 && (
                     <Line l="Estornos em dinheiro" r={`-${brl(sum?.cashRefunds)}`} />
                   )}
-                  {session.blind_closing && !canViewProfits ? (
+                  {session.blind_closing ? (
                     <div className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground flex items-center gap-2">
                       <EyeOff className="h-4 w-4 text-primary shrink-0" />
                       Modo Fechamento Cego ativo: o saldo esperado será revelado apenas após o
@@ -477,11 +499,13 @@ function CaixaProfissionalPage() {
                   <Input
                     inputMode="decimal"
                     placeholder="Valor (R$)"
+                    disabled={!canOperateMovement}
                     value={mvAmount}
                     onChange={(e) => setMvAmount(e.target.value)}
                   />
                   <Input
                     placeholder="Motivo / Observação (ex: Troco, Pagamento fornecedor)"
+                    disabled={!canOperateMovement}
                     value={mvReason}
                     onChange={(e) => setMvReason(e.target.value)}
                   />
@@ -489,6 +513,7 @@ function CaixaProfissionalPage() {
                     <Button
                       variant="secondary"
                       className="flex-1"
+                      disabled={!canOperateMovement}
                       onClick={() => handleMovement("sangria")}
                     >
                       <ArrowDownCircle className="h-4 w-4 mr-1.5 text-destructive" /> Sangria
@@ -496,6 +521,7 @@ function CaixaProfissionalPage() {
                     <Button
                       variant="secondary"
                       className="flex-1"
+                      disabled={!canOperateMovement}
                       onClick={() => handleMovement("suprimento")}
                     >
                       <ArrowUpCircle className="h-4 w-4 mr-1.5 text-emerald-400" /> Suprimento
@@ -564,7 +590,7 @@ function CaixaProfissionalPage() {
                         />
                       </div>
 
-                      {counted.trim() !== "" && (!session.blind_closing || canViewProfits) && (
+                      {counted.trim() !== "" && !session.blind_closing && (
                         <Line
                           l="Diferença apurada (Contado - Esperado)"
                           r={brl(diffAmount)}

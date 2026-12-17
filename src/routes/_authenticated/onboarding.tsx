@@ -28,6 +28,7 @@ import { Badge } from "@/components/ui/badge";
 import { parseProductCsv, type ImportIssue } from "@/lib/import-validation";
 import { onboardingStepsForAccess } from "@/lib/onboarding-steps";
 import { usePermissions } from "@/hooks/usePermissions";
+import { brl, formatPhoneBR } from "@/utils/format";
 
 export const Route = createFileRoute("/_authenticated/onboarding")({
   component: OnboardingWizardPage,
@@ -43,7 +44,7 @@ interface CsvProductRow {
 
 function OnboardingWizardPage() {
   const navigate = useNavigate();
-  const { featureAccess } = usePermissions();
+  const { featureAccess, isLoading: permissionsLoading } = usePermissions();
   // Roteiro só com etapas do plano contratado/concessão, renumeradas.
   const visibleSteps = onboardingStepsForAccess(featureAccess);
   const receiptCustomization = featureAccess("personalizacao_comprovantes");
@@ -85,6 +86,27 @@ function OnboardingWizardPage() {
           fetchReceiptSettings(),
         ]);
 
+        // QA 17/12: checklist derivado do estado real (loja operando
+        // não pode mostrar 0/13 só porque o localStorage é novo).
+        const [{ count: productCount }, { count: saleCount }] = await Promise.all([
+          supabase
+            .from("products")
+            .select("id", { count: "exact", head: true })
+            .eq("company_id", compId),
+          supabase
+            .from("sales")
+            .select("id", { count: "exact", head: true })
+            .eq("company_id", compId),
+        ]);
+        const derived: number[] = [1, 4];
+        if (comp?.name) derived.push(3);
+        if (comp?.business_segment) derived.push(2);
+        if (receiptCfg.pix_key || comp?.pix_key) derived.push(8);
+        if (receiptCfg.store_name) derived.push(9);
+        if ((productCount ?? 0) > 0) derived.push(6, 7);
+        if ((saleCount ?? 0) > 0) derived.push(12, 13);
+        setCompletedMilestones((prev) => Array.from(new Set([...prev, ...derived])));
+
         setStoreName(
           receiptCfg.store_name && receiptCfg.store_name !== "SUA EMPRESA"
             ? receiptCfg.store_name
@@ -93,7 +115,7 @@ function OnboardingWizardPage() {
         if (comp?.business_segment) {
           setSegment(comp.business_segment as BusinessSegmentId);
         }
-        setPhone(receiptCfg.phone || comp?.phone || "");
+        setPhone(formatPhoneBR(receiptCfg.phone || comp?.phone || ""));
         setPixKey(receiptCfg.pix_key || comp?.pix_key || "");
         setAddress(receiptCfg.address || comp?.address || "");
         if (receiptCfg.paper_width === "58mm" || receiptCfg.paper_width === "80mm") {
@@ -119,6 +141,7 @@ function OnboardingWizardPage() {
   }
 
   function toggleMilestone(num: number) {
+    if (num === 1) return; // cadastro existe: não desmarca (QA 17/12)
     setCompletedMilestones((prev) => {
       const next = prev.includes(num) ? prev.filter((n) => n !== num) : [...prev, num];
       if (companyId) {
@@ -288,14 +311,16 @@ function OnboardingWizardPage() {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="secondary">
-            {visibleSteps.filter((st) => completedMilestones.includes(st.stepNumber)).length}/
-            {visibleSteps.length} etapas concluídas
+            Checklist do plano:{" "}
+            {permissionsLoading
+              ? "…"
+              : `${visibleSteps.filter((st) => completedMilestones.includes(st.stepNumber)).length}/${visibleSteps.length}`}
           </Badge>
-          <Badge variant="outline">Passo {step} de 3</Badge>
+          <Badge variant="outline">Assistente: passo {step} de 3</Badge>
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 text-xs">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
         <button
           type="button"
           onClick={() => setStep(1)}
@@ -366,7 +391,9 @@ function OnboardingWizardPage() {
               <Label>Telefone / WhatsApp (sai no comprovante)</Label>
               <Input
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => setPhone(formatPhoneBR(e.target.value))}
+                inputMode="tel"
+                autoComplete="tel"
                 placeholder="(11) 99999-9999"
               />
             </div>
@@ -464,8 +491,8 @@ function OnboardingWizardPage() {
                     <tr key={idx}>
                       <td className="p-2 font-medium">{item.name}</td>
                       <td className="p-2 text-muted-foreground">{item.barcode || "—"}</td>
-                      <td className="p-2 text-right">R$ {item.price.toFixed(2)}</td>
-                      <td className="p-2 text-right">R$ {item.cost.toFixed(2)}</td>
+                      <td className="p-2 text-right">{brl(item.price)}</td>
+                      <td className="p-2 text-right">{brl(item.cost)}</td>
                       <td className="p-2 text-right">{item.stock}</td>
                     </tr>
                   ))}

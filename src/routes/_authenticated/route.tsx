@@ -643,10 +643,10 @@ function AuthenticatedLayout() {
             >
               <span className="flex items-center gap-3 min-w-0">
                 <item.icon className="h-5 w-5 shrink-0" />
-                {!sidebarCollapsed && <span className="truncate">{item.title}</span>}
+                {!sidebarCollapsed && <span className="leading-tight">{item.title}</span>}
               </span>
               {!sidebarCollapsed && (
-                <span className="hidden xl:inline text-[10px] font-mono opacity-65">
+                <span className="hidden 2xl:inline text-[10px] font-mono opacity-65">
                   {item.shortcut}
                 </span>
               )}
@@ -774,6 +774,12 @@ function AuthenticatedLayout() {
           </div>
         </header>
 
+        {effectiveSuperadmin && !demoActive && (
+          <div className="border-b border-violet-500/40 bg-violet-500/10 px-4 py-1.5 text-[11px] font-medium text-violet-300">
+            Modo SuperAdmin: todos os módulos visíveis para teste. Plano da empresa:{" "}
+            <span className="uppercase font-bold">{planCode}</span> — o cliente vê só o contratado.
+          </div>
+        )}
         {demoActive && (
           <div className="bg-amber-500/15 border-b border-amber-500/40 px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-semibold text-amber-300">
@@ -873,7 +879,10 @@ function AuthenticatedLayout() {
           if (!savingConfig) setConfigOpen(open);
         }}
       >
-        <DialogContent className="bg-[#0d1e3d] border-slate-800 text-white max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          className="bg-[#0d1e3d] border-slate-800 text-white max-w-2xl max-h-[90vh] overflow-y-auto"
+        >
           <DialogHeader>
             <DialogTitle className="text-2xl font-bold uppercase tracking-wide text-white">
               Configurações do NexaPDV
@@ -940,6 +949,8 @@ function AuthenticatedLayout() {
 
               <Input
                 id="managerPin"
+                name="manager-pin"
+                autoComplete="off"
                 type="password"
                 inputMode="numeric"
                 maxLength={8}
@@ -956,6 +967,8 @@ function AuthenticatedLayout() {
                   </p>
                   <Input
                     type="email"
+                    name="confirm-email"
+                    autoComplete="username"
                     value={confirmEmail}
                     onChange={(e) => setConfirmEmail(e.target.value)}
                     placeholder="Seu e-mail de login"
@@ -963,6 +976,8 @@ function AuthenticatedLayout() {
                   />
                   <Input
                     type="password"
+                    name="confirm-password"
+                    autoComplete="current-password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Sua senha de acesso ao sistema"

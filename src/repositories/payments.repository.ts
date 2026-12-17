@@ -198,6 +198,11 @@ export async function fetchSalePayments(limit = 100): Promise<SalePaymentRecord[
   if (error) throw error;
   return (data || []).map((row) => ({
     ...row,
+    // QA 17/12: legado com net_amount zerado quebrava bruto-taxas=líquido.
+    net_amount:
+      Number(row.net_amount || 0) > 0
+        ? Number(row.net_amount)
+        : Math.max(Number(row.amount || 0) - Number(row.card_fee_amount || 0), 0),
     payment_method: (row.payment_method ?? row.method ?? "dinheiro") as AdvancedPaymentMethod,
     method: (row.method ?? null) as AdvancedPaymentMethod | null,
     status: (row.status ?? "manual_registered") as SalePaymentRecord["status"],

@@ -67,7 +67,7 @@ const DEMO_CATALOG = [
 function NexaCommercialSitePage() {
   const [demoCart, setDemoCart] = useState<
     { id: string; name: string; price: number; qty: number }[]
-  >([{ id: "1", name: "Combo X-Burger + Refri", price: 32.9, qty: 1 }]);
+  >([]);
   const [legalModal, setLegalModal] = useState<"terms" | "privacy" | null>(null);
 
   const { data: dbPlans } = useQuery({
@@ -129,7 +129,7 @@ function NexaCommercialSitePage() {
             </a>
             <a href="#status" className="hover:text-foreground flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              Status: 100% Online
+              Status dos serviços
             </a>
           </nav>
 
@@ -428,14 +428,14 @@ function NexaCommercialSitePage() {
       {/* Página de Status do Serviço */}
       <section id="beneficios" className="max-w-6xl mx-auto px-4 py-10 space-y-6">
         <div className="text-center space-y-2">
-          <Badge variant="outline">Solu??o Completa para o Com?rcio</Badge>
+          <Badge variant="outline">Solução Completa para o Comércio</Badge>
           <h2 className="text-2xl font-bold">
-            Benef?cios pr?ticos para o dia a dia do seu estabelecimento
+            Benefícios práticos para o dia a dia do seu estabelecimento
           </h2>
           <p className="text-xs text-muted-foreground max-w-2xl mx-auto">
-            Valores apresentados como refer?ncia preliminar. M?dulos como emiss?o fiscal
-            (NFC-e/NF-e), pagamentos autom?ticos e e-commerce White Label s?o disponibilizados
-            somente ap?s homologa??o.
+            Valores apresentados como referência preliminar. Módulos como emissão fiscal
+            (NFC-e/NF-e), pagamentos automáticos e e-commerce White Label são disponibilizados
+            somente após homologação.
           </p>
         </div>
 
@@ -444,7 +444,7 @@ function NexaCommercialSitePage() {
             { area: "PDV", benefit: "Agilidade no atendimento e fechamento de caixa sem filas." },
             {
               area: "Estoque",
-              benefit: "Controle de mercadorias, entradas, sa?das e alertas de reposi??o.",
+              benefit: "Controle de mercadorias, entradas, saídas e alertas de reposição.",
             },
             {
               area: "Financeiro",
@@ -456,19 +456,19 @@ function NexaCommercialSitePage() {
             },
             {
               area: "CRM",
-              benefit: "Relacionamento com clientes, hist?rico de compras e credi?rio.",
+              benefit: "Relacionamento com clientes, histórico de compras e crediário.",
             },
             {
-              area: "Relat?rios",
-              benefit: "Informa??es consolidadas para tomada de decis?o segura.",
+              area: "Relatórios",
+              benefit: "Informações consolidadas para tomada de decisão segura.",
             },
             {
               area: "E-commerce",
-              benefit: "Vendas pela internet (m?dulo em homologa??o / sob consulta).",
+              benefit: "Vendas pela internet (módulo em homologação / sob consulta).",
             },
             {
-              area: "Integra??es",
-              benefit: "Redu??o de trabalho manual com importa??o validada e pedidos externos.",
+              area: "Integrações",
+              benefit: "Redução de trabalho manual com importação validada e pedidos externos.",
             },
             {
               area: "Offline homologado",
@@ -487,38 +487,38 @@ function NexaCommercialSitePage() {
           className="rounded-xl border bg-card p-5 grid gap-4 md:grid-cols-2 text-xs"
         >
           <div className="space-y-2">
-            <h3 className="font-bold text-sm">Atendimento, Demonstra??o e Or?amento</h3>
+            <h3 className="font-bold text-sm">Atendimento, Demonstração e Orçamento</h3>
             <p className="text-muted-foreground">
-              Solicite uma apresenta??o guiada no ambiente demonstrativo (dados simulados) ou pe?a
-              um or?amento personalizado conforme a quantidade de caixas e usu?rios da sua loja.
+              Solicite uma apresentação guiada no ambiente demonstrativo (dados simulados) ou peça
+              um orçamento personalizado conforme a quantidade de caixas e usuários da sua loja.
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
               <Link to="/auth">
-                <Button size="sm">Acessar Demonstra??o / Entrar</Button>
+                <Button size="sm">Acessar Demonstração / Entrar</Button>
               </Link>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() =>
                   toast.info(
-                    "Entre em contato pelo canal comercial oficial para solicitar seu or?amento.",
+                    "Entre em contato pelo canal comercial oficial para solicitar seu orçamento.",
                   )
                 }
               >
-                Solicitar Or?amento
+                Solicitar Orçamento
               </Button>
             </div>
           </div>
           <div className="space-y-1.5 border-t md:border-t-0 md:border-l pt-3 md:pt-0 md:pl-5">
-            <h3 className="font-bold text-sm">Pol?tica de Suporte T?cnico</h3>
+            <h3 className="font-bold text-sm">Política de Suporte Técnico</h3>
             <p className="text-muted-foreground">
-              ? Atendimento padr?o: Segunda a sexta, das 08h ?s 18h (Bras?lia).
+              • Atendimento padrão: Segunda a sexta, das 08h às 18h (Brasília).
             </p>
             <p className="text-muted-foreground">
-              ? Plant?o cr?tico (caixa parado - P1): S?bados, das 08h ?s 14h.
+              • Plantão crítico (caixa parado - P1): Sábados, das 08h às 14h.
             </p>
             <p className="text-muted-foreground">
-              ? Canais: Central de Chamados no sistema e WhatsApp comercial.
+              • Canais: Central de Chamados no sistema e WhatsApp comercial.
             </p>
           </div>
         </div>
@@ -529,7 +529,7 @@ function NexaCommercialSitePage() {
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-sm">Status dos Serviços NexaPDV</h3>
             <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/30">
-              Infraestrutura Monitorada ? Suporte Seg-Sex 08h-18h
+              Infraestrutura Monitorada • Suporte Seg-Sex 08h-18h
             </Badge>
           </div>
           <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-4 text-xs">

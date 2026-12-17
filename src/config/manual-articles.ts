@@ -26,10 +26,24 @@ export function canUserReadArticle(
     planCode: string;
     hasSegmentOps: boolean;
     fiscalIncluded: boolean;
+    /** Cargo do usuário (QA 17/12: Caixa via manual de módulo inacessível). */
+    roleSlug?: string | null;
+    isOwner?: boolean;
   },
 ): boolean {
   if (userContext.isSuperadmin) return true;
   if (article.superadminOnly) return false;
+
+  const role = String(userContext.roleSlug || "").toLowerCase();
+  if (!userContext.isOwner && role && !["proprietario", "gerente", "admin"].includes(role)) {
+    const allowedByRole: Record<string, string[]> = {
+      caixa: ["Frente de Caixa (PDV)", "Controle de Caixa", "Histórico de Vendas"],
+      estoquista: ["Produtos & Estoque", "Compras & Fornecedores"],
+      financeiro: ["Financeiro & Fiado", "Minha Assinatura", "Dashboard & Relatórios"],
+    };
+    const allowed = allowedByRole[role];
+    if (allowed && !allowed.includes(article.category)) return false;
+  }
 
   const normalizedPlan = (userContext.planCode?.toLowerCase() || "essencial") as PlanTier;
   const userWeight = PLAN_WEIGHT[normalizedPlan] || 1;

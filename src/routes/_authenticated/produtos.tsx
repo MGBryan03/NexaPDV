@@ -183,6 +183,38 @@ function ProdutosPage20() {
     return Array.from(set).sort();
   }, [categories, products]);
 
+  // QA 17/12: categoria digitada no produto (texto livre) não aparecia
+  // na aba Categorias. Lista também as em uso, marcadas como sem cadastro.
+  const derivedCategories = useMemo(() => {
+    const registered = new Set(categories.map((c) => c.name.trim().toLowerCase()));
+    const counts = new Map<string, number>();
+    products.forEach((p) => {
+      const name = String(p.category || "").trim();
+      if (name && !registered.has(name.toLowerCase())) {
+        counts.set(name, (counts.get(name) || 0) + 1);
+      }
+    });
+    return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [categories, products]);
+
+  // Duplicidade EAN/SKU é dado, mas a tela precisa alertar (QA 17/12).
+  const duplicateCodes = useMemo(() => {
+    const seen = new Map<string, number>();
+    products.forEach((p) => {
+      [p.barcode, p.sku].forEach((code) => {
+        const key = String(code || "")
+          .trim()
+          .toLowerCase();
+        if (key) seen.set(key, (seen.get(key) || 0) + 1);
+      });
+    });
+    return new Set(
+      Array.from(seen.entries())
+        .filter(([, n]) => n > 1)
+        .map(([k]) => k),
+    );
+  }, [products]);
+
   const criticalProducts = useMemo(
     () =>
       products.filter(
@@ -651,6 +683,20 @@ function ProdutosPage20() {
                               <Scale className="h-3 w-3" /> Peso ({p.unit})
                             </Badge>
                           )}
+                          {(duplicateCodes.has(
+                            String(p.barcode || "")
+                              .trim()
+                              .toLowerCase(),
+                          ) ||
+                            duplicateCodes.has(
+                              String(p.sku || "")
+                                .trim()
+                                .toLowerCase(),
+                            )) && (
+                            <Badge variant="destructive" className="text-[10px]">
+                              EAN/SKU duplicado
+                            </Badge>
+                          )}
                           {advancedStockAccess && varCount > 0 && (
                             <Badge variant="secondary" className="text-[10px]">
                               {varCount} var.
@@ -705,7 +751,13 @@ function ProdutosPage20() {
                           </Button>
                         )}
                         {canManageProducts && (
-                          <Button size="icon" variant="ghost" onClick={() => openEditProduct(p)}>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            aria-label={`Editar ${p.name}`}
+                            title={`Editar ${p.name}`}
+                            onClick={() => openEditProduct(p)}
+                          >
                             <Pencil className="h-4 w-4" />
                           </Button>
                         )}
@@ -763,6 +815,20 @@ function ProdutosPage20() {
             </form>
 
             <div className="space-y-1.5 pt-2">
+              {derivedCategories.map(([name, count]) => (
+                <div
+                  key={`derived-${name}`}
+                  className="flex items-center justify-between rounded bg-muted/40 px-3 py-2 text-sm"
+                >
+                  <span>
+                    <strong>{name}</strong>{" "}
+                    <span className="text-xs text-muted-foreground">
+                      em uso em {count} produto(s), sem cadastro formal
+                    </span>
+                  </span>
+                  <Badge variant="secondary">Em uso</Badge>
+                </div>
+              ))}
               {categories.map((c) => {
                 const parent = categories.find((p) => p.id === c.parent_id);
                 return (
@@ -1496,10 +1562,8 @@ function ProdutosPage20() {
                         <td className="p-2 font-mono">{r.sku || "-"}</td>
                         <td className="p-2 font-mono">{r.barcode || "-"}</td>
                         <td className="p-2">{r.name}</td>
-                        <td className="p-2">R$ {r.price.toFixed(2)}</td>
-                        <td className="p-2">
-                          {r.cost !== null ? `R$ ${r.cost.toFixed(2)}` : "Ausente"}
-                        </td>
+                        <td className="p-2">{brl(r.price)}</td>
+                        <td className="p-2">{r.cost !== null ? brl(r.cost) : "Ausente"}</td>
                         <td className="p-2">
                           {r.stock} {r.unit}
                         </td>

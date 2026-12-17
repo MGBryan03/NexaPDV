@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, CloudOff, RefreshCw, Wifi } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -33,11 +33,15 @@ export function OfflineSyncIndicator() {
     terminalId: "",
   });
   const [queue, setQueue] = useState<OfflineQueueItem[]>([]);
+  const [syncError, setSyncError] = useState(false);
+  const syncingRef = useRef(false);
+  const lastCatalogRefreshRef = useRef(0);
 
   async function refreshState() {
     const [info, items] = await Promise.all([getOfflineEngineInfo(), listOfflineQueue()]);
     setEngineInfo(info);
     setQueue(items);
+    return items;
   }
 
   async function runSync(silent = false, forceManual = false) {
@@ -46,9 +50,29 @@ export function OfflineSyncIndicator() {
         toast.warning("Sem conexão com a internet. As vendas continuam salvas localmente.");
       return;
     }
+    // QA 17/12: sem trava/timeout o header ficava "Sincronizando..."
+    // para sempre e rodava a cada 30s mesmo com fila vazia.
+    if (syncingRef.current) return;
+    const items = await refreshState().catch(() => queue);
+    const pending = summarizeOfflineQueue(items).pending;
+    if (!forceManual && pending === 0) {
+      if (Date.now() - lastCatalogRefreshRef.current > 10 * 60_000) {
+        lastCatalogRefreshRef.current = Date.now();
+        refreshOfflineLicenseAndCatalog().catch(() => {});
+      }
+      if (!silent) toast.info("Tudo sincronizado com a nuvem.");
+      return;
+    }
+    syncingRef.current = true;
     try {
       setSyncing(true);
-      const res = await syncPendingOfflineOperations(forceManual);
+      setSyncError(false);
+      const res = await Promise.race([
+        syncPendingOfflineOperations(forceManual),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("Tempo esgotado na sincronização.")), 20_000),
+        ),
+      ]);
       await refreshState();
       if (res.synced > 0 || res.conflicts > 0 || res.recovered > 0 || res.manualReview > 0) {
         toast.success(
@@ -63,17 +87,18 @@ export function OfflineSyncIndicator() {
       } else if (!silent) {
         toast.info("Tudo sincronizado com a nuvem.");
       }
+    } catch {
+      setSyncError(true);
+      if (!silent) toast.error("Falha ao sincronizar. Tentaremos novamente automaticamente.");
     } finally {
+      syncingRef.current = false;
       setSyncing(false);
     }
   }
 
   useEffect(() => {
     refreshState();
-    if (navigator.onLine) {
-      refreshOfflineLicenseAndCatalog().catch(() => {});
-      runSync(true);
-    }
+    if (navigator.onLine) runSync(true);
 
     const handleOnline = () => {
       setOnline(true);
@@ -149,11 +174,13 @@ export function OfflineSyncIndicator() {
             ? "Offline (Local)"
             : syncing
               ? "Sincronizando..."
-              : attentionCount > 0
-                ? `${attentionCount} Revisão/Conflito`
-                : pendingCount > 0
-                  ? `${pendingCount} Pendente(s)`
-                  : "Online"}
+              : syncError
+                ? "Erro ao sincronizar"
+                : attentionCount > 0
+                  ? `${attentionCount} Revisão/Conflito`
+                  : pendingCount > 0
+                    ? `${pendingCount} Pendente(s)`
+                    : "Online"}
         </span>
       </button>
 

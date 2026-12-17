@@ -7,12 +7,12 @@ export type { DashboardPeriod };
 export interface DashboardMetrics {
   /** Faturamento líquido oficial (38.17): bruto - descontos - devoluções. */
   revenue: number;
-  revenueDeltaPct: number;
+  revenueDeltaPct: number | null;
   grossRevenue: number;
   refundsDeduction: number;
   onlineNetRevenue: number;
   grossProfit: number;
-  grossProfitDeltaPct: number;
+  grossProfitDeltaPct: number | null;
   marginPct: number;
   markupPct: number;
   /** Vendas legadas sem snapshot de custo: CMV estimado, explicitado. */
@@ -21,7 +21,7 @@ export interface DashboardMetrics {
   salesCount: number;
   salesCountDelta: number;
   avgTicket: number;
-  avgTicketDeltaPct: number;
+  avgTicketDeltaPct: number | null;
   cashBalance: number;
   cashInflows: number;
   cashOutflows: number;
@@ -97,29 +97,51 @@ export async function fetchDashboardMetrics(period: DashboardPeriod): Promise<Da
     color: PAYMENT_COLORS[p.method] || "#10b981",
   }));
 
-  const topProducts = [...ind.products]
-    .sort((a, b) => b.revenue - a.revenue)
+  // QA 17/12: cadastros duplicados do mesmo produto não podem duplicar o
+  // ranking; agrupa por nome normalizado (o alerta de duplicidade fica em Produtos).
+  const topByName = new Map<
+    string,
+    { id: string; name: string; qty: number; revenue: number; profit: number }
+  >();
+  for (const p of ind.products) {
+    const key = p.product_name.trim().toLowerCase();
+    const cur = topByName.get(key);
+    if (cur) {
+      cur.qty += p.quantity;
+      cur.revenue += p.revenue;
+      cur.profit += p.gross_profit ?? 0;
+    } else {
+      topByName.set(key, {
+        id: p.product_id ?? p.product_name,
+        name: p.product_name,
+        qty: p.quantity,
+        revenue: p.revenue,
+        profit: p.gross_profit ?? 0,
+      });
+    }
+  }
+  const topProducts = [...topByName.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 6);
+  const soldNames = new Set(ind.products.map((p) => p.product_name.trim().toLowerCase()));
+  const soldIds = new Set(ind.products.map((p) => p.product_id).filter(Boolean));
+  const stagnantProducts = ind.stagnant_products
+    .filter(
+      (p) => !soldIds.has(p.product_id) && !soldNames.has(p.product_name.trim().toLowerCase()),
+    )
     .slice(0, 6)
     .map((p) => ({
-      id: p.product_id ?? p.product_name,
+      id: p.product_id,
       name: p.product_name,
-      qty: p.quantity,
-      revenue: p.revenue,
-      profit: p.gross_profit ?? 0,
+      stock: p.stock,
+      cost: p.cost ?? 0,
+      totalCost: p.total_cost ?? 0,
+      daysSinceLastSale: p.days_since_last_sale,
     }));
-
-  const stagnantProducts = ind.stagnant_products.slice(0, 6).map((p) => ({
-    id: p.product_id,
-    name: p.product_name,
-    stock: p.stock,
-    cost: p.cost ?? 0,
-    totalCost: p.total_cost ?? 0,
-    daysSinceLastSale: p.days_since_last_sale,
-  }));
 
   const operators = ind.operators.map((o) => ({
     id: o.operator_id ?? o.channel,
-    name: o.operator_name,
+    name: o.operator_name.includes("@")
+      ? o.operator_name.replace(/^(.).*(@.*)$/, "$1•••$2")
+      : o.operator_name,
     salesCount: o.sales_count,
     revenue: o.net_revenue,
     avgTicket: o.avg_ticket,

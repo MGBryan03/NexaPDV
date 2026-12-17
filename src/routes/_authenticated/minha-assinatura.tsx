@@ -293,14 +293,19 @@ function MinhaAssinaturaPage() {
               await toggleAutoRenew(data.companyId, e.target.checked);
               toast.success(
                 e.target.checked
-                  ? "Renovação automática ativada."
+                  ? "Renovação automática ativada: a fatura será gerada, o pagamento Pix continua manual."
                   : "Renovação automática desativada.",
               );
               qc.invalidateQueries({ queryKey: ["my-subscription-dashboard"] });
             }}
           />
           <RefreshCw className="h-3.5 w-3.5 text-emerald-400" />
-          Renovação automática
+          <span>
+            Renovação automática
+            <span className="block text-[10px] text-muted-foreground">
+              gera a fatura no vencimento; pagamento Pix é manual
+            </span>
+          </span>
         </label>
       </div>
       {!canWriteBilling && (
@@ -354,9 +359,13 @@ function MinhaAssinaturaPage() {
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)}
             >
-              <option value="pix">PIX (Liberação imediata)</option>
-              <option value="credit_card">Cartão de Crédito</option>
-              <option value="boleto">Boleto Bancário</option>
+              <option value="pix">PIX (confirmação manual)</option>
+              <option value="credit_card" disabled>
+                Cartão de Crédito (em breve)
+              </option>
+              <option value="boleto" disabled>
+                Boleto Bancário (em breve)
+              </option>
             </select>
           </div>
         </div>
@@ -376,7 +385,7 @@ function MinhaAssinaturaPage() {
               disabled={!canWriteBilling}
               value={couponInput}
               onChange={(e) => setCouponInput(e.target.value)}
-              placeholder="Ex: BEMVINDO20 ou NEXA10"
+              placeholder="Digite seu cupom, se tiver"
               className="h-8 text-xs uppercase"
             />
             <Button

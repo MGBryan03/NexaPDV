@@ -51,6 +51,21 @@ describe("guarda de codificação — sem mojibake (UTF-8 duplo)", () => {
         offenders.push(`${file}:${line} (${JSON.stringify(match[0])})`);
       }
     }
+    // QA 17/12: acento perdido virou "?" literal no site comercial
+    // (ex.: palavra com "??" no meio), que o padrão de mojibake não
+    // pegava. "?" entre letras só é legítimo em import "?url" e em
+    // query string de URL — fora isso, é encoding quebrado.
+    const QUESTION_MARK = /[A-Za-z\u00c0-\u00ff]\?{1,2}[A-Za-z\u00c0-\u00ff]/;
+    for (const file of files) {
+      if (file.endsWith("encoding-guard.test.ts")) continue;
+      const lines = readFileSync(file, "utf8").split("\n");
+      lines.forEach((line, index) => {
+        if (/\?(url|mode=|tab=|since=|p=)/.test(line)) return;
+        if (QUESTION_MARK.test(line)) {
+          offenders.push(`${file}:${index + 1} (? literal em palavra)`);
+        }
+      });
+    }
     expect(
       offenders,
       `Mojibake encontrado — salve os arquivos em UTF-8 (ver .editorconfig):\n${offenders.join("\n")}`,

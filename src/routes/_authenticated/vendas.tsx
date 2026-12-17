@@ -1,3 +1,4 @@
+import { PageLoadingSkeleton } from "@/components/PageFeedback";
 import { createFileRoute } from "@tanstack/react-router";
 import { FeatureGate } from "@/components/FeatureGate";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -118,6 +119,14 @@ function VendasPage() {
     },
   });
 
+  const { data: fiscalSettings } = useQuery({
+    queryKey: ["fiscal-settings-vendas"],
+    queryFn: async () => {
+      const companyId = await getCurrentCompanyId();
+      if (!companyId) return null;
+      return getFiscalSettings(companyId).catch(() => null);
+    },
+  });
   const fiscalBySaleId = useMemo(() => {
     const map = new Map<string, (typeof fiscalDocs)[number]>();
     fiscalDocs.forEach((d) => {
@@ -217,7 +226,7 @@ function VendasPage() {
     setPreviewOpen(true);
   }
 
-  if (isLoading) return null;
+  if (isLoading) return <PageLoadingSkeleton rows={6} cards={3} />;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -276,14 +285,30 @@ function VendasPage() {
               const itemsList = Array.isArray(s.sale_items) ? s.sale_items : [];
               const receiptCode = String(s.receipt_number || s.number || 1).padStart(6, "0");
               const itemsCount = itemsList.reduce((acc, it) => acc + Number(it?.quantity || 0), 0);
+              const splitMethods = Array.from(
+                new Set(
+                  (s.sale_payments || [])
+                    .map((sp) => String(sp.payment_method || sp.method || ""))
+                    .filter(Boolean),
+                ),
+              );
               const methodKey = String(s.payment_method || "dinheiro");
+              const methodLabel =
+                splitMethods.length > 0
+                  ? splitMethods
+                      .map((m) => (PAYMENT_LABEL as Record<string, string>)[m] || m)
+                      .join(" + ")
+                  : (PAYMENT_LABEL as Record<string, string>)[methodKey] || methodKey;
 
               return (
                 <tr key={s.id} className="border-b last:border-0 hover:bg-muted/20">
                   <td className="p-3">
-                    <div className="font-bold">Venda #{s.number ?? 1}</div>
+                    <div className="font-bold">Venda #{s.receipt_number || s.number || 1}</div>
                     <div className="text-xs font-mono text-muted-foreground">
                       Cupom #{receiptCode}
+                      {s.number && s.receipt_number && s.number !== s.receipt_number
+                        ? ` · registro interno #${s.number}`
+                        : ""}
                     </div>
                   </td>
                   <td className="text-xs">{s.created_at ? dateTime(s.created_at) : "—"}</td>
@@ -297,9 +322,7 @@ function VendasPage() {
                     </div>
                   </td>
                   <td>
-                    <Badge variant="outline">
-                      {(PAYMENT_LABEL as Record<string, string>)[methodKey] || methodKey}
-                    </Badge>
+                    <Badge variant="outline">{methodLabel}</Badge>
                   </td>
                   <td className="text-right font-mono font-bold text-primary">
                     {brl(Number(s.total || 0))}
@@ -330,31 +353,33 @@ function VendasPage() {
                         <Printer className="h-3.5 w-3.5 mr-1" />
                         2ª Via / PDF
                       </Button>
-                      {s.status === "completed" && fiscalIncluded && (
-                        <Button
-                          size="sm"
-                          variant={fiscalBySaleId.has(s.id) ? "secondary" : "outline"}
-                          disabled={fiscalBusyId === s.id}
-                          onClick={() => handleSaleFiscalAction(s)}
-                          title={
-                            fiscalBySaleId.has(s.id)
-                              ? "Imprimir DANFE NFC-e já autorizado"
-                              : "Emitir NFC-e opcional para esta venda"
-                          }
-                        >
-                          {fiscalBySaleId.has(s.id) ? (
-                            <>
-                              <FileCheck2 className="h-3.5 w-3.5 mr-1 text-emerald-400" />
-                              DANFE NFC-e
-                            </>
-                          ) : (
-                            <>
-                              <FilePlus2 className="h-3.5 w-3.5 mr-1 text-amber-400" />
-                              Emitir NFC-e
-                            </>
-                          )}
-                        </Button>
-                      )}
+                      {s.status === "completed" &&
+                        fiscalIncluded &&
+                        (fiscalBySaleId.has(s.id) || fiscalSettings?.fiscal_enabled) && (
+                          <Button
+                            size="sm"
+                            variant={fiscalBySaleId.has(s.id) ? "secondary" : "outline"}
+                            disabled={fiscalBusyId === s.id}
+                            onClick={() => handleSaleFiscalAction(s)}
+                            title={
+                              fiscalBySaleId.has(s.id)
+                                ? "Imprimir DANFE NFC-e já autorizado"
+                                : "Emitir NFC-e opcional para esta venda"
+                            }
+                          >
+                            {fiscalBySaleId.has(s.id) ? (
+                              <>
+                                <FileCheck2 className="h-3.5 w-3.5 mr-1 text-emerald-400" />
+                                DANFE NFC-e
+                              </>
+                            ) : (
+                              <>
+                                <FilePlus2 className="h-3.5 w-3.5 mr-1 text-amber-400" />
+                                Emitir NFC-e
+                              </>
+                            )}
+                          </Button>
+                        )}
 
                       {(s.sale_refunds?.length ?? 0) > 0 && (
                         <Button
@@ -381,7 +406,9 @@ function VendasPage() {
                             }
                           >
                             <XCircle className="h-4 w-4 mr-1" />
-                            Reverter
+                            {cancelSaleMode === "pin" || refundSaleMode === "pin"
+                              ? "Reverter (PIN gerente)"
+                              : "Reverter"}
                           </Button>
                         )}
                     </div>

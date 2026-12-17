@@ -44,6 +44,12 @@ function AuthPage() {
       setMode("up");
     }
 
+    // QA 17/12: já logado, "Entrar" caía no login preenchido.
+    if (!urlMode) {
+      supabase.auth.getSession().then(({ data }) => {
+        if (data.session) window.location.href = "/pdv";
+      });
+    }
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
       if (event === "PASSWORD_RECOVERY") {
         setMode("reset");
@@ -271,6 +277,8 @@ function AuthPage() {
             </Label>
             <Input
               id="email"
+              name="email"
+              autoComplete="email"
               type="email"
               required
               value={email}
@@ -298,6 +306,8 @@ function AuthPage() {
             </div>
             <Input
               id="pw"
+              name="password"
+              autoComplete={mode === "in" ? "current-password" : "new-password"}
               type="password"
               required
               minLength={6}
@@ -315,6 +325,8 @@ function AuthPage() {
             </Label>
             <Input
               id="pw-confirm"
+              name="password-confirm"
+              autoComplete="new-password"
               type="password"
               required
               minLength={6}

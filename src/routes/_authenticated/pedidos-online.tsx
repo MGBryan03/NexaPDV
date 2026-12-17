@@ -22,6 +22,7 @@ import {
   type OmnichannelOrderRecord,
 } from "@/services/omnichannel-orders.service";
 import { brl, dateTime, errMsg } from "@/utils/format";
+import { PageLoadingSkeleton } from "@/components/PageFeedback";
 
 export const Route = createFileRoute("/_authenticated/pedidos-online")({
   head: () => ({ meta: [{ title: "Pedidos Online — NexaPDV" }] }),
@@ -48,12 +49,15 @@ function OmnichannelOrdersPage() {
   const [orders, setOrders] = useState<OmnichannelOrderRecord[]>([]);
   const [filter, setFilter] = useState<"active" | "all">("active");
   const [partialQty, setPartialQty] = useState<Record<string, string>>({});
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   async function loadAll() {
     try {
       setLoading(true);
+      setLoadError(null);
       setOrders(await listOmnichannelOrders());
     } catch (e) {
+      setLoadError(errMsg(e));
       toast.error(errMsg(e));
     } finally {
       setLoading(false);
@@ -176,10 +180,25 @@ function OmnichannelOrdersPage() {
         </div>
       </div>
 
-      {visible.length === 0 && !loading && (
+      {loading && orders.length === 0 && <PageLoadingSkeleton rows={4} cards={2} />}
+      {!loading && loadError && (
         <Card>
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            Nenhum pedido online {filter === "active" ? "em andamento" : "registrado"}.
+          <CardContent className="py-10 text-center text-sm space-y-3">
+            <p className="text-destructive">Não foi possível carregar os pedidos: {loadError}</p>
+            <Button variant="outline" size="sm" onClick={loadAll}>
+              Tentar novamente
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+      {visible.length === 0 && !loading && !loadError && (
+        <Card>
+          <CardContent className="py-10 text-center text-sm text-muted-foreground space-y-2">
+            <p>Nenhum pedido online {filter === "active" ? "em andamento" : "registrado"}.</p>
+            <p>
+              Pedidos chegam pela loja White Label/integração do plano Enterprise. Confira a conexão
+              em Integrações &amp; API.
+            </p>
           </CardContent>
         </Card>
       )}

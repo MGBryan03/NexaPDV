@@ -86,7 +86,7 @@ function DownloadDesktopPage() {
             <Printer className="h-5 w-5 text-primary" />
             <h2 className="text-sm font-bold">Impressão Silenciosa</h2>
             <p className="text-xs text-muted-foreground">
-              Emiss?o de comprovantes n?o fiscais em bobinas 58mm, 80mm ou A4 via driver Windows.
+              Emissão de comprovantes não fiscais em bobinas 58mm, 80mm ou A4 via driver Windows.
             </p>
           </div>
           <div className="rounded-2xl border bg-card p-5 space-y-2">

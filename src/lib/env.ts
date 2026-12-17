@@ -1,3 +1,5 @@
+import { APP_VERSION } from "./app-version";
+
 export type AppEnvironment = "development" | "staging" | "production";
 
 const rawEnv = (
@@ -251,7 +253,7 @@ const { supabaseUrl, supabaseAnonKey } = validateEnvConfig({
 export const env = {
   appEnv: normalizedEnv,
   label: labels[normalizedEnv],
-  version: import.meta.env.VITE_APP_VERSION || "1.20.0",
+  version: import.meta.env.VITE_APP_VERSION || APP_VERSION,
   isDevelopment: normalizedEnv === "development",
   isStaging: normalizedEnv === "staging",
   isProduction: normalizedEnv === "production",

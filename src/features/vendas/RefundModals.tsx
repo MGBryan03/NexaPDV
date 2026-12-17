@@ -519,6 +519,7 @@ export function SaleReversalModal({
               </label>
               <Input
                 type="password"
+                autoComplete="off"
                 inputMode="numeric"
                 value={managerPin}
                 onChange={(e) => setManagerPin(e.target.value)}

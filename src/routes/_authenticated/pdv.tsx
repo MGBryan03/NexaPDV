@@ -1,3 +1,4 @@
+import { PageLoadingSkeleton } from "@/components/PageFeedback";
 import { PaymentModal, type AdvancedPaymentConfirmPayload } from "@/features/pdv/PaymentModal";
 import { FeatureGate } from "@/components/FeatureGate";
 import {
@@ -74,7 +75,7 @@ import {
   issueFiscalFromSale,
   printFiscalDanfe,
 } from "@/services/fiscal.service";
-import { productsQuery, ownOpenSessionQuery } from "@/lib/data";
+import { productsQuery, ownOpenSessionQuery, otherOpenSessionsQuery } from "@/lib/data";
 import { usePermissions } from "@/hooks/usePermissions";
 import { usePdvWorkspace } from "@/hooks/usePdvWorkspace";
 import { Button } from "@/components/ui/button";
@@ -92,7 +93,10 @@ import type { PaymentMethod } from "@/types/database";
 
 export const Route = createFileRoute("/_authenticated/pdv")({
   head: () => ({
-    meta: [{ title: "PDV 2.0 — NexaPDV" }, { name: "description", content: "Frente de caixa." }],
+    meta: [
+      { title: "Ponto de Venda — NexaPDV" },
+      { name: "description", content: "Frente de caixa." },
+    ],
   }),
   component: () => (
     <FeatureGate module="pdv">
@@ -125,6 +129,7 @@ function PDVPage() {
   } = usePermissions();
   const { data: onlineProducts = [], isError: productsError } = useQuery(productsQuery);
   const { data: onlineSession, isLoading, isError: sessionError } = useQuery(ownOpenSessionQuery);
+  const { data: otherSessions = [] } = useQuery(otherOpenSessionsQuery);
   const { data: onlineBarcodes = [] } = useQuery({
     queryKey: ["product-barcodes"],
     queryFn: fetchAllProductBarcodes,
@@ -933,7 +938,8 @@ function PDVPage() {
     }
   }
 
-  if ((isLoading || loadingPerms) && (isOnline || !offlineCacheLoaded)) return null;
+  if ((isLoading || loadingPerms) && (isOnline || !offlineCacheLoaded))
+    return <PageLoadingSkeleton rows={6} cards={4} />;
 
   if (!canSell) {
     return (
@@ -954,11 +960,15 @@ function PDVPage() {
   if (!session) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
-        <h1 className="text-3xl font-bold uppercase">Caixa Fechado</h1>
+        <h1 className="text-3xl font-bold uppercase">
+          {otherSessions.length > 0 ? "Caixa aberto por outro operador" : "Seu caixa está fechado"}
+        </h1>
         <p className="text-muted-foreground max-w-md">
           {!isOnline || sessionError
             ? "Sem conexão e sem sessão de caixa sua em cache neste terminal. A venda offline foi bloqueada: nenhuma sessão é inventada nem emprestada de outro operador. Conecte-se, abra o caixa e sincronize para provisionar o terminal."
-            : "Você precisa abrir o caixa antes de registrar vendas."}
+            : otherSessions.length > 0
+              ? `Há caixa aberto em ${otherSessions[0].terminal_name || "outro terminal"} desde ${new Date(otherSessions[0].opened_at).toLocaleString("pt-BR")}, mas ele pertence a outro operador e não pode ser usado para as suas vendas. Abra o seu próprio caixa em um terminal livre ou peça ao operador/gerente para encerrar o turno dele.`
+              : "Você precisa abrir o seu caixa antes de registrar vendas."}
         </p>
         <Button asChild size="lg">
           <Link to="/caixa">Ir para Controle de Caixa</Link>
@@ -967,7 +977,7 @@ function PDVPage() {
     );
   }
   return (
-    <div className="grid h-[calc(100vh-4rem)] gap-4 lg:grid-cols-[1fr_430px]">
+    <div className="grid gap-4 lg:h-[calc(100dvh-11rem)] lg:min-h-[560px] lg:grid-cols-[1fr_430px]">
       <div className="flex flex-col gap-3 overflow-hidden">
         {(!isOnline || usingCachedCatalog || usingCachedSession) && (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
@@ -1230,7 +1240,7 @@ function PDVPage() {
           )}
         </div>
 
-        <div className="flex-1 space-y-2 overflow-y-auto py-3">
+        <div className="flex-1 min-h-0 space-y-2 overflow-y-auto py-3">
           {!cart.length && (
             <p className="py-12 text-center text-sm text-muted-foreground">
               Bipe ou clique em um produto
@@ -1250,6 +1260,7 @@ function PDVPage() {
                   size="icon"
                   variant="outline"
                   className="h-7 w-7"
+                  aria-label={`Diminuir quantidade de ${c.name}`}
                   onClick={() => handleQtyChange(cartItemKey(c), c.qty, -1)}
                 >
                   <Minus className="h-3 w-3" />
@@ -1271,6 +1282,7 @@ function PDVPage() {
                   <button
                     type="button"
                     title="Clique para digitar a quantidade"
+                    aria-label={`Quantidade de ${c.name}: ${c.qty}. Clique para digitar`}
                     onClick={() => {
                       setEditingQtyId(cartItemKey(c));
                       setEditingQtyValue(String(c.qty));
@@ -1284,6 +1296,7 @@ function PDVPage() {
                   size="icon"
                   variant="outline"
                   className="h-7 w-7"
+                  aria-label={`Aumentar quantidade de ${c.name}`}
                   onClick={() => handleQtyChange(cartItemKey(c), c.qty, 1)}
                 >
                   <Plus className="h-3 w-3" />
@@ -1292,6 +1305,7 @@ function PDVPage() {
                   size="icon"
                   variant="ghost"
                   className="h-7 w-7 text-destructive"
+                  aria-label={`Remover ${c.name} do cupom`}
                   onClick={() => setCart((x) => x.filter((i) => cartItemKey(i) !== cartItemKey(c)))}
                 >
                   <Trash2 className="h-3.5 w-3.5" />

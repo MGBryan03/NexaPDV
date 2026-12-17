@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { assertFeatureAccess } from "@/lib/feature-guard";
 import QRCode from "qrcode";
+import { APP_VERSION } from "@/lib/app-version";
 import {
   fiscalEmissionBlockers,
   isValidAccessKey,
@@ -803,7 +804,7 @@ export async function printFiscalDanfe(
       </div>
       <div>Fonte: IBPT/FECOMERCIO ${uf}</div>
       <div>${companyCnpj}</div>
-      <div style="margin-top:2px;">NexaPDV / Sistema: v1.20.0</div>
+      <div style="margin-top:2px;">NexaPDV / Sistema: v${APP_VERSION}</div>
     </div>
   `
       : `

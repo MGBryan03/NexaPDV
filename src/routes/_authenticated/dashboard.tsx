@@ -46,10 +46,13 @@ function DeltaBadge({
   suffix = "%",
   isCount = false,
 }: {
-  value: number;
+  value: number | null;
   suffix?: string;
   isCount?: boolean;
 }) {
+  if (value === null) {
+    return <span className="text-xs text-muted-foreground">sem base anterior</span>;
+  }
   const positive = value >= 0;
   const formatted = isCount
     ? `${positive ? "+" : ""}${value} vendas`

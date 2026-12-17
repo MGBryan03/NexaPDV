@@ -161,7 +161,7 @@ await admin.query(
 );
 await admin.query(
   `INSERT INTO public.companies (id, name, timezone, enabled_modules) VALUES
-     ($1, 'Empresa Concorr?ncia 39', 'America/Sao_Paulo', '["pdv","caixa","estoque","relatorios","financeiro","compras","crm","operacoes","nexa_connect","nexacommerce","nexa_payments"]'::jsonb),
+     ($1, 'Empresa Concorrência 39', 'America/Sao_Paulo', '["pdv","caixa","estoque","relatorios","financeiro","compras","crm","operacoes","nexa_connect","nexacommerce","nexa_payments"]'::jsonb),
      ($2, 'Empresa Desempenho 39', 'America/Sao_Paulo', '["pdv","caixa","estoque","relatorios","financeiro","compras","crm","operacoes","nexa_connect","nexacommerce","nexa_payments"]'::jsonb)`,
   [COMPANY, PERF_COMPANY],
 );
