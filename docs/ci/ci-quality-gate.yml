@@ -9,14 +9,26 @@
 # próprio + scripts/billing-rev8-real-pg.mjs + artifact). A cópia
 # ativa em .github/workflows/ci-quality-gate.yml ainda NÃO tem esse
 # job (só comentários) — divergência ESPERADA e única até a cópia.
-# AÇÃO DO MIGUEL, sexta 18/12 ANTES do freeze: copiar o corpo YAML
-# (linhas não-comentário) deste arquivo para
-# .github/workflows/ci-quality-gate.yml substituindo o corpo atual
-# (manter o cabeçalho da cópia ativa), commitar e aprovar somente a
-# CI desse commit congelado. A integração do agente não tem
-# permissão `workflows`, por isso a cópia é manual. Sem a cópia, a
-# cobrança em PostgreSQL real NÃO roda no CI e o gate não aprova a
-# virada. CI definitiva: a do commit fechado na sexta, já com as 69
+# AÇÃO DO MIGUEL, sexta 18/12 ANTES do freeze (Rev10 §5.1, na ordem):
+#   1. copiar o corpo YAML (linhas não-comentário) deste arquivo para
+#      .github/workflows/ci-quality-gate.yml substituindo o corpo
+#      atual (manter o cabeçalho da cópia ativa);
+#   2. conferir no arquivo ativo: job `billing-database:` presente e
+#      `commercial-approval` com
+#      `needs: [quality, database, billing-database, e2e]`;
+#   3. commit + push desse commit (é o commit do freeze);
+#   4. executar a CI completa e aprovar somente a CI desse commit;
+#   5. registrar commit, número da execução (run) e aprovação humana
+#      no registro da janela (docs/IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md).
+# A integração do agente não tem permissão `workflows`, por isso a
+# cópia é manual. Sem a cópia, a cobrança em PostgreSQL real NÃO roda
+# no CI e o gate não aprova a virada. AVISO (Rev10 §5.1): a CI atual
+# pode ficar verde mesmo sem o job financeiro (tolerância temporária
+# do teste de igualdade, com prazo até o fim da sexta) — aprovação
+# ANTERIOR à cópia NÃO autoriza publicar. Depois da cópia, a
+# igualdade docs/ci x ativo é total e obrigatória, e o
+# `npm run release:check` bloqueia sem billing-database no ativo.
+# CI definitiva: a do commit fechado na sexta, já com as 69
 # migrations homologadas no harness da cópia
 # (docs/IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md).
 #

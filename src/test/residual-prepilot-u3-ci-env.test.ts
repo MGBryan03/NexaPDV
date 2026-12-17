@@ -200,15 +200,24 @@ describe("Pré-piloto §4.4 (U3) — CI, Playwright e aprovação humana", () =>
     expect(wf).toContain("JÁ ESTÁ ATIVO");
     const body = (text: string) =>
       text.split("\n").filter((line) => line.trim() !== "" && !line.trim().startsWith("#"));
-    // Rev9 §5.1: divergência ÚNICA e documentada até Miguel copiar o
-    // corpo de docs/ci para .github/workflows na sexta (integração sem
-    // permissão workflows): job billing-database + needs/echo dele.
-    // Qualquer outra divergência reprova; após a cópia, igualdade total.
+    // Rev9 §5.1 + Rev10 §5.1: divergência ÚNICA e documentada até Miguel
+    // copiar o corpo de docs/ci para .github/workflows na sexta
+    // (integração sem permissão workflows): job billing-database +
+    // needs/echo dele. Qualquer outra divergência reprova; após a
+    // cópia, igualdade total obrigatória. A tolerância tem PRAZO: expira
+    // no fim da sexta 18/12/2026 (freeze; 19/12 00:00 America/Sao_Paulo
+    // = 03:00Z). Divergência persistindo além do prazo REPROVA a suíte —
+    // CI verde de hoje, sem o job financeiro ativo, não autoriza
+    // publicar (o release:check também bloqueia, Rev10 §5.1).
     const activeBody = body(readFileSync(".github/workflows/ci-quality-gate.yml", "utf8"));
     const docsBody = body(wf);
     if (activeBody.some((line) => line.includes("billing-database:"))) {
       expect(docsBody).toEqual(activeBody);
     } else {
+      expect(
+        Date.now(),
+        "tolerância Rev10 §5.1 expirada: copiar docs/ci para .github/workflows",
+      ).toBeLessThan(Date.parse("2026-12-19T03:00:00Z"));
       const start = docsBody.findIndex((line) => line.trim() === "billing-database:");
       const end = docsBody.findIndex((line) => line.trim() === "e2e:");
       expect(start).toBeGreaterThan(-1);

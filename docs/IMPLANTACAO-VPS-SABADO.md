@@ -25,7 +25,9 @@
 - TanStack Start + Nitro/SSR (`vite.config.mts`, plugin `nitro()`).
   `npm run build` gera `.output/`; o servidor é
   `.output/server/index.mjs` (Node, escuta na porta da variável
-  `PORT`, padrão Nitro 3000) e os assets ficam em `.output/public/`.
+  `PORT`; **nesta VPS a porta definitiva do novo é 3001** — Rev10
+  §5.3, porque o legado PM2 ocupa a 3000) e os assets ficam em
+  `.output/public/`.
   **Não é SPA estática** — precisa do processo Node persistente.
 - Node exigido: `engines.node >= 22.12.0` (mesma linha do CI,
   Node 22). Instalar Node **22 LTS** na VPS.
@@ -57,14 +59,27 @@
 
 ## Decisões deste roteiro
 
-- **Proxy reverso: Nginx existente (Rev9 §6.3).** O legado já roda
-  nesta VPS atrás do Nginx com certificado válido e o DNS já aponta
-  para cá — **manter o Nginx no sábado**, sem trocar DNS nem proxy
-  na janela. Sexta ensaia: server block novo (proxy para
-  `127.0.0.1:3000`) e modo manutenção 503, ambos com `nginx -t` +
-  reload e conferência por `curl --resolve`/túnel, sem afetar o
-  legado. Caddy só como contingência documentada se o Nginx falhar
-  no ensaio de sexta — nunca troca improvisada no sábado.
+- **Proxy reverso: Nginx existente (Rev9 §6.3 + Rev10 §5.2/§5.3).**
+  O legado já roda nesta VPS atrás do Nginx com certificado válido
+  e o DNS já aponta para cá — **manter o Nginx no sábado**, sem
+  trocar DNS, sem baixar TTL, sem novo certificado e sem trocar de
+  proxy na janela: muda **só o destino interno** do proxy. Sexta
+  prepara os arquivos novos **inativos** e ensaia em listener
+  privado/túnel (§4); o server block público só muda no sábado, com
+  a manutenção 503 ligada desde o T0. Caddy só como contingência
+  documentada se o Nginx falhar no ensaio de sexta — nunca troca
+  improvisada no sábado.
+- **Portas definitivas (Rev10 §5.3): legado PM2 = 3000, novo
+  systemd = 3001** — não é só do ensaio: unit, `proxy_pass`, túnel
+  e smoke usam 3001 sempre, para nunca disputar a porta do legado.
+
+  | Momento | Destino do Nginx (80/443, único acesso público) |
+  |---|---|
+  | Sexta, operação normal | Legado — 3000 |
+  | Sexta, ensaio privado | Nova aplicação — 3001 (só listener privado/túnel, §4) |
+  | Sábado, início da janela (T0) | Manutenção HTTP 503 |
+  | Sábado, após homologação | Nova aplicação — 3001 |
+  | Eventual rollback completo | Legado — 3000 (com o banco legado restaurado) |
 - **Build fora da VPS, artefato enviado.** KVM1 é pequena (1 vCPU);
   `npm ci` + build Vite/Nitro é o momento mais pesado e pode
   estourar memória/tempo na janela. Critério: se `free -h` mostrar
@@ -94,35 +109,42 @@ Objetivo: sábado ser só execução, nenhuma descoberta.
       sexta, conferir no painel a **validade cobrindo sábado/domingo
       da janela** (anotar data/hora de criação e expiração fora do
       git) e só então instalar/alterar qualquer coisa. Snapshot é
-      rede de desastre da VPS, não substitui backup do banco.
-- [ ] **DNS — já aponta para esta VPS (legado nela); NÃO trocar
-      (Rev9 §6.3).** Conferência de Miguel:
+      rede de desastre da VPS e **não é o backup do Supabase** —
+      são proteções diferentes e complementares (Rev10 §7); um não
+      substitui o outro. A criação é no painel, sexta, por Miguel
+      (com o Dexter pelo navegador se ele pedir); validade precisa
+      cobrir a janela de sábado e uma eventual recuperação.
+- [ ] **DNS preservado — já aponta para esta VPS (legado nela);
+      NÃO trocar, NÃO baixar TTL, NÃO emitir novo certificado
+      (Rev10 §5.2, definitivo).** Só muda o destino interno do
+      proxy Nginx (§4). Conferência somente leitura de Miguel:
       registrar onde `nexapdv.tech` e `www.nexapdv.tech` apontam
       **hoje** (tipo/valor/TTL atuais, via `dig nexapdv.tech` e
-      `dig www.nexapdv.tech`; anotar fora do git se preferir) — é o
-      destino do rollback de DNS. Na sexta só **baixar o TTL para
-      300s** e deixar o registro novo (apex + `www` → IP da VPS)
-      preparado, **sem publicar**. O apontamento só acontece no
-      **T+40 de sábado**, depois da migração (T+15–T+38): apontar na
-      sexta faria o atalho do Naldo abrir o app novo contra o banco
-      ainda legado, com login/fluxo quebrados em plena operação.
-      Até o T0 de sábado o domínio continua servindo o sistema antigo.
+      `dig www.nexapdv.tech`; anotar fora do git se preferir) —
+      registro para contingência/rollback, **sem nenhuma instrução
+      de troca**: não há apontamento novo na sexta nem no sábado.
+      Até o T0 o domínio serve o sistema antigo; no sábado, o mesmo
+      domínio passa a receber manutenção 503 e depois o app novo,
+      sempre pelo Nginx existente.
 - [ ] **Pré-check de portas/serviços (P4), antes de mexer no Nginx/UFW**:
-      `sudo ss -tlnp` registrado e cada listener de 22/80/443/3000
-      identificado (processo/serviço). **Se o legado roda nesta mesma
-      VPS**, registrar serviço, docroot, portas e comandos de
-      parar/religar dele — e **não** ativar UFW nem trocar o server block do legado na
-      sexta fora do ensaio controlado (§4, com volta ao legado ao
-      fim): a ativação definitiva do server block novo acontece no
-      sábado com a manutenção 503 ligada desde o T0 (§4/§5). Porta 3000 ocupada por outro
-      processo = resolver na sexta, não no sábado.
-- [ ] **DNS completo (P4)**: além de A/`www`, conferir
-      `dig +short AAAA nexapdv.tech`, `dig +short AAAA
-      www.nexapdv.tech` e `dig +short CAA nexapdv.tech`. AAAA
-      apontando para destino antigo = remover/corrigir antes de
-      sábado (não publicar AAAA da VPS sem IPv6 testado + firewall);
-      CAA, se existir, precisa permitir `letsencrypt.org`, senão o
-      certificado do T+40 falha.
+      `sudo ss -tlnp` registrado e cada listener de 22/80/443/3000/
+      3001 identificado (processo/serviço): 3000 = legado PM2,
+      3001 = novo systemd (Rev10 §5.3, definitivo). Registrar
+      serviço, docroot e comandos de parar/religar do legado — e
+      **não** ativar UFW nem trocar o server block público do
+      legado na sexta: o ensaio de sexta é só em listener
+      privado/túnel (§4) e a ativação definitiva do server block
+      novo acontece no sábado com a manutenção 503 ligada desde o
+      T0 (§4/§5). Porta 3001 ocupada por outro processo = resolver
+      na sexta, não no sábado.
+- [ ] **DNS completo (P4), somente leitura**: além de A/`www`,
+      conferir `dig +short AAAA nexapdv.tech`, `dig +short AAAA
+      www.nexapdv.tech` e `dig +short CAA nexapdv.tech` e registrar.
+      Como o DNS não muda e o certificado atual é reaproveitado
+      (Rev10 §5.2), nada aqui é alterado na sexta; divergência
+      inesperada (ex.: AAAA para outro destino) é registrada e
+      decidida com Miguel antes do sábado, nunca corrigida às
+      pressas na janela.
 - [ ] **Recursos**: `free -h`, `df -h`, `nproc` registrados;
       decisão build fora/dentro da VPS tomada pelo critério acima.
 - [ ] **Integração GitHub → Supabase oficial desativada** no painel
@@ -145,19 +167,21 @@ Objetivo: sábado ser só execução, nenhuma descoberta.
       registrar commit, tempo de build e SHA-256 do artefato
       nomeado `nexapdv-output-oficial-<commit>.tgz`.
 - [ ] **Deploy de ensaio oficial na VPS** (passos 2–4), acessado
-      **sem DNS público, pelo túnel SSH** (método padrão): no
-      computador do Miguel, `ssh -L 3000:127.0.0.1:3000
+      **só por listener privado/túnel SSH** (método padrão, Rev10
+      §5.3): no computador do Miguel, `ssh -L 3001:127.0.0.1:3001
       <usuario>@<IP_DA_VPS>` e, com o túnel aberto, abrir
-      `http://127.0.0.1:3000` no navegador e conferir
-      `curl -s http://127.0.0.1:3000/api/health` (200) e `/auth`
-      carregando. A porta 3000 continua só em loopback, sem abrir
-      no firewall. Alternativas apenas se Miguel tiver controle de
-      DNS e quiser: `curl --resolve nexapdv.tech:80:<IP_DA_VPS>
-      http://nexapdv.tech/api/health` (prova o Nginx; o certificado já válido do domínio é reaproveitado) ou
-      subdomínio de homologação apontado para a VPS (fica público:
-      restringir o acesso e remover depois). Nenhuma substitui o
-      túnel como prova padrão. O sistema antigo do Naldo continua
-      no ar intocado até o T+40.
+      `http://127.0.0.1:3001` no navegador e conferir
+      `curl -s http://127.0.0.1:3001/api/health` (200) e `/auth`
+      carregando. A porta 3001 continua só em loopback, sem abrir
+      no firewall. **Aviso**: `curl --resolve` muda a resolução só
+      da requisição de teste — ele **não** torna privada uma
+      alteração no server block público do Nginx. Por isso, na
+      sexta **não** se ativa server block novo no 80/443 público
+      nem se usa `--resolve` para "testar live": clientes reais
+      não podem ser encaminhados ao app novo com o banco ainda
+      legado. Ensaio do Nginx na sexta = listener privado (§4).
+      O sistema antigo do Naldo continua no ar, intocado, até o T0
+      de sábado.
 - [ ] **Faixa de desenvolvimento ausente** nesse ensaio oficial
       (`VITE_APP_ENV=production`), vista pelo túnel: sem faixa
       amarela de ambiente. Faixa presente = build errado, não
@@ -169,7 +193,8 @@ Objetivo: sábado ser só execução, nenhuma descoberta.
       legado pré-migração, então login no ensaio oficial deve
       falhar — é o esperado, não é defeito do build. Não tentar a
       credencial do Naldo nem criar usuário no oficial na sexta.
-      Também não prova HTTPS/domínio (só no T+40).
+      Também não prova HTTPS/domínio público (só no sábado, após a
+      liberação).
 - [ ] **Ensaio autenticado de sexta, separado, contra
       homologação/dev isolado** (nunca o oficial legado): build
       próprio com as variáveis do projeto de homologação/dev,
@@ -215,7 +240,7 @@ sudo chown -R nexapdv:nexapdv /srv/nexapdv
 # Conferir o que já serve o legado e preparar (sem ativar no sábado
 # sem ensaio) o server block novo + manutenção — detalhe no §4.
 sudo nginx -t
-sudo ss -tlnp | grep -E ':80|:443|:3000'
+sudo ss -tlnp | grep -E ':80|:443|:3000|:3001'  # 3000=legado, 3001=novo
 ls /etc/nginx/sites-enabled/ /etc/nginx/conf.d/ 2>/dev/null
 # Certificado atual do domínio (validade conferida na sexta):
 # sudo certbot certificates   # se certbot for o emissor atual
@@ -289,9 +314,9 @@ Type=simple
 User=nexapdv
 WorkingDirectory=/srv/nexapdv/current
 Environment=NODE_ENV=production
-Environment=PORT=3000
+Environment=PORT=3001
 Environment=HOST=127.0.0.1
-ExecStart=/usr/bin/node .output/server/index.mjs
+ExecStart=/usr/local/bin/node .output/server/index.mjs
 Restart=always
 RestartSec=3
 # Limites suaves para a KVM1 não morrer por vazamento
@@ -305,17 +330,20 @@ WantedBy=multi-user.target
 sudo systemctl daemon-reload
 sudo systemctl enable --now nexapdv
 systemctl status nexapdv
-curl -s http://127.0.0.1:3000/api/health   # esperado: 200
+curl -s http://127.0.0.1:3001/api/health   # esperado: 200 (legado segue na 3000)
 journalctl -u nexapdv -n 50 --no-pager     # logs do serviço
 ```
 
-Server block do **Nginx existente** (Rev9 §6.3): o legado continua
-servindo até o T0 de sábado; na sexta preparar e **ensaiar** os dois
-modos sem publicar — arquivo novo em `sites-available`, teste com
-`nginx -t`, ativação ensaiada via `curl --resolve` (sem trocar DNS,
-que já aponta para esta VPS) e volta ao legado ao fim do ensaio.
-Apex canônico; `www` redireciona. Reaproveitar os caminhos do
-certificado já válido do domínio (conferir na sexta, fora do git):
+Server block do **Nginx existente** (Rev9 §6.3 + Rev10 §5.2/§5.3):
+o legado continua servindo até o T0 de sábado. Na sexta, preparar
+os arquivos novos **inativos** (em `sites-available`, sem link em
+`sites-enabled`) e ensaiar os dois modos **só em listener privado**
+(ver "Ensaio de sexta" abaixo) — nunca ativar no 80/443 público na
+sexta: `curl --resolve` não torna privado um server block público.
+DNS preservado, sem baixar TTL, sem novo certificado; no sábado
+muda só o destino interno do proxy. Apex canônico; `www`
+redireciona. Reaproveitar os caminhos do certificado já válido do
+domínio (conferir na sexta, fora do git):
 
 ```nginx
 # /etc/nginx/sites-available/nexapdv-novo  (ensaio sexta; ativa sábado)
@@ -345,7 +373,7 @@ location / {
 }
 # /etc/nginx/nexapdv-mode-live.conf
 location / {
-    proxy_pass http://127.0.0.1:3000;
+    proxy_pass http://127.0.0.1:3001;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
@@ -369,13 +397,23 @@ curl -sI https://nexapdv.tech/api/health   # esperado: 200
 curl -sI https://www.nexapdv.tech/         # esperado: 301 -> apex
 ```
 
-**Ensaio de sexta (obrigatório, Rev9 §6.3):** ativar o server block
-novo em manutenção, conferir 503 por `curl --resolve` e pelo túnel
-SSH o app em `127.0.0.1:3000` (200), trocar para live só via
-`--resolve` conferindo o proxy, voltar para manutenção e por fim
-reativar o server block do legado — o Naldo não percebe o ensaio.
-Caddy só entra como contingência se este ensaio falhar na sexta,
-com decisão registrada antes do sábado.
+**Ensaio de sexta (obrigatório, Rev10 §5.3) — só listener
+privado/túnel:** o server block público do legado **não é tocado**
+na sexta. Preparar os arquivos novos inativos e ensaiar assim:
+(1) app novo pelo túnel SSH em `127.0.0.1:3001` (health 200,
+`/auth`, faixa ausente); (2) cópia de ensaio do server block novo
+escutando **só em loopback** (ex.: `listen 127.0.0.1:8080;`, sem
+SSL, include de modo apontando para os mesmos arquivos
+manutenção/live), ativada temporariamente, `nginx -t` + reload,
+conferindo por túnel/curl local: manutenção = 503, live = proxy
+para `127.0.0.1:3001` respondendo; (3) remover o listener de
+ensaio, `nginx -t` + reload e confirmar o legado público intacto
+(200 no domínio). `curl --resolve` contra o domínio **não** é
+ensaio privado: ele só muda a resolução da própria requisição e
+não protege clientes reais se o server block público for alterado
+— por isso nada de ativar o bloco novo no 80/443 na sexta, nem
+"rapidinho". Caddy só entra como contingência se este ensaio
+falhar na sexta, com decisão registrada antes do sábado.
 
 Backup versionado da configuração (sexta e antes de qualquer
 alteração): copiar server blocks/includes do Nginx e
@@ -393,31 +431,46 @@ SystemMaxUse=500M
 MaxRetentionSec=14day
 ```
 
-- [ ] Node escuta **só** em `127.0.0.1:3000` (não exposto direto).
+- [ ] Node novo escuta **só** em `127.0.0.1:3001` (não exposto
+      direto); legado segue em `127.0.0.1:3000` até o rollback/
+      descomissionamento.
 - [ ] `systemctl restart nexapdv` volta sozinho e `/api/health`
       responde — testar no ensaio de sexta, não no sábado.
 - [ ] Certificado HTTPS válido no domínio (cadeado no navegador) —
-      conferido na sexta no ensaio do Nginx (`nginx -t`, 503/live via
-      `--resolve`) e de novo no sábado após desligar a manutenção.
+      é o certificado atual, reaproveitado (sem emissão nova,
+      Rev10 §5.2); conferido na sexta no domínio do legado e de
+      novo no sábado após desligar a manutenção.
 
 ## 5. Sequência da janela — sábado 19/12 cedo
 
 Segue o minuto a minuto do item 6; aqui só o encaixe da VPS.
-T0 = início combinado com o bar fechado. Janela total ~120 min (Rev9 §8: restore isolado do backup definitivo incluído; tempos realistas, deslizam sem comprimir conferência).
+**T0 = congelamento efetivo das operações** (Rev10 §6), não só a
+página de manutenção no ar: manutenção 503 ligada + operadores
+parados + sessões revogadas considerando a validade dos JWTs já
+emitidos (revogar refresh/sessões não invalida JWT na hora; se
+precisar aguardar a expiração, a janela desliza ou usa-se proteção
+de escrita homologada) + integrações e tarefas agendadas que
+escrevem pausadas + acesso administrativo restrito à equipe de
+implantação. Só com tudo isso efetivo começa o backup definitivo.
+Janela total ~120 min é **referência, não prazo máximo** (Rev10
+§6): restore isolado do backup definitivo incluído; se uma
+conferência demorar, desliza — nunca pular etapa para cumprir o
+relógio. Sem PITR (decisão mantida); backup automático próprio é
+pós-virada e continua pendente (check-in 22/12).
 
 | Quando | Passo |
 |---|---|
 | T−60 | Pré-requisitos conferidos (item 6). Qualquer falha = adiar e avisar o Naldo. |
 | T−30 | Avisar o Naldo: começa em 30 min, sistema indisponível na janela. |
-| T0 | **Manutenção 503 do Nginx ligada + congelamento total** (Rev9 §8): registrar `T_CUTOVER`; ninguém vende; congelar também gravações diretas no Supabase (sessões abertas encerradas/revogadas, integrações/agendamentos que escrevem pausados e conferidos). |
+| T0 | **Manutenção 503 do Nginx ligada + congelamento efetivo total** (Rev10 §6): registrar `T_CUTOVER` só quando ninguém vende, sessões revogadas com a validade dos JWTs considerada, integrações/agendamentos que escrevem pausados e conferidos e admin restrito à equipe — antes de qualquer backup/migração. |
 | T+10 | **Backup definitivo em duas execuções** (inventário → `--final`, IMPLANTACAO-6 §Backup) + hash + cópia externa criptografada. |
 | T+25 | **Restauração isolada do backup definitivo de sábado** (Rev9 §8): restaurar em cópia descartável, contagens/somas conferidas contra o inventário do congelamento. Só com restore provado segue para o destrutivo. |
 | T+45 | Passo 10 + 69 migrations pelo runner (DEPLOYMENT §4.10) + passos 20/30/40. Nunca `db push`. Erro = parar, não improvisar. |
 | T+60 | Bar do Naldo provisionado no **Essencial**; superadmin oficial novo criado (MFA testado); credenciais trocadas (chaves de API não rotacionam — DEPLOYMENT §6 R4); `platform_staff` conferido. |
 | T+70 | Edge Functions oficiais publicadas + segredos por nome (IMPLANTACAO-4 §5); os **dois** cron jobs agendados e HTTP 200 conferido. |
 | T+75 | Preservar o **legado isolado e revogado** (4.1); empresas de teste fora do modelo novo. **Não** excluir nada nem rodar o passo 50 no sábado. |
-| T+80 | **Deploy na VPS, manutenção 503 já ligada desde o T0**: artefato oficial final (passo 3), `systemctl restart nexapdv`, server block novo do Nginx ativo em manutenção (§4). **Sem troca de DNS** (já aponta para esta VPS) e sem trocar proxy. Público recebe 503 até a liberação. |
-| T+85 | **Smoke pelo túnel SSH** (P5): `ssh -L 3000:127.0.0.1:3000 <usuario>@<IP_DA_VPS>`, login superadmin e do Naldo em `http://127.0.0.1:3000`, menu só Essencial, faixa de desenvolvimento ausente. Conferência do Nginx: `curl --resolve nexapdv.tech:443:<IP_DA_VPS> https://nexapdv.tech/api/health` deve dar **503** (manutenção) — nunca desligar a manutenção para "testar". |
+| T+80 | **Deploy na VPS, manutenção 503 já ligada desde o T0**: artefato oficial final (passo 3), `systemctl restart nexapdv`, server block novo do Nginx ativo em manutenção (§4). **DNS preservado** (só o destino interno do proxy muda, para `127.0.0.1:3001`). Público recebe 503 até a liberação. |
+| T+85 | **Smoke pelo túnel SSH** (P5): `ssh -L 3001:127.0.0.1:3001 <usuario>@<IP_DA_VPS>`, login superadmin e do Naldo em `http://127.0.0.1:3001`, menu só Essencial, faixa de desenvolvimento ausente. Conferência do Nginx público: `curl -sI https://nexapdv.tech/api/health` deve dar **503** (manutenção desde o T0) — nunca desligar a manutenção para "testar". |
 | T+95 | Checklist de validação do item 6 (caixa, venda de teste, cancelamento, estoque, histórico preservado). |
 | T+115 | **Decisão + liberação**: tudo verde → desligar a manutenção (§4, include live + `nginx -t` + reload), smoke público `https://nexapdv.tech/api/health` 200 + `www` → apex, e só então avisar o Naldo. Falha crítica → rollback (§6). |
 | T+120 | Comunicar o Naldo; registrar commit, `T_CUTOVER`, resultado. |
@@ -442,8 +495,10 @@ correção rápida, ou qualquer perda de dado detectada.
    após novas vendas = preservar/reconciliar as transações novas
    antes — **nunca** restaurar o backup pré-virada por cima do
    oficial); (b) frontend legado republicado a partir do artefato/
-   configuração preservados na sexta (§1), com o DNS de volta ao
-   destino registrado na sexta, se ele tiver mudado. Nunca liberar
+   configuração preservados na sexta (§1) — o DNS nunca mudou
+   (Rev10 §5.2), então o rollback é só o destino interno do proxy
+   de volta ao legado (3000), com o registro somente leitura de
+   sexta como conferência de contingência. Nunca liberar
    frontend legado contra banco novo nem frontend novo contra banco
    legado restaurado: troca-se o par e só então libera, conferindo
    login e uma operação no sistema antigo.
@@ -465,12 +520,15 @@ sábado 20, domingo 8, segunda 7) com campos de registro estão em
 sem duplicar aqui. Resumo VPS abaixo.
 
 **Sexta**
-- [ ] SSH, snapshot da VPS, recursos registrados; DNS atual
-      registrado e TTL em 300s, **sem apontar para a VPS**
+- [ ] SSH, snapshot NOVO da VPS (validade cobrindo a janela;
+      snapshot ≠ backup do Supabase), recursos registrados; DNS
+      atual registrado somente leitura — **preservado, sem baixar
+      TTL e sem novo certificado** (Rev10 §5.2)
 - [ ] Backup do frontend/configuração legados preservado + hash
 - [ ] Integração GitHub→oficial desativada (painel)
-- [ ] Node 22 + limite do journal; Nginx existente ensaiado
-      (proxy + manutenção 503, §4); backup versionado dos server
+- [ ] Node 22 + limite do journal; Nginx existente ensaiado só em
+      listener privado/túnel (proxy 3001 + manutenção 503, §4),
+      arquivos novos inativos; backup versionado dos server
       blocks/includes/unit guardado
 - [ ] Ensaio oficial pelo túnel SSH: health 200, `/auth`, faixa
       ausente (não prova login contra o banco legado)
@@ -485,9 +543,10 @@ sem duplicar aqui. Resumo VPS abaixo.
 - [ ] Essencial provisionado; superadmin novo; credenciais trocadas
 - [ ] Edge Functions + segredos; outbox HTTP 200
 - [ ] Legado isolado/revogado preservado (nada excluído no sábado)
-- [ ] Deploy VPS; manutenção 503 ligada; DNS só no T+40; smoke
-      pelo túnel verde; liberação só após resolução externa +
-      ≥ 2× TTL, manutenção desligada e smoke público 200
+- [ ] Deploy VPS (novo na 3001, legado intacto na 3000);
+      manutenção 503 ligada desde o T0; DNS preservado (só muda o
+      destino interno do proxy); smoke pelo túnel 3001 verde;
+      liberação = manutenção desligada + smoke público 200
 - [ ] Checklist de validação verde
 - [ ] Naldo comunicado; monitoramento sábado/domingo combinado
 
@@ -498,9 +557,10 @@ IP/usuário fora do git). **Legado roda nesta mesma VPS**: nginx
 (80/443, certificado Let's Encrypt existente) → PM2
 `nexapdv-nuvem` → Node em `127.0.0.1:3000`
 (`/var/www/NexaPDV`). Pelo pré-check P4, **Caddy e UFW não foram
-ativados** — a troca do proxy acontece só no T+40 de sábado
-(avaliar manter o nginx existente, com certificado já válido,
-em vez de trocar para Caddy na janela). DNS não foi alterado.
+ativados** — a troca do destino interno do proxy acontece só no
+sábado, com manutenção desde o T0, mantendo o nginx existente e o
+certificado já válido (Caddy só contingência). DNS não foi
+alterado e não será (Rev10 §5.2).
 
 - Inventário: Ubuntu 24.04.5, 1 vCPU, 3,8 GiB RAM, 48 GiB disco
   (41 GiB livres). Build continua **fora** da VPS (< 4 GiB).
@@ -520,8 +580,14 @@ em vez de trocar para Caddy na janela). DNS não foi alterado.
   `/auth` 200, faixa de desenvolvimento ausente, restart ok,
   legado intacto em 3000. Hash do artefato conferido no envio.
 - Configs finais preparadas em `/srv/nexapdv/shared/config/`
-  (unit porta 3000, server block Nginx + modos manutenção/live) — nada
-  ativado em 80/443.
+  (unit + modos manutenção/live de contingência) — nada ativado
+  em 80/443. **Rev10 §5.3 (17/12):** config preparada inativa
+  ajustada para a porta definitiva **3001** (unit `PORT=3001` e
+  proxy de contingência `127.0.0.1:3001`); conferido na VPS:
+  ensaio 3001 health 200 e legado 3000 respondendo 200, Nginx
+  público intocado, UFW inativo. Server block Nginx novo ainda
+  não existe na VPS: preparar inativo na sexta e ensaiar só em
+  listener privado (§4).
 - Pendente de Miguel: **snapshot da VPS no painel Hostinger**
   antes de `apt upgrade`/instalações; valores oficiais só na
   janela. Rev9 §6.3: manter Nginx no sábado (decisão registrada);
@@ -529,10 +595,10 @@ em vez de trocar para Caddy na janela). DNS não foi alterado.
 
 ## O que Miguel precisa ter em mãos
 
-- Acesso ao painel Hostinger (snapshot, DNS) e SSH da VPS
-  (`<IP_DA_VPS>`, usuário/chave) — valores fora do git/chat.
-- Acesso à hospedagem atual para o backup do frontend legado e
-  registro de onde o domínio aponta hoje (rollback de DNS).
+- Acesso ao painel Hostinger (snapshot novo de sexta) e SSH da
+  VPS (`<IP_DA_VPS>`, usuário/chave) — valores fora do git/chat.
+  DNS não é alterado (Rev10 §5.2); o registro somente leitura de
+  onde o domínio aponta hoje é só contingência.
 - Usuário de teste do projeto de homologação/dev para o ensaio
   autenticado de sexta (nunca credencial do oficial legado).
 - Valores das variáveis oficiais e segredos das Edge Functions

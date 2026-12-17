@@ -28,6 +28,8 @@
 // Auditoria Revisão 2 §5.1: oficial (Bar do Naldo) = produção;
 // egfn = desenvolvimento, nunca production/staging; staging = terceiro
 // projeto isolado declarado explicitamente.
+import { readFileSync } from "node:fs";
+
 const AUTHORIZED_PRODUCTION_SUPABASE_REF = "ynmigmkgvcdlzwhcoejn";
 const DEVELOPMENT_SUPABASE_REF = "egfnckltqroptiefzacz";
 
@@ -171,6 +173,33 @@ if (appEnv === "staging" || appEnv === "production") {
     }
   } else {
     problems.push("VITE_SUPABASE_ANON_KEY inválida (não é JWT anon nem chave publishable)");
+  }
+}
+
+// Revisão 10 §5.1: o procedimento final de release (release:check =
+// --publication --probe) BLOQUEIA enquanto o workflow ATIVO não tiver
+// o job billing-database com commercial-approval dependendo dele.
+// A cópia docs/ci -> .github/workflows é manual (sexta 18/12, Miguel;
+// a integração do agente não tem permissão `workflows`). CI verde
+// anterior à cópia NÃO autoriza publicar. Build comum (--publication
+// sem --probe) não é afetado: o gate é do procedimento de release.
+if (publication && probe) {
+  let activeWorkflow = "";
+  try {
+    activeWorkflow = readFileSync(".github/workflows/ci-quality-gate.yml", "utf8");
+  } catch {
+    activeWorkflow = "";
+  }
+  const hasBillingJob = /^\s*billing-database:/m.test(activeWorkflow);
+  const approvalDependsOnBilling = /needs:\s*\[[^\]]*billing-database[^\]]*\]/.test(activeWorkflow);
+  if (!hasBillingJob || !approvalDependsOnBilling) {
+    problems.push(
+      "workflow ativo sem job billing-database (ou commercial-approval " +
+        "sem depender dele): copiar docs/ci/ci-quality-gate.yml para " +
+        ".github/workflows/ci-quality-gate.yml, commitar e aprovar a CI " +
+        "desse commit antes de publicar (Rev10 §5.1; aprovação anterior " +
+        "à cópia não autoriza a publicação)",
+    );
   }
 }
 

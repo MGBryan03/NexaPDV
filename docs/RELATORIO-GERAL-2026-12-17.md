@@ -193,3 +193,19 @@ Não foi encontrada, nesta conferência, necessidade de reverter esses commits. 
 - `docs/BACKUP-AUTOMATICO-POS-VIRADA.md`
 - `docs/FASE39-RELATORIO-EVIDENCIAS.md`
 - `docs/RELATORIO_PRONTIDAO_COMERCIAL_V1_20.md`
+- `docs/AUDITORIA_REV10_RESPOSTA.md`
+
+## Adendo — Revisão 10 (17/12/2026, após o fechamento acima)
+
+Auditoria complementar §§5–12 implementada sem migration nem
+funcionalidade nova (detalhe e checklist de 30 itens em
+`docs/AUDITORIA_REV10_RESPOSTA.md`): workflow financeiro com
+tolerância com prazo (fim da sexta) e gate no `release:check`;
+instruções conflitantes de DNS eliminadas (DNS preservado, sem
+baixar TTL, sem novo certificado); portas definitivas legado 3000 ×
+novo 3001 (config inativa da VPS ajustada e conferida, ensaio de
+sexta só em listener privado/túnel); histórico/runner em 69
+migrations; hashes cada arquivo contra o próprio manifesto;
+congelamento T0 efetivo e snapshot novo de sexta reforçados.
+Restam do Miguel: copiar o workflow e aprovar a CI congelada na
+sexta, snapshot no painel e vencimento do Naldo.

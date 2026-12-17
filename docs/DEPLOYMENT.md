@@ -160,7 +160,7 @@ antes de tocar produção. Ordem obrigatória:
    `db push`, nunca pular arquivo, nunca continuar após erro:
 
    ```bash
-   ls supabase/migrations/*.sql | wc -l   # precisa ser exatamente 68
+   ls supabase/migrations/*.sql | wc -l   # precisa ser exatamente 69
    for f in supabase/migrations/*.sql; do
      echo "== $f"
      psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f" || exit 1
@@ -173,7 +173,7 @@ antes de tocar produção. Ordem obrigatória:
    entre comandos. As migrations em si não dependem desses
    parâmetros. **Validar na sexta** este mesmo runner (mesma ordem e
    flags, sem acrescentar flag nova no sábado) contra a cópia
-   isolada, registrando contagem 68, log por arquivo e duração; erro
+   isolada, registrando contagem 69, log por arquivo e duração; erro
    no sábado = parar com o legado ainda isolado e decidir rollback
    (§6), não improvisar correção na janela.
 11. **Rollback funcional completo** (`90-rollback-copia.sql`, testado
@@ -198,13 +198,15 @@ antes de tocar produção. Ordem obrigatória:
 
 Ordem: página de manutenção ligada (roteiro VPS §4) → desagendar cron
 → despublicar Edge/secrets/Vault → rollback funcional do banco
-(§4.11, cenário A/B) → frontend legado + DNS → revogar sessões →
-histórico de migrations → comunicar. Frontend legado contra banco
-novo (ou o inverso) é proibido; libera-se só o par antigo completo.
+(§4.11, cenário A/B) → frontend legado + destino interno do proxy
+de volta ao legado (3000) → revogar sessões → histórico de
+migrations → comunicar. O DNS nunca muda (Rev10 §5.2). Frontend
+legado contra banco novo (ou o inverso) é proibido; libera-se só o
+par antigo completo.
 
 - **Frontend web:** symlink só entre releases novas; voltar ao
   sistema antigo = republicar o artefato legado preservado na sexta
-  e DNS de volta ao destino registrado (roteiro VPS §6).
+  e apontar o proxy interno de volta ao legado (roteiro VPS §6).
 - **Banco de dados:** `90-rollback-copia.sql` com cenário declarado,
   preservando/reconciliando transações novas no cenário B. Restore
   de dump só em desastre, com reconciliação posterior.
@@ -289,14 +291,17 @@ novo (ou o inverso) é proibido; libera-se só o par antigo completo.
   -- (≤1h): manter manutenção/congelamento até lá
   ```
 
-  Histórico das 67 (só registro; `repair` não aplica nem desfaz
-  schema). Gerar a lista dos arquivos, conferir 67, aplicar pós-
-  virada e reverter no rollback:
+  Histórico das 69 (só registro; `repair` não aplica nem desfaz
+  schema — Rev10 §5.4: nunca usar o histórico como substituto da
+  validação estrutural do banco; o registro precisa corresponder
+  exatamente às migrations efetivamente aplicadas). Gerar a lista
+  dos arquivos, conferir 69, aplicar pós-virada e reverter no
+  rollback:
 
   ```bash
   versions=$(ls supabase/migrations/*.sql \
     | sed -E 's#.*/([0-9]+)_.*#\1#' | tr '\n' ' ')
-  echo "$versions" | wc -w   # exatamente 67
+  echo "$versions" | wc -w   # exatamente 69
   # pós-virada:
   npx supabase migration repair --status applied $versions \
     --project-ref ynmigmkgvcdlzwhcoejn
@@ -360,11 +365,11 @@ restauração que o backup não sustenta.
 
 | Cenário | Fonte de recuperação | O que volta | O que NÃO volta / ação manual | RPO aceito |
 |---|---|---|---|---|
-| Falha na janela antes de novas operações | Legado isolado + snapshot do passo 10 (rollback 90) | Tabelas, funções, trigger de cadastro, políticas/grants/RLS legados | Edge/Cron/DNS voltam pelo roteiro de rollback (abaixo); senhas novas já trocadas continuam valendo | Zero (congelado) |
+| Falha na janela antes de novas operações | Legado isolado + snapshot do passo 10 (rollback 90) | Tabelas, funções, trigger de cadastro, políticas/grants/RLS legados | Edge/Cron/proxy interno voltam pelo roteiro de rollback (abaixo; DNS nunca muda); senhas novas já trocadas continuam valendo | Zero (congelado) |
 | Falha após novas vendas no sistema novo | Reconciliação das transações novas + legado isolado | Legado + vendas novas preservadas/reconciliadas | Nunca restaurar backup por cima apagando operação legítima | Zero para o reconciliado |
 | Corrupção/exclusão acidental de dados pós-virada | Último backup lógico válido (próprio, 6h) restaurado em ambiente isolado e reconciliado | Dados até o backup | Operações entre o backup e o incidente: reconciliar por comprovantes/caixa, não inventar | Até 6h |
 | Perda do projeto Supabase oficial | Backup lógico fora do projeto + repo (migrations/Edge) + cofre de segredos | Esquema/dados exportados em projeto novo | Hashes de senha (redefinir senhas), Storage (só o inventariado/copiado), segredos (repor do cofre), Cron/Edge (republicar), DNS/Auth URLs (reconfigurar) | Até 6h (dados); maior para o manual |
-| Perda da VPS/Hostinger | Snapshot da VPS (sexta) + artefato com hash + config do Nginx/unit versionados | Frontend novo em VPS nova | DNS reapontado; banco Supabase não é afetado | Zero (banco fora da VPS) |
+| Perda da VPS/Hostinger | Snapshot da VPS (sexta) + artefato com hash + config do Nginx/unit versionados | Frontend novo em VPS nova | Só nesse desastre o DNS seria reapontado para a VPS nova (fora da janela normal, Rev10 §5.2); banco Supabase não é afetado | Zero (banco fora da VPS) |
 | Segredo vazado/credencial comprometida | Troca de credenciais + revogação de sessões | Acesso com credenciais novas | Sessões antigas revogadas; investigar `saas_system_logs` | — |
 
 - **Storage**: inventariar buckets/objetos na **sexta** e de novo no
@@ -393,15 +398,15 @@ restauração que o backup não sustenta.
   lógico nem os contém); comunicar ao Naldo que o login novo segue o
   mesmo. No congelamento, **revogar sessões** ativas e repetir no
   rollback — comandos e o limite do JWT já emitido: §6 (R5).
-- **Liberação pós-DNS**: só liberar para o Naldo depois de
-  **≥ 2× o TTL** vigente desde o apontamento (TTL baixado a 300s na
-  sexta ⇒ aguardar ≥ 10 min), com **resolução externa conferida**
-  (resolvedor público/fora da VPS mostrando o destino novo para apex
-  e `www`), HTTPS válido, `www` → apex e `/api/health` 200 pelo
-  domínio. Da troca de DNS (T0 do apontamento) até a liberação, o
-  Caddy serve **página de manutenção** para o tráfego do cliente
-  (o atalho do Naldo não pode cair em sistema meio-migrado); a
-  manutenção só sai no ponto de decisão verde.
+- **Liberação (sem troca de DNS — Rev10 §5.2)**: o domínio já
+  aponta para esta VPS e o certificado atual é reaproveitado; não
+  há espera de propagação/TTL. Só liberar para o Naldo no ponto de
+  decisão verde: desligar a manutenção do Nginx (include live,
+  proxy interno `127.0.0.1:3001`, `nginx -t` + reload) e conferir
+  HTTPS válido, `www` → apex e `/api/health` 200 pelo domínio.
+  Do T0 (congelamento efetivo) até a liberação, o Nginx serve
+  **manutenção 503** para o tráfego do cliente (o atalho do Naldo
+  não pode cair em sistema meio-migrado).
 
 ### C — Hostinger e distribuição (operacional, pendente)
 

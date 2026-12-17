@@ -1,5 +1,12 @@
 # Auditoria Revisão 9 — Resposta item a item (17/12/2026)
 
+> **Errata Rev10 (17/12/2026):** onde esta resposta diz proxy/app
+> novo em `127.0.0.1:3000`, vale a decisão definitiva da Revisão 10
+> §5.3 — legado PM2 na 3000, **novo systemd na 3001** (unit,
+> proxy, túnel e smoke). DNS preservado sem baixar TTL (§5.2) e
+> tolerância do workflow com prazo + gate no `release:check`
+> (§5.1). Procedimento vigente: `docs/AUDITORIA_REV10_RESPOSTA.md`.
+
 Escopo congelado v1.20.0: só segurança, bloqueio e preparação da
 janela. Migration nova aplicada **somente no desenvolvimento**
 (69/69); oficial intocado. Nenhum segredo/UUID/IP novo no git.

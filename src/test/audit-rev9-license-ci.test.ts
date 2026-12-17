@@ -67,15 +67,15 @@ describe("Rev9 §5.4 licença do Bar do Naldo no harness", () => {
 
 describe("Rev9 §6.3/§7/§8/§9 roteiros da janela", () => {
   it("Nginx existente, sem troca de DNS; Caddy só contingência", () => {
-    expect(vps).toContain("Proxy reverso: Nginx existente (Rev9 §6.3)");
+    expect(vps).toContain("Proxy reverso: Nginx existente (Rev9 §6.3 + Rev10 §5.2/§5.3)");
     expect(vps).toContain("Caddy só como contingência");
-    expect(janela).toContain("Sem troca de DNS");
+    expect(janela).toContain("DNS preservado");
   });
 
   it("snapshot novo sexta cobrindo a janela; manutenção/congelamento no início", () => {
     expect(vps).toContain("Snapshot NOVO da VPS na sexta (Rev9 §7)");
-    expect(janela).toContain("Manutenção 503 do Nginx ligada + congelamento total");
-    expect(janela).toContain("gravações diretas no Supabase");
+    expect(janela).toContain("Manutenção 503 do Nginx ligada + congelamento efetivo total");
+    expect(janela).toContain("gravações diretas no");
     expect(janela).toContain("Restauração isolada do backup definitivo");
   });
 
