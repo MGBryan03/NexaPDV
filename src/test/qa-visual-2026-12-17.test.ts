@@ -51,3 +51,16 @@ describe("QA visual 17/12/2026", () => {
     expect(pdv).toContain("Caixa aberto por outro operador");
   });
 });
+
+describe("QA 17/12 — P0 da virada (implantação)", () => {
+  it("script 20 semeia contadores, cupom, categorias e líquido", () => {
+    const sql = readFileSync("supabase/implantacao-oficial/20-dados-bar-do-naldo.sql", "utf8");
+    expect(sql).toContain("insert into public.company_sale_counters");
+    expect(sql).toContain("next_receipt_number");
+    expect(sql).toContain("insert into public.product_categories");
+    expect(sql).toContain("card_fee_amount, net_amount");
+    const rec = readFileSync("supabase/implantacao-oficial/40-reconciliacao.sql", "utf8");
+    expect(rec).toContain("proximo_numero_venda");
+    expect(rec).toContain("pagamentos_sem_liquido");
+  });
+});

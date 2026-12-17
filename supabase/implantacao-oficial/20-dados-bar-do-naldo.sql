@@ -238,10 +238,12 @@ on conflict (id) do nothing;
 --     amount = amount_paid e o restante em remaining_amount. --------------
 insert into public.sale_payments
   (company_id, sale_id, payment_method, method, amount, amount_received,
-   change_amount, status, capture_mode, verified_by_provider, created_at)
+   change_amount, card_fee_amount, net_amount, status, capture_mode,
+   verified_by_provider, created_at)
 select s.company_id, s.id, s.payment_method, s.payment_method,
        least(s.amount_paid, s.total_amount), s.amount_paid,
        greatest(s.amount_paid - s.total_amount, 0),
+       0, least(s.amount_paid, s.total_amount),
        'manual_registered', 'manual', false, s.created_at
 from public.sales s
 join legado_oficial.empresa_real c on c.id = s.company_id
@@ -249,3 +251,37 @@ where s.amount_paid > 0
   and not exists (
     select 1 from public.sale_payments sp where sp.sale_id = s.id
   );
+
+
+-- 12. Contadores da primeira venda nova (QA 17/12, P0 da virada) ------------
+-- O checkout numera por company_sale_counters e o cupom por
+-- receipt_settings.next_receipt_number. Sem semear os dois, a primeira
+-- venda nova tenta #1, viola uq_sales_company_number e toda venda falha.
+insert into public.company_sale_counters (company_id, next_number)
+select s.company_id, coalesce(max(s.number), 0) + 1
+from public.sales s
+join legado_oficial.empresa_real c on c.id = s.company_id
+group by s.company_id
+on conflict (company_id) do update
+set next_number = greatest(public.company_sale_counters.next_number,
+                           excluded.next_number);
+
+insert into public.receipt_settings (company_id, store_name, next_receipt_number)
+select c.id, c.name,
+       coalesce((select max(s.number) from public.sales s where s.company_id = c.id), 0) + 1
+from public.companies c
+join legado_oficial.empresa_real e on e.id = c.id
+on conflict (company_id) do update
+set next_receipt_number = greatest(public.receipt_settings.next_receipt_number,
+                                   excluded.next_receipt_number);
+
+-- 13. Categorias formais a partir do texto legado (QA 17/12) -----------------
+insert into public.product_categories (company_id, name, active)
+select distinct p.company_id, coalesce(nullif(btrim(p.category), ''), 'Geral'), true
+from public.products p
+join legado_oficial.empresa_real c on c.id = p.company_id
+where not exists (
+  select 1 from public.product_categories pc
+  where pc.company_id = p.company_id
+    and lower(pc.name) = lower(coalesce(nullif(btrim(p.category), ''), 'Geral'))
+);

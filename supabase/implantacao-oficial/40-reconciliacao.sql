@@ -55,7 +55,13 @@ depois as (
     (select count(*) from public.sale_payments sp, naldo n where sp.company_id = n.id) as pagamentos,
     (select coalesce(sum(amount), 0) from public.sale_payments sp, naldo n where sp.company_id = n.id) as pagamentos_soma,
     (select count(*) from public.stock_ledger sl, naldo n
-      where sl.company_id = n.id and sl.reference_type = 'implantacao_oficial') as aberturas_estoque
+      where sl.company_id = n.id and sl.reference_type = 'implantacao_oficial') as aberturas_estoque,
+    (select coalesce(max(number), 0) from public.sales s, naldo n where s.company_id = n.id) as maior_numero_venda,
+    (select next_number from public.company_sale_counters csc, naldo n where csc.company_id = n.id) as proximo_numero_venda,
+    (select next_receipt_number from public.receipt_settings rs, naldo n where rs.company_id = n.id) as proximo_numero_cupom,
+    (select count(*) from public.product_categories pc, naldo n where pc.company_id = n.id) as categorias,
+    (select count(*) from public.sale_payments sp, naldo n
+      where sp.company_id = n.id and sp.amount > 0 and coalesce(sp.net_amount, 0) = 0) as pagamentos_sem_liquido
 )
 select jsonb_build_object(
   'antes_legado', (select to_jsonb(a) from antes a),

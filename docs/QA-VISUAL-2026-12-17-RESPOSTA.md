@@ -81,13 +81,27 @@ teste não foram apagados.
   legados e QR com recebedor pessoal de teste. O código agora sinaliza/
   explica esses casos em vez de escondê-los.
 
+## Achado P0 da virada corrigido na implantação
+
+O mapeamento de números achou que o script `20-dados-bar-do-naldo.sql` não
+semeava `company_sale_counters` nem `receipt_settings.next_receipt_number`:
+a primeira venda nova tentaria #1 e falharia por unicidade. Corrigido no
+script 20 (contadores = maior número + 1, categorias formais a partir do
+texto legado, `net_amount` do pagamento histórico) e na reconciliação 40
+(`proximo_numero_venda/cupom`, `categorias`, `pagamentos_sem_liquido` devem
+conferir: próximo = maior + 1 e sem líquido = 0). Sem migration nova; o
+harness de sexta precisa rodar com o script atualizado.
+
 ## Pendentes de decisão do Miguel (não inventados)
 
 - Janela de idade/turno para reversão além do PIN do gerente (hoje: PIN sem
   janela). Definir regra comercial antes de travar no banco.
-- Backend do fechamento cego ainda entrega o esperado a `can_view_profits`/
-  `cash_close_mode='any'` via RPC; a tela não mostra mais. Travar também na
-  RPC exige migration nova (70ª) e revalidação do congelamento de sexta —
+- Backend ainda entrega/permite via RPC direta o que a tela já não mostra:
+  esperado do fechamento cego a gerencial, movimentação de gaveta por
+  Financeiro (`can_view_profits`), reversão com `_cash_session_id` de outro
+  operador e rate-limit depois do PIN, e config fiscal/CSC por proprietário
+  de qualquer plano (deveria ser só superadmin Nexa). Travar tudo na RPC
+  exige migration nova (70ª) e revalidação do congelamento de sexta —
   decidir se entra antes da virada ou logo depois.
 - Justificativa significativa também no banco (hoje validada na UI do fluxo
   de fatura) — mesma migration futura.
