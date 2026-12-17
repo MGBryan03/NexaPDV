@@ -145,7 +145,7 @@ for (const file of migrationFiles) {
   await admin.query(readFileSync(path.join(ROOT, "supabase/migrations", file), "utf8"));
 }
 console.log(`migrations aplicadas: ${migrationFiles.length}`);
-check("migrations = 69 arquivos", migrationFiles.length === 69, String(migrationFiles.length));
+check("migrations = 70 arquivos", migrationFiles.length === 70, String(migrationFiles.length));
 
 // ---- Fixtures descartáveis -------------------------------------------
 const U = {
@@ -220,7 +220,13 @@ async function expectDeny(label, client, sql, params = []) {
     await client.query(sql, params);
     check(label, false, "não recusou");
   } catch (e) {
-    check(label, /permiss|42501|Apenas|Sem permissão/i.test(`${e.code} ${e.message}`), e.message);
+    check(
+      label,
+      /permiss|42501|Apenas|Sem permissão|justificativa|Muitas requisições|pertence a outro|permission denied/i.test(
+        `${e.code} ${e.message}`,
+      ),
+      e.message,
+    );
   }
 }
 
@@ -286,6 +292,234 @@ async function subscription(company) {
     [company],
   );
   return rows[0];
+}
+
+// ---- QA70 (migration 70): travas de backend por cargo ------------------
+{
+  const cashier2 = "a0000000-0000-4000-8000-000000000008";
+  await admin.query(`INSERT INTO auth.users (id, email) VALUES ($1,'cashier2@rev8.local')`, [
+    cashier2,
+  ]);
+  await admin.query(
+    `INSERT INTO public.user_profiles (id, company_id, role, status, full_name)
+     VALUES ($1,$2,'caixa','ativo','Caixa 2 QA70')`,
+    [cashier2, companyA],
+  );
+  const c2 = await connect(cashier2);
+  await admin.query(
+    `INSERT INTO public.company_manager_pins (company_id, pin) VALUES ($1,'1234')
+     ON CONFLICT (company_id) DO UPDATE SET pin='1234'`,
+    [companyA],
+  );
+  const prod = (
+    await admin.query(
+      `INSERT INTO public.products (company_id, name, barcode, price, cost, stock, active, sync_online)
+     VALUES ($1,'Produto QA70','7900070',10,5,50,true,true) RETURNING id`,
+      [companyA],
+    )
+  ).rows[0];
+  const opened = await rpc(
+    clients.cashier,
+    `SELECT public.open_cash_session_tx(100,NULL::uuid,'Terminal QA70','Turno QA70',true) AS r`,
+  );
+  const blindSession = opened.session.id;
+  check(
+    "QA70 abertura cega: summary mascarado",
+    opened.summary.blind === true && opened.summary.expected_cash === null,
+  );
+  const sale = (
+    await clients.cashier.query(
+      `SELECT * FROM public.checkout_sale_v2(
+       _items=>'[{"id":"${prod.id}","qty":1,"price":10}]'::jsonb,
+       _payments=>'[{"method":"dinheiro","amount":10,"status":"manual_registered"}]'::jsonb,
+       _idempotency_key=>'qa70-venda-1', _client_operation_id=>'qa70-venda-1',
+       _cash_session_id=>$1::uuid)`,
+      [blindSession],
+    )
+  ).rows[0];
+  for (const [label, client] of [
+    ["gerente", clients.manager],
+    ["financeiro", clients.finance],
+    ["proprietario", clients.owner],
+    ["superadmin", clients.superadmin],
+  ]) {
+    const s = await rpc(client, `SELECT public.get_cash_session_summary($1::uuid) AS r`, [
+      blindSession,
+    ]);
+    check(
+      `QA70 cego aberto: ${label} sem esperado/composicao`,
+      s.blind === true &&
+        s.expected_cash === null &&
+        s.cash_sales === null &&
+        s.sangria === null &&
+        Array.isArray(s.movements) &&
+        s.movements.length === 0,
+      JSON.stringify(s),
+    );
+  }
+  await expectDeny(
+    "QA70 financeiro nao sangra gaveta alheia",
+    clients.finance,
+    `SELECT public.register_cash_movement_tx($1::uuid,'sangria',10,'teste qa70')`,
+    [blindSession],
+  );
+  const mgrMove = await rpc(
+    clients.manager,
+    `SELECT public.register_cash_movement_tx($1::uuid,'sangria',10,'sangria gerente qa70') AS r`,
+    [blindSession],
+  );
+  check(
+    "QA70 gerente sangra gaveta alheia com summary mascarado",
+    mgrMove.summary.blind === true && mgrMove.summary.expected_cash === null,
+  );
+  try {
+    await clients.manager.query(
+      `SELECT public.register_cash_movement_tx($1::uuid,'sangria',9999,'excesso qa70')`,
+      [blindSession],
+    );
+    check("QA70 sangria excedente cega sem oraculo", false, "nao recusou");
+  } catch (e) {
+    check(
+      "QA70 sangria excedente cega sem oraculo",
+      /maior que o disponível/.test(e.message) && !/100|110/.test(e.message),
+      e.message,
+    );
+  }
+  // Fiscal: so superadmin Nexa.
+  await expectDeny(
+    "QA70 proprietario nao le config fiscal",
+    clients.owner,
+    `SELECT public.get_fiscal_config_tx($1::uuid)`,
+    [companyA],
+  );
+  await expectDeny(
+    "QA70 caixa nao le config fiscal",
+    clients.cashier,
+    `SELECT public.get_fiscal_config_tx($1::uuid)`,
+    [companyA],
+  );
+  await expectDeny(
+    "QA70 proprietario nao grava CSC/config fiscal",
+    clients.owner,
+    `SELECT public.save_fiscal_settings_tx($1::uuid,'{}'::jsonb,'1','token-qa70')`,
+    [companyA],
+  );
+  const fiscalSuper = await rpc(
+    clients.superadmin,
+    `SELECT public.get_fiscal_config_tx($1::uuid) AS r`,
+    [companyA],
+  );
+  check(
+    "QA70 superadmin le config fiscal",
+    fiscalSuper.exists === false && fiscalSuper.csc_configured === false,
+  );
+  await expectDeny(
+    "QA70 proprietario sem leitura direta fiscal_settings",
+    clients.owner,
+    `SELECT * FROM public.fiscal_settings`,
+  );
+  // Justificativa significativa no banco.
+  await expectDeny(
+    "QA70 fatura justificativa repetida recusada",
+    clients.superadmin,
+    `SELECT public.superadmin_review_invoice(gen_random_uuid(),'approve','1111111111')`,
+  );
+  try {
+    await clients.superadmin.query(
+      `SELECT public.superadmin_review_invoice(gen_random_uuid(),'approve','Pagamento conferido no extrato')`,
+    );
+    check(
+      "QA70 fatura justificativa valida passa da checagem",
+      false,
+      "nao recusou fatura inexistente",
+    );
+  } catch (e) {
+    check(
+      "QA70 fatura justificativa valida passa da checagem",
+      /Fatura não encontrada/.test(e.message),
+      e.message,
+    );
+  }
+  await expectDeny(
+    "QA70 assinatura justificativa repetida recusada",
+    clients.superadmin,
+    `SELECT public.superadmin_update_subscription($1::uuid,'active',NULL,NULL,NULL,'0000000000')`,
+    [companyA],
+  );
+  // PIN: fora da tabela legivel, rate-limit antes e persistido.
+  const pinRow = (
+    await admin.query(`SELECT manager_pin FROM public.companies WHERE id=$1`, [companyA])
+  ).rows[0];
+  check("QA70 companies.manager_pin vazio", pinRow.manager_pin === null);
+  check(
+    "QA70 has_manager_pin caixa",
+    (await rpc(clients.cashier, `SELECT public.has_manager_pin() AS r`)) === true,
+  );
+  await expectDeny(
+    "QA70 caixa nao le tabela de PIN",
+    clients.cashier,
+    `SELECT pin FROM public.company_manager_pins`,
+  );
+  const wrong = await rpc(
+    clients.cashier,
+    `SELECT public.reverse_sale_tx($1::uuid,'devolucao','devolucao qa70','9999',NULL,'dinheiro') AS r`,
+    [sale.sale_id],
+  );
+  check(
+    "QA70 PIN errado retorna ok=false",
+    wrong.ok === false && wrong.code === "INVALID_MANAGER_PIN",
+    JSON.stringify(wrong),
+  );
+  const rl = (
+    await admin.query(
+      `SELECT request_count FROM public.rate_limits WHERE user_id=$1 AND action='reverse_sale_pin'`,
+      [U.cashier],
+    )
+  ).rows[0];
+  check(
+    "QA70 tentativa PIN errada persiste no rate-limit",
+    rl && rl.request_count === 1,
+    JSON.stringify(rl),
+  );
+  for (let i = 0; i < 4; i++) {
+    await rpc(
+      clients.cashier,
+      `SELECT public.reverse_sale_tx($1::uuid,'devolucao','devolucao qa70','9999',NULL,'dinheiro') AS r`,
+      [sale.sale_id],
+    );
+  }
+  await expectDeny(
+    "QA70 6a tentativa PIN bloqueada mesmo correta",
+    clients.cashier,
+    `SELECT public.reverse_sale_tx($1::uuid,'devolucao','devolucao qa70','1234',NULL,'dinheiro')`,
+    [sale.sale_id],
+  );
+  // Reversao: sessao de outro operador recusada; propria permitida.
+  const mgrOpened = await rpc(
+    clients.manager,
+    `SELECT public.open_cash_session_tx(50,NULL::uuid,'Terminal Gerente','Turno QA70',false) AS r`,
+  );
+  await expectDeny(
+    "QA70 reversao com caixa de outro operador recusada",
+    c2,
+    `SELECT public.reverse_sale_tx($1::uuid,'devolucao','devolucao qa70','1234',NULL,'dinheiro',NULL,NULL,$2::uuid)`,
+    [sale.sale_id, mgrOpened.session.id],
+  );
+  const ownOpened = await rpc(
+    c2,
+    `SELECT public.open_cash_session_tx(50,NULL::uuid,'Terminal Caixa 2','Turno QA70',false) AS r`,
+  );
+  const reversed = await rpc(
+    c2,
+    `SELECT public.reverse_sale_tx($1::uuid,'devolucao','devolucao qa70','1234',NULL,'dinheiro',NULL,NULL,$2::uuid) AS r`,
+    [sale.sale_id, ownOpened.session.id],
+  );
+  check(
+    "QA70 reversao com PIN correto e caixa proprio permitida",
+    reversed && reversed.ok !== false,
+    JSON.stringify(reversed),
+  );
+  await c2.end();
 }
 
 // ---- §5.2 Permissões por cargo ---------------------------------------

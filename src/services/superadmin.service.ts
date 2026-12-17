@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { planCatalogEntry } from "@/lib/commercial-catalog";
+import { isMeaningfulJustification, JUSTIFICATION_HINT } from "@/lib/justification";
 import {
   normalizeSubscriptionStatus,
   type CanonicalSubscriptionStatus,
@@ -318,8 +319,8 @@ export async function reviewSaasInvoice(params: {
   justification: string;
   observation?: string;
 }): Promise<{ already_paid: boolean }> {
-  if (params.justification.trim().length < 10) {
-    throw new Error("Justificativa obrigatória (mínimo 10 caracteres) para auditoria.");
+  if (!isMeaningfulJustification(params.justification, 10)) {
+    throw new Error(JUSTIFICATION_HINT);
   }
   const { data, error } = await supabase.rpc("superadmin_review_invoice", {
     _invoice_id: params.invoiceId,

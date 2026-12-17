@@ -256,10 +256,11 @@ function AuthenticatedLayout() {
 
       const { data: comp } = await supabase
         .from("companies")
-        .select("id, name, manager_pin, business_segment, enabled_modules")
+        .select("id, name, business_segment, enabled_modules")
         .eq("id", profile.company_id)
         .maybeSingle();
 
+      const { data: pinSet } = await supabase.rpc("has_manager_pin");
       if (comp) {
         if (!newName) setNewName(comp.name);
         const segDef = getSegmentDefinition(comp.business_segment);
@@ -267,7 +268,7 @@ function AuthenticatedLayout() {
         const mods = comp.enabled_modules as unknown as SystemModuleId[] | undefined;
         setEnabledModules(Array.isArray(mods) && mods.length > 0 ? mods : segDef.defaultModules);
       }
-      return comp;
+      return comp ? { ...comp, manager_pin_set: Boolean(pinSet) } : comp;
     },
     staleTime: 1000 * 10,
     refetchOnWindowFocus: true,
@@ -943,7 +944,7 @@ function AuthenticatedLayout() {
                   PIN do Gerente (Estornos)
                 </Label>
                 <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300">
-                  {company?.manager_pin ? "PIN Cadastrado" : "Não definido"}
+                  {company?.manager_pin_set ? "PIN Cadastrado" : "Não definido"}
                 </span>
               </div>
 

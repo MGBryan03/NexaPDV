@@ -81,14 +81,14 @@ describe("Rev10 §5.3 portas definitivas legado 3000 x novo 3001", () => {
   });
 });
 
-describe("Rev10 §5.4/§5.5 contagem 69 e hashes por manifesto", () => {
-  it("R5 e runner em 69, sem 67/68 operacionais", () => {
-    expect(deployment).toContain("Histórico das 69");
-    expect(deployment).toContain("# exatamente 69");
-    expect(deployment).toContain("# precisa ser exatamente 69");
+describe("Rev10 §5.4/§5.5 contagem 70 e hashes por manifesto", () => {
+  it("R5 e runner em 70, sem 67/68 operacionais", () => {
+    expect(deployment).toContain("Histórico das 70");
+    expect(deployment).toContain("# exatamente 70");
+    expect(deployment).toContain("# precisa ser exatamente 70");
     expect(deployment).not.toContain("exatamente 67");
     expect(deployment).not.toContain("exatamente 68");
-    expect(janela).toContain("lista das 69");
+    expect(janela).toContain("lista das 70");
     expect(janela).not.toContain("lista das 67");
   });
 

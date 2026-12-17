@@ -7278,6 +7278,7 @@ export type Database = {
         }[];
       };
       has_company_module: { Args: { p_module: string }; Returns: boolean };
+      has_manager_pin: { Args: Record<PropertyKey, never>; Returns: boolean };
       has_company_permission: { Args: { p_perm: string }; Returns: boolean };
       invite_company_member: {
         Args: { _email: string; _full_name: string; _role_id: string };

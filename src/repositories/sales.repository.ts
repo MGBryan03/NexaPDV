@@ -130,5 +130,13 @@ export async function executeSaleReversalRpc(params: {
   });
 
   if (error) throw error;
-  return data as unknown as SaleReversalResult;
+  // PIN inválido retorna ok=false (contador do rate-limit precisa commitar).
+  const result = data as unknown as SaleReversalResult & {
+    ok?: boolean;
+    error?: string;
+  };
+  if (result?.ok === false) {
+    throw new Error(result.error || "PIN do gerente inválido. Autorização negada.");
+  }
+  return result;
 }

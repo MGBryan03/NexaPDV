@@ -96,15 +96,17 @@ harness de sexta precisa rodar com o script atualizado.
 
 - Janela de idade/turno para reversão além do PIN do gerente (hoje: PIN sem
   janela). Definir regra comercial antes de travar no banco.
-- Backend ainda entrega/permite via RPC direta o que a tela já não mostra:
-  esperado do fechamento cego a gerencial, movimentação de gaveta por
-  Financeiro (`can_view_profits`), reversão com `_cash_session_id` de outro
-  operador e rate-limit depois do PIN, e config fiscal/CSC por proprietário
-  de qualquer plano (deveria ser só superadmin Nexa). Travar tudo na RPC
-  exige migration nova (70ª) e revalidação do congelamento de sexta —
-  decidir se entra antes da virada ou logo depois.
-- Justificativa significativa também no banco (hoje validada na UI do fluxo
-  de fatura) — mesma migration futura.
+- ~~Backend via RPC direta~~ **FECHADO na migration 70**
+  (`202612170002_audit_qa_backend_locks`, decisão do Miguel 17/12: antes da
+  virada): cego aberto mascarado para todos, Financeiro sem gaveta alheia,
+  reversão só com caixa próprio, rate-limit do PIN antes da validação com
+  tentativa persistida, fiscal/CSC só superadmin Nexa, justificativa
+  significativa no banco (fatura/assinatura/inspeção) e PIN do gerente fora
+  de `companies` (tabela privada + `has_manager_pin()`). Prova por cargo em
+  PG real: `scripts/billing-rev8-real-pg.mjs` cenários QA70. Residual: RLS
+  company-wide de vendas/pagamentos permite reconstruir o esperado somando
+  `sale_payments` via PostgREST — restringir select impacta
+  vendas/relatórios e fica como decisão posterior.
 - PII completa no console superadmin além do e-mail de auditoria, empresa
   órfã ativa e AAL1 sem 2FA: política de exibição/2FA obrigatório é decisão
   do Miguel; o console já sinaliza AAL1 e oferece ativar 2FA.

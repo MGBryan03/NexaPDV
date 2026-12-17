@@ -57,7 +57,7 @@ describe("Rev9 §5.3 get_company_license_state exige vínculo", () => {
 
 describe("Rev9 §5.4 licença do Bar do Naldo no harness", () => {
   it("exatamente 1 Essencial R$100 ativa, sem faturas fictícias", () => {
-    expect(harness).toContain("const EXPECTED_MIGRATIONS = 69;");
+    expect(harness).toContain("const EXPECTED_MIGRATIONS = 70;");
     expect(harness).toContain(
       "exatamente 1 assinatura Essencial R$100 ativa, sem faturas ficticias",
     );

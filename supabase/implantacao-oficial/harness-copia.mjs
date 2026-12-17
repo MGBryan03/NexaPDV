@@ -112,7 +112,7 @@ async function freshCopy() {
 // Total homologado para a janela: se uma migration nova entrar, o
 // harness reprova de proposito -- atualizar a homologacao (e este
 // numero) antes da CI definitiva, nunca aplicar a mais no oficial.
-const EXPECTED_MIGRATIONS = 69;
+const EXPECTED_MIGRATIONS = 70;
 async function applyMigrations(db) {
   const files = readdirSync(MIGRATIONS)
     .filter((f) => f.endsWith(".sql"))
