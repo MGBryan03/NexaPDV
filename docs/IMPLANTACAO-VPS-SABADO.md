@@ -470,6 +470,41 @@ sem duplicar aqui. Resumo VPS abaixo.
 - [ ] Checklist de validação verde
 - [ ] Naldo comunicado; monitoramento sábado/domingo combinado
 
+## Registro da preparação antecipada — 17/12/2026
+
+Executado com acesso SSH autorizado por Miguel (chave pública;
+IP/usuário fora do git). **Legado roda nesta mesma VPS**: nginx
+(80/443, certificado Let's Encrypt existente) → PM2
+`nexapdv-nuvem` → Node em `127.0.0.1:3000`
+(`/var/www/NexaPDV`). Pelo pré-check P4, **Caddy e UFW não foram
+ativados** — a troca do proxy acontece só no T+40 de sábado
+(avaliar manter o nginx existente, com certificado já válido,
+em vez de trocar para Caddy na janela). DNS não foi alterado.
+
+- Inventário: Ubuntu 24.04.5, 1 vCPU, 3,8 GiB RAM, 48 GiB disco
+  (41 GiB livres). Build continua **fora** da VPS (< 4 GiB).
+- **Node 22 já existe em `/usr/local/bin/node` (v22.23.3)**;
+  `/usr/bin/node` é v18.19.1 — units systemd usam
+  `ExecStart=/usr/local/bin/node` (com o v18 o SSR quebra:
+  `native WebSocket not found`).
+- Usuário de serviço `nexapdv`, `/srv/nexapdv/{releases,shared}`,
+  swap de 2 GiB e limite de journal criados.
+- Backup do frontend legado em
+  `/srv/nexapdv/shared/legado-<timestamp>/` (tarball sem
+  `node_modules`, config nginx, dump PM2, `SHA256SUMS`, permissão
+  restrita; contém `.env` legado — nunca copiar para o git/chat).
+- Ensaio placeholder (build production com chave placeholder,
+  **nunca oficial**) em `releases/ensaio-placeholder-2026-12-17`,
+  serviço `nexapdv-ensaio` só em `127.0.0.1:3001`: health 200,
+  `/auth` 200, faixa de desenvolvimento ausente, restart ok,
+  legado intacto em 3000. Hash do artefato conferido no envio.
+- Configs finais preparadas em `/srv/nexapdv/shared/config/`
+  (unit porta 3000, Caddyfile + modos manutenção/live) — nada
+  ativado em 80/443.
+- Pendente de Miguel: **snapshot da VPS no painel Hostinger**
+  antes de `apt upgrade`/instalações; valores oficiais só na
+  janela; decisão nginx × Caddy no T+40.
+
 ## O que Miguel precisa ter em mãos
 
 - Acesso ao painel Hostinger (snapshot, DNS) e SSH da VPS
