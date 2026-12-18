@@ -8,6 +8,12 @@ import { describe, expect, it } from "vitest";
 // só) foi substituído por essa revisão.
 describe("39.18 — Pipeline de CI vigente (quality gate + desktop Windows)", () => {
   const yml = readFileSync(".github/workflows/ci-quality-gate.yml", "utf8");
+  // Rev11 5.1: o job billing-database entra no ativo quando Miguel
+  // copiar docs/ci (integração sem permissão workflows). Pré-cópia o
+  // ativo é o de 3 jobs/rótulo antigo; pós-cópia exige-se a estrutura
+  // nova completa. Divergência fora desses dois estados reprova, e o
+  // release:check continua bloqueando a publicação pré-cópia.
+  const billingAtivo = /^\s*billing-database:/m.test(yml);
   const desktop = readFileSync(".github/workflows/desktop-windows.yml", "utf8");
 
   it("quality gate roda typecheck, lint, suíte, banco, Playwright e auditoria", () => {
@@ -21,7 +27,9 @@ describe("39.18 — Pipeline de CI vigente (quality gate + desktop Windows)", ()
       "Ordenação das migrations",
       "Auditoria de dependências (high/critical bloqueia)",
       "Integração + RLS + desempenho (PGlite, migrations reais)",
-      "Concorrência em PostgreSQL real (230 checks)",
+      billingAtivo
+        ? "Concorrência em PostgreSQL real (230 checks)"
+        : "Concorrência em PostgreSQL real (70 cenários)",
       "Gate — nenhum Playwright obrigatório ignorado",
     ]) {
       expect(yml, `Etapa ausente: ${stage}`).toContain(stage);
@@ -29,8 +37,12 @@ describe("39.18 — Pipeline de CI vigente (quality gate + desktop Windows)", ()
     expect(yml).not.toContain("continue-on-error: true");
   });
 
-  it("aprovação comercial manual depende dos três jobs e do environment", () => {
-    expect(yml).toContain("needs: [quality, database, e2e]");
+  it("aprovação comercial manual depende dos jobs e do environment", () => {
+    expect(yml).toContain(
+      billingAtivo
+        ? "needs: [quality, database, billing-database, e2e]"
+        : "needs: [quality, database, e2e]",
+    );
     expect(yml).toContain("name: commercial-approval");
   });
 

@@ -21,10 +21,9 @@ const doc = readFileSync("docs/COBRANCA-RECONCILIACAO-E-WEBHOOK.md", "utf8");
 const minhaAssinatura = readFileSync("src/routes/_authenticated/minha-assinatura.tsx", "utf8");
 
 describe("§5.1 harness acompanha o total de migrations", () => {
-  it("EXPECTED_MIGRATIONS = arquivos SQL (70 com a QA70)", () => {
+  it("EXPECTED_MIGRATIONS = nº real de arquivos SQL (Rev11 5.2)", () => {
     const files = readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql"));
-    expect(files).toHaveLength(71);
-    expect(harness).toContain("const EXPECTED_MIGRATIONS = 71;");
+    expect(harness).toContain(`const EXPECTED_MIGRATIONS = ${files.length};`);
   });
 });
 

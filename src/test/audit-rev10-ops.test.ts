@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -81,15 +81,25 @@ describe("Rev10 §5.3 portas definitivas legado 3000 x novo 3001", () => {
   });
 });
 
-describe("Rev10 §5.4/§5.5 contagem 70 e hashes por manifesto", () => {
-  it("R5 e runner em 70, sem 67/68 operacionais", () => {
-    expect(deployment).toContain("Histórico das 70");
-    expect(deployment).toContain("# exatamente 70");
-    expect(deployment).toContain("# precisa ser exatamente 70");
-    expect(deployment).not.toContain("exatamente 67");
-    expect(deployment).not.toContain("exatamente 68");
-    expect(janela).toContain("lista das 70");
-    expect(janela).not.toContain("lista das 67");
+describe("Rev10 §5.4/§5.5 + Rev11 §5.2 contagem derivada e hashes", () => {
+  it("docs operativos = nº real de arquivos de migration", () => {
+    // Rev11 5.2: nada de número fixo aprovando doc velha; a contagem
+    // oficial é a dos arquivos em supabase/migrations.
+    const n = readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).length;
+    expect(deployment).toContain(`Histórico das ${n}`);
+    expect(deployment).toContain(`# exatamente ${n}`);
+    expect(deployment).toContain(`# precisa ser exatamente ${n}`);
+    expect(deployment).toContain(`Runner das ${n} migrations`);
+    expect(janela).toContain(`lista das ${n}`);
+    expect(janela).toContain(`${n} migrations pelo runner`);
+    expect(vps).toContain(`${n} migrations pelo runner`);
+    const readme = readFileSync("supabase/implantacao-oficial/README.md", "utf8");
+    expect(readme).toContain(`(${n} migrations)`);
+    expect(readme).toContain(`≠ ${n} homologadas`);
+    for (const doc of [deployment, janela, vps, readme]) {
+      expect(doc).not.toMatch(new RegExp(`\\b${n - 1} migrations\\b`));
+      expect(doc).not.toMatch(new RegExp(`\\b${n - 2} migrations\\b`));
+    }
   });
 
   it("item 21a: cada arquivo contra o próprio manifesto", () => {

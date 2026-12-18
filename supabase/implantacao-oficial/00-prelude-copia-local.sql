@@ -77,3 +77,9 @@ returns bigint language sql as $$ select 0::bigint $$;
 create schema if not exists storage;
 create table if not exists storage.buckets (id text primary key, name text, public boolean default false, created_at timestamptz default now());
 create table if not exists storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid, created_at timestamptz default now());
+
+-- Rev11 5.3: no Supabase o pgcrypto vive em extensions (digest do
+-- audit log); sem isto o checkout da primeira venda quebra na copia.
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+grant usage on schema extensions to anon, authenticated, service_role;

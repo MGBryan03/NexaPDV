@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -57,7 +57,8 @@ describe("Rev9 §5.3 get_company_license_state exige vínculo", () => {
 
 describe("Rev9 §5.4 licença do Bar do Naldo no harness", () => {
   it("exatamente 1 Essencial R$100 ativa, sem faturas fictícias", () => {
-    expect(harness).toContain("const EXPECTED_MIGRATIONS = 71;");
+    const nMig = readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).length;
+    expect(harness).toContain(`const EXPECTED_MIGRATIONS = ${nMig};`);
     expect(harness).toContain(
       "exatamente 1 assinatura Essencial R$100 ativa, sem faturas ficticias",
     );

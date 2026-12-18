@@ -147,7 +147,11 @@ for (const file of migrationFiles) {
   await admin.query(readFileSync(path.join(ROOT, "supabase/migrations", file), "utf8"));
 }
 console.log(`migrations aplicadas: ${migrationFiles.length}`);
-check("migrations = 71 arquivos", migrationFiles.length === 71, String(migrationFiles.length));
+check(
+  "migrations = 72 arquivos (Rev11)",
+  migrationFiles.length === 72,
+  String(migrationFiles.length),
+);
 
 // ---- Fixtures descartáveis -------------------------------------------
 const U = {
@@ -708,13 +712,13 @@ async function subscription(company) {
     const hasReports = fx.plan !== "essencial";
     const hasFinance = ["business", "enterprise"].includes(fx.plan);
     for (const role of ["proprietario", "gerente", "caixa", "estoquista", "financeiro"]) {
-      const shouldPass = hasReports && role !== "estoquista";
+      // Rev11 5.4: caixa e estoquista sem indicadores gerenciais.
+      const shouldPass = hasReports && !["estoquista", "caixa"].includes(role);
       if (shouldPass) {
         const ind = await indicators(fx.c[role]);
-        const canCost = role !== "caixa";
         check(
-          `QA71 A1 indicadores ${fx.plan}/${role} custo=${canCost}`,
-          canCost ? ind.cmv_cost !== null : ind.cmv_cost === null && ind.gross_profit === null,
+          `QA71/Rev11 A1 indicadores ${fx.plan}/${role} custo visivel`,
+          ind.cmv_cost !== null,
           JSON.stringify({ cmv: ind.cmv_cost, lucro: ind.gross_profit }),
         );
       } else {
@@ -759,8 +763,16 @@ async function subscription(company) {
     ess.c.proprietario,
     `SELECT public.get_dashboard_indicators('today')`,
   );
-  const dash = await rpc(pro.c.caixa, `SELECT public.get_dashboard_indicators('today') AS r`);
-  check("QA71 A1 dashboard Pro caixa sem CMV", dash.cmv_cost === null);
+  await expectDeny(
+    "Rev11 5.4 dashboard Pro caixa negado (matriz)",
+    pro.c.caixa,
+    `SELECT public.get_dashboard_indicators('today')`,
+  );
+  const dashOwner = await rpc(
+    pro.c.proprietario,
+    `SELECT public.get_dashboard_indicators('today') AS r`,
+  );
+  check("Rev11 5.4 dashboard Pro proprietario ok", dashOwner !== null);
   await expectDeny(
     "QA71 A1 commercial_indicators_json direto proprietario",
     biz.c.proprietario,
@@ -775,8 +787,8 @@ async function subscription(company) {
     [pro.company],
   );
   check(
-    "QA71 A1 view fatos Pro caixa CMV mascarado",
-    factsCashier.rows.length >= 1 && factsCashier.rows.every((r) => r.cmv_known_cost === null),
+    "Rev11 5.4 view fatos Pro caixa zero linhas (sem relatorios/CRM)",
+    factsCashier.rows.length === 0,
   );
   const factsOwner = await pro.c.proprietario.query(
     `SELECT cmv_known_cost FROM public.vw_commercial_sale_facts WHERE company_id=$1`,
@@ -800,10 +812,7 @@ async function subscription(company) {
     `SELECT cost, stock_value_cost FROM public.vw_inventory_valuation WHERE company_id=$1`,
     [pro.company],
   );
-  check(
-    "QA71 A1 view estoque Pro caixa custo mascarado",
-    valCashier.rows.length >= 1 && valCashier.rows.every((r) => r.cost === null),
-  );
+  check("Rev11 5.4 view estoque Pro caixa zero linhas", valCashier.rows.length === 0);
   await expectDeny(
     "QA71 A1 view raw sem grant caixa",
     pro.c.caixa,
@@ -836,6 +845,16 @@ async function subscription(company) {
     [blindId],
   );
   const mgrSale = await qa71Sale(biz, biz.c.gerente, bizProduct, "qa71-venda-biz-gerente");
+  // CRM Business+: caixa atende e le fatos sem custo (fluxo preservado).
+  const factsBizCashier = await biz.c.caixa.query(
+    `SELECT cmv_known_cost FROM public.vw_commercial_sale_facts WHERE company_id=$1`,
+    [biz.company],
+  );
+  check(
+    "Rev11 5.4 view fatos Business caixa via CRM, CMV mascarado",
+    factsBizCashier.rows.length >= 1 &&
+      factsBizCashier.rows.every((r) => r.cmv_known_cost === null),
+  );
   const cashierSeesMgr = await biz.c.caixa.query(
     `SELECT id FROM public.cash_sessions WHERE id=$1`,
     [mgrSale.sessionId],

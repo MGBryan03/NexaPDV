@@ -465,7 +465,7 @@ pós-virada e continua pendente (check-in 22/12).
 | T0 | **Manutenção 503 do Nginx ligada + congelamento efetivo total** (Rev10 §6): registrar `T_CUTOVER` só quando ninguém vende, sessões revogadas com a validade dos JWTs considerada, integrações/agendamentos que escrevem pausados e conferidos e admin restrito à equipe — antes de qualquer backup/migração. |
 | T+10 | **Backup definitivo em duas execuções** (inventário → `--final`, IMPLANTACAO-6 §Backup) + hash + cópia externa criptografada. |
 | T+25 | **Restauração isolada do backup definitivo de sábado** (Rev9 §8): restaurar em cópia descartável, contagens/somas conferidas contra o inventário do congelamento. Só com restore provado segue para o destrutivo. |
-| T+45 | Passo 10 + 71 migrations pelo runner (DEPLOYMENT §4.10) + passos 20/30/40. Nunca `db push`. Erro = parar, não improvisar. |
+| T+45 | Passo 10 + 72 migrations pelo runner (DEPLOYMENT §4.10) + passos 20/30/40. Nunca `db push`. Erro = parar, não improvisar. |
 | T+60 | Bar do Naldo provisionado no **Essencial**; superadmin oficial novo criado (MFA testado); credenciais trocadas (chaves de API não rotacionam — DEPLOYMENT §6 R4); `platform_staff` conferido. |
 | T+70 | Edge Functions oficiais publicadas + segredos por nome (IMPLANTACAO-4 §5); os **dois** cron jobs agendados e HTTP 200 conferido. |
 | T+75 | Preservar o **legado isolado e revogado** (4.1); empresas de teste fora do modelo novo. **Não** excluir nada nem rodar o passo 50 no sábado. |

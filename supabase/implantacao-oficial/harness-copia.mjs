@@ -15,6 +15,9 @@
 //   7. saldo historico 7.3: venda sintetica fiado/parcial no legado
 //      importa com remaining_amount preservado e consultavel no
 //      Essencial; fiado NOVO via checkout do proprietario e recusado;
+//   7b. Rev11 5.3: contadores/liquido/categorias obrigatorios e
+//      PRIMEIRA VENDA NOVA sobre a copia migrada (numero continuo,
+//      idempotencia, baixa de estoque, comprovante, reversao);
 //   8. rollback funcional completo (4.2, segunda copia): estrutura
 //      (tabelas/funcoes/trigger de cadastro/politicas/grants/RLS),
 //      auth.users preservado, RPCs legadas executaveis, abertura de
@@ -112,7 +115,7 @@ async function freshCopy() {
 // Total homologado para a janela: se uma migration nova entrar, o
 // harness reprova de proposito -- atualizar a homologacao (e este
 // numero) antes da CI definitiva, nunca aplicar a mais no oficial.
-const EXPECTED_MIGRATIONS = 71;
+const EXPECTED_MIGRATIONS = 72;
 async function applyMigrations(db) {
   const files = readdirSync(MIGRATIONS)
     .filter((f) => f.endsWith(".sql"))
@@ -241,6 +244,43 @@ const setRealUuid = (db) =>
       num(rec1.diferencas.vendas_com_saldo) === 0,
   );
   check("aberturas de estoque no ledger", num(rec1.depois_novo.aberturas_estoque) > 0);
+  // Rev11 5.3: verificacoes obrigatorias individuais (nao so diferencas).
+  check(
+    "Rev11 5.3 proximo numero de venda = maior historico + 1",
+    num(rec1.depois_novo.proximo_numero_venda) === num(rec1.depois_novo.maior_numero_venda) + 1,
+    `maior=${rec1.depois_novo.maior_numero_venda} proximo=${rec1.depois_novo.proximo_numero_venda}`,
+  );
+  check(
+    "Rev11 5.3 proximo cupom inicializado (= maior historico + 1)",
+    num(rec1.depois_novo.proximo_numero_cupom) === num(rec1.depois_novo.maior_numero_venda) + 1,
+    `cupom=${rec1.depois_novo.proximo_numero_cupom}`,
+  );
+  check(
+    "Rev11 5.3 pagamentos historicos com liquido preservado (sem liquido=0)",
+    num(rec1.depois_novo.pagamentos_sem_liquido) === 0 && num(rec1.depois_novo.pagamentos) > 0,
+    `sem_liquido=${rec1.depois_novo.pagamentos_sem_liquido}`,
+  );
+  const catCheck = await db.query(
+    `select (select count(distinct coalesce(nullif(btrim(category), ''), 'Geral'))
+               from public.products where company_id = $1)::int categorias_produtos,
+            (select count(*)::int from public.product_categories
+              where company_id = $1) categorias_formais,
+            (select count(*)::int from public.products p
+              where p.company_id = $1 and not exists (
+                select 1 from public.product_categories pc
+                 where pc.company_id = p.company_id
+                   and lower(pc.name) =
+                       lower(coalesce(nullif(btrim(p.category), ''), 'Geral'))))
+              produtos_sem_categoria`,
+    [REAL_UUID],
+  );
+  check(
+    "Rev11 5.3 categorias formais correspondem aos produtos importados",
+    catCheck.rows[0].produtos_sem_categoria === 0 &&
+      catCheck.rows[0].categorias_formais >= catCheck.rows[0].categorias_produtos &&
+      num(rec1.depois_novo.categorias) === catCheck.rows[0].categorias_formais,
+    JSON.stringify(catCheck.rows[0]),
+  );
 
   await db.exec(sqlFile("20-dados-bar-do-naldo.sql"));
   await db.exec(sqlFile("30-provisionamento-superadmin.sql"));
@@ -347,6 +387,144 @@ const setRealUuid = (db) =>
     await db.query(`delete from legado_oficial.sales where id = $1`, [synthId]);
   }
 
+  // Rev11 5.3 (decisivo): primeira venda NOVA sobre a copia do legado
+  // ja migrada, como proprietario autenticado (Essencial). Numero
+  // continuo, segundo envio idempotente, baixa, comprovante e reversao.
+  let rev11SaleTotal = 0;
+  {
+    const owner = (
+      await db.query(
+        `select id from public.user_profiles where company_id = $1 and role = 'proprietario' limit 1`,
+        [REAL_UUID],
+      )
+    ).rows[0].id;
+    const prod = (
+      await db.query(
+        `select id, price, stock from public.products
+          where company_id = $1 and stock >= 2 and price > 0
+          order by stock desc limit 1`,
+        [REAL_UUID],
+      )
+    ).rows[0];
+    const before = (
+      await db.query(
+        `select (select coalesce(max(number),0) from public.sales where company_id=$1)::int maior,
+                (select next_number from public.company_sale_counters where company_id=$1)::int proximo,
+                (select next_receipt_number from public.receipt_settings where company_id=$1)::int cupom,
+                (select count(*)::int from public.sales where company_id=$1) vendas`,
+        [REAL_UUID],
+      )
+    ).rows[0];
+    // Sessao de caixa aberta do proprietario (a do bloco 7.3 ou nova).
+    let session = (
+      await db.query(
+        `select id from public.cash_sessions
+          where company_id = $1 and user_id = $2 and status = 'open'
+          order by opened_at desc limit 1`,
+        [REAL_UUID, owner],
+      )
+    ).rows[0];
+    if (!session) {
+      session = (
+        await db.query(
+          `insert into public.cash_sessions (company_id, user_id, opened_at, opening_amount, status, register_id)
+           select $1, $2, now(), 0, 'open', id from public.cash_registers where company_id = $1 limit 1
+           returning id`,
+          [REAL_UUID, owner],
+        )
+      ).rows[0];
+    }
+    const price = Number(prod.price);
+    rev11SaleTotal = price;
+    const op = "rev11-primeira-venda-pos-migracao";
+    const checkout = () =>
+      db.query(
+        `select * from public.checkout_sale_v2(
+           _items => $1::jsonb, _payments => $2::jsonb,
+           _delivery_fee => 0::numeric, _service_fee => 0::numeric,
+           _idempotency_key => $3, _client_operation_id => $3,
+           _cash_session_id => $4::uuid)`,
+        [
+          JSON.stringify([{ id: prod.id, qty: 1, price }]),
+          JSON.stringify([{ method: "dinheiro", amount: price, status: "manual_registered" }]),
+          op,
+          session.id,
+        ],
+      );
+    await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [owner]);
+    await db.query(`select set_config('request.jwt.claim.role', 'authenticated', false)`);
+    await db.exec(`set role authenticated`);
+    const first = (await checkout()).rows[0];
+    const stockAfterFirst = num(
+      (await db.query(`select stock from public.products where id = $1`, [prod.id])).rows[0].stock,
+    );
+    check(
+      "Rev11 5.3 primeira venda nova registrada com numero continuo",
+      // Continuidade pelo contador (a venda sintetica 7.3 consumiu um
+      // numero na copia; na janela, proximo = maior+1, provado acima).
+      !!first.sale_id && num(first.number) === before.proximo && before.proximo > before.maior,
+      `numero=${first.number} esperado=${before.proximo} maior=${before.maior}`,
+    );
+    check(
+      "Rev11 5.3 baixa de estoque correta na primeira venda",
+      stockAfterFirst === num(prod.stock) - 1,
+      `antes=${prod.stock} depois=${stockAfterFirst}`,
+    );
+    const second = (await checkout()).rows[0];
+    const afterSecond = (
+      await db.query(
+        `select (select count(*)::int from public.sales where company_id=$1) vendas,
+                (select stock from public.products where id=$2) estoque`,
+        [REAL_UUID, prod.id],
+      )
+    ).rows[0];
+    check(
+      "Rev11 5.3 segundo envio da mesma venda sem duplicacao (idempotencia)",
+      second.sale_id === first.sale_id &&
+        afterSecond.vendas === before.vendas + 1 &&
+        num(afterSecond.estoque) === stockAfterFirst,
+      `vendas=${afterSecond.vendas} antes=${before.vendas}`,
+    );
+    const receipt = (
+      await db.query(`select public.allocate_next_receipt_number($1::uuid) as n`, [first.sale_id])
+    ).rows[0];
+    const saleRow = (
+      await db.query(
+        `select receipt_number, status, total_amount from public.sales where id = $1`,
+        [first.sale_id],
+      )
+    ).rows[0];
+    check(
+      "Rev11 5.3 comprovante gerado com numero inicializado",
+      num(receipt.n) === before.cupom && num(saleRow.receipt_number) === before.cupom,
+      `cupom=${receipt.n} esperado=${before.cupom}`,
+    );
+    const reversed = (
+      await db.query(
+        `select public.reverse_sale_tx($1::uuid,'cancelamento','cancelamento harness Rev11',NULL,NULL,'dinheiro',NULL,NULL,$2::uuid) as r`,
+        [first.sale_id, session.id],
+      )
+    ).rows[0].r;
+    await db.exec(`reset role`);
+    await db.query(`select set_config('request.jwt.claim.sub', '', false)`);
+    await db.query(`select set_config('request.jwt.claim.role', '', false)`);
+    const afterReverse = (
+      await db.query(
+        `select (select stock from public.products where id=$1) estoque,
+                (select status from public.sales where id=$2) status`,
+        [prod.id, first.sale_id],
+      )
+    ).rows[0];
+    check(
+      "Rev11 5.3 cancelamento/reversao consistente (estoque devolvido)",
+      reversed &&
+        reversed.ok !== false &&
+        num(afterReverse.estoque) === num(prod.stock) &&
+        afterReverse.status !== saleRow.status,
+      `status=${afterReverse.status} estoque=${afterReverse.estoque}`,
+    );
+  }
+
   // 4.1: legado isolado/protegido durante a retencao.
   const priv = await db.query(
     `select has_schema_privilege('anon','legado_oficial','usage') anon_uso,
@@ -390,8 +568,8 @@ const setRealUuid = (db) =>
   check(
     "passo 50 posterior com travas: so empresa real, dados integros",
     num(fin.rows[0].empresas) === 1 &&
-      num(fin.rows[0].vendas) === realSales.length &&
-      approx(fin.rows[0].soma, EXPECT.vendasSomaReal) &&
+      num(fin.rows[0].vendas) === realSales.length + 1 &&
+      approx(fin.rows[0].soma, EXPECT.vendasSomaReal + rev11SaleTotal) &&
       num(fin.rows[0].produtos) === realProducts.length &&
       num(fin.rows[0].estoque) === EXPECT.estoqueReal &&
       fin.rows[0].legado_removido === true,

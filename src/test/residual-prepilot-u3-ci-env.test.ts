@@ -233,6 +233,12 @@ describe("Pré-piloto §4.4 (U3) — CI, Playwright e aprovação humana", () =>
             .replace(
               "quality + database + billing-database + e2e verdes",
               "quality + database + e2e verdes",
+            )
+            // Rev11 5.1: rótulo do passo de concorrência também só
+            // muda na cópia (230 checks x 70 cenários).
+            .replace(
+              "Concorrência em PostgreSQL real (230 checks)",
+              "Concorrência em PostgreSQL real (70 cenários)",
             ),
         );
       expect(stripped).toEqual(activeBody);

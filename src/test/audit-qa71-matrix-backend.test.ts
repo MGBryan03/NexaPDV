@@ -2,7 +2,7 @@
 /**
  * QA71 (migration 71): matriz QA backend 4 planos x 5 cargos +
  * superadmin. Prova comportamental em scripts/billing-rev8-real-pg.mjs
- * (PG real, sessões authenticated, 230 checks); aqui guardas estáticas.
+ * (PG real, sessões authenticated, 232 checks); aqui guardas estáticas.
  */
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -17,16 +17,16 @@ const migration = readFileSync(
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 
 describe("QA71 migration 71 — matriz backend", () => {
-  it("71 migrations e harness/contagens alinhados", () => {
+  it("contagem derivada dos arquivos = harness/PG (Rev11 5.2)", () => {
     const files = readdirSync(path.join(ROOT, "supabase/migrations")).filter((f) =>
       f.endsWith(".sql"),
     );
-    expect(files).toHaveLength(71);
+    const n = files.length;
     expect(read("supabase/implantacao-oficial/harness-copia.mjs")).toContain(
-      "const EXPECTED_MIGRATIONS = 71;",
+      `const EXPECTED_MIGRATIONS = ${n};`,
     );
     expect(read("scripts/billing-rev8-real-pg.mjs")).toContain("QA71 C1");
-    expect(read("scripts/billing-rev8-real-pg.mjs")).toContain("migrations = 71 arquivos");
+    expect(read("scripts/billing-rev8-real-pg.mjs")).toContain(`migrations = ${n} arquivos`);
   });
 
   it("C1/C2: cargos/convites sem escalação e caixa sem UPDATE direto", () => {
