@@ -18,6 +18,9 @@
 //   7b. Rev11 5.3: contadores/liquido/categorias obrigatorios e
 //      PRIMEIRA VENDA NOVA sobre a copia migrada (numero continuo,
 //      idempotencia, baixa de estoque, comprovante, reversao);
+//   7c. Rev12 3.2 (ressalva): abertura e fechamento de caixa pelo
+//      FLUXO NORMAL (RPCs open/close_cash_session_tx como proprietario
+//      autenticado), nao so sessao preparada direto na copia;
 //   8. rollback funcional completo (4.2, segunda copia): estrutura
 //      (tabelas/funcoes/trigger de cadastro/politicas/grants/RLS),
 //      auth.users preservado, RPCs legadas executaveis, abertura de
@@ -522,6 +525,184 @@ const setRealUuid = (db) =>
         num(afterReverse.estoque) === num(prod.stock) &&
         afterReverse.status !== saleRow.status,
       `status=${afterReverse.status} estoque=${afterReverse.estoque}`,
+    );
+  }
+
+  // Rev12 3.2 (ressalva): a sessao da primeira venda foi preparada/
+  // reutilizada direto na copia; aqui abertura e fechamento passam
+  // pelo fluxo normal da aplicacao (RPCs que o front chama), como
+  // proprietario autenticado no Essencial. Fecha a sessao aberta do
+  // bloco Rev11, abre nova pela RPC e fecha pela RPC, conferindo
+  // status/esperado/diferenca e o pending_cash da abertura. O
+  // esperado e lido do resumo do banco (postgres, fora do mascaramento
+  // do fechamento cego); contado = esperado (ou 0 se esperado
+  // negativo) sempre com justificativa valida, entao divergencia
+  // residual nao bloqueia nem fica sem registro.
+  {
+    const owner = (
+      await db.query(
+        `select id from public.user_profiles where company_id = $1 and role = 'proprietario' limit 1`,
+        [REAL_UUID],
+      )
+    ).rows[0].id;
+    const openSessions = (
+      await db.query(
+        `select id, register_id, blind_closing from public.cash_sessions
+          where company_id = $1 and user_id = $2 and status = 'open'
+          order by opened_at asc`,
+        [REAL_UUID, owner],
+      )
+    ).rows;
+    const openSession = openSessions[openSessions.length - 1];
+    const expectedOf = async (sessionId) =>
+      num(
+        (await db.query(`select public.cash_session_summary_data($1::uuid) as s`, [sessionId]))
+          .rows[0].s.expected_cash,
+      );
+    const asOwner = async (fn) => {
+      await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [owner]);
+      await db.query(`select set_config('request.jwt.claim.role', 'authenticated', false)`);
+      await db.exec(`set role authenticated`);
+      try {
+        return await fn();
+      } finally {
+        await db.exec(`reset role`);
+        await db.query(`select set_config('request.jwt.claim.sub', '', false)`);
+        await db.query(`select set_config('request.jwt.claim.role', '', false)`);
+      }
+    };
+    const closeRow = async (sessionId) =>
+      (
+        await db.query(
+          `select status, expected_amount, counted_amount, difference_amount
+             from public.cash_sessions where id = $1`,
+          [sessionId],
+        )
+      ).rows[0];
+
+    // 1) Fechar pela RPC normal TODAS as sessoes abertas do
+    // proprietario (a do bloco Rev11 e eventual caixa antigo aberto
+    // do historico -- a RPC de abertura recusa com caixa aberto, como
+    // na aplicacao; na janela isso e a anomalia a decidir/fechar).
+    let closedAllOk = openSessions.length > 0;
+    const closedDetail = [];
+    for (const sess of openSessions) {
+      const expected = await expectedOf(sess.id);
+      const counted = Math.max(expected, 0);
+      const closed = await asOwner(
+        async () =>
+          (
+            await db.query(`select public.close_cash_session_tx($1::uuid, $2::numeric, $3) as r`, [
+              sess.id,
+              counted,
+              "fechamento harness Rev12 pelo fluxo normal",
+            ])
+          ).rows[0].r,
+      );
+      const row = await closeRow(sess.id);
+      closedAllOk &&=
+        row.status === "closed" &&
+        approx(row.expected_amount, expected) &&
+        approx(row.counted_amount, counted) &&
+        approx(row.difference_amount, counted - expected) &&
+        // Retorno coerente; esperado/diferenca podem vir mascarados
+        // (null) no fechamento cego sem visao gerencial.
+        approx(closed.counted_amount, counted) &&
+        (closed.expected_amount == null || approx(closed.expected_amount, expected)) &&
+        (closed.difference_amount == null || approx(closed.difference_amount, counted - expected));
+      closedDetail.push(
+        `esperado=${row.expected_amount} contado=${row.counted_amount} diferenca=${row.difference_amount} cego=${sess.blind_closing}`,
+      );
+    }
+    check(
+      "Rev12 3.2 fechamento das sessoes abertas do proprietario pela RPC normal",
+      closedAllOk,
+      `sessoes=${openSessions.length} ${closedDetail.join(" | ")}`,
+    );
+
+    // 2) Abrir nova sessao pela RPC normal (mesmo terminal, se houver).
+    const pendingBefore = num(
+      (
+        await db.query(
+          `select count(*)::int n from public.sale_refund_allocations
+            where company_id = $1 and status = 'pending_cash'`,
+          [REAL_UUID],
+        )
+      ).rows[0].n,
+    );
+    const opened = await asOwner(
+      async () =>
+        (
+          await db.query(
+            `select public.open_cash_session_tx(
+               _opening_amount => 50::numeric, _register_id => $1::uuid,
+               _terminal_name => 'Harness Rev12', _shift_label => 'Integral',
+               _blind_closing => false) as r`,
+            [openSession.register_id],
+          )
+        ).rows[0].r,
+    );
+    const newSessionId = opened.session?.id;
+    const pendingAfter = num(
+      (
+        await db.query(
+          `select count(*)::int n from public.sale_refund_allocations
+            where company_id = $1 and status = 'pending_cash'`,
+          [REAL_UUID],
+        )
+      ).rows[0].n,
+    );
+    check(
+      "Rev12 3.2 abertura de nova sessao pela RPC normal (pending_cash coerente)",
+      !!newSessionId &&
+        opened.session.status === "open" &&
+        opened.session.user_id === owner &&
+        approx(opened.session.opening_amount, 50) &&
+        num(opened.pending_cash_remaining) === pendingAfter &&
+        pendingAfter <= pendingBefore &&
+        // Baixa de pending_cash na abertura sai desta gaveta: o
+        // esperado nasce 50 menos o total baixado.
+        approx(await expectedOf(newSessionId), 50 - num(opened.pending_cash_settled_total)),
+      `status=${opened.session?.status} abertura=${opened.session?.opening_amount} pending_antes=${pendingBefore} pending_depois=${pendingAfter} baixado=${opened.pending_cash_settled_total}`,
+    );
+
+    // 3) Fechar a nova sessao pela RPC normal.
+    const expected2 = await expectedOf(newSessionId);
+    const counted2 = Math.max(expected2, 0);
+    const closed2 = await asOwner(
+      async () =>
+        (
+          await db.query(`select public.close_cash_session_tx($1::uuid, $2::numeric, $3) as r`, [
+            newSessionId,
+            counted2,
+            "fechamento harness Rev12 pelo fluxo normal",
+          ])
+        ).rows[0].r,
+    );
+    const row2 = await closeRow(newSessionId);
+    const stillOpen = num(
+      (
+        await db.query(
+          `select count(*)::int n from public.cash_sessions
+            where company_id = $1 and user_id = $2 and status = 'open'`,
+          [REAL_UUID, owner],
+        )
+      ).rows[0].n,
+    );
+    check(
+      "Rev12 3.2 fechamento da nova sessao pela RPC normal",
+      row2.status === "closed" &&
+        approx(row2.expected_amount, expected2) &&
+        approx(row2.counted_amount, counted2) &&
+        approx(row2.difference_amount, counted2 - expected2) &&
+        approx(closed2.expected_amount, expected2) &&
+        approx(closed2.difference_amount, counted2 - expected2),
+      `status=${row2.status} esperado=${row2.expected_amount} contado=${row2.counted_amount} diferenca=${row2.difference_amount}`,
+    );
+    check(
+      "Rev12 3.2 nenhuma sessao do proprietario resta aberta apos o fluxo normal",
+      stillOpen === 0,
+      `abertas=${stillOpen}`,
     );
   }
 

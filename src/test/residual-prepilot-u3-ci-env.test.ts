@@ -235,9 +235,9 @@ describe("Pré-piloto §4.4 (U3) — CI, Playwright e aprovação humana", () =>
               "quality + database + e2e verdes",
             )
             // Rev11 5.1: rótulo do passo de concorrência também só
-            // muda na cópia (230 checks x 70 cenários).
+            // muda na cópia (Fase 39 x 70 cenários; Rev12 5.1).
             .replace(
-              "Concorrência em PostgreSQL real (230 checks)",
+              "Concorrência em PostgreSQL real (Fase 39)",
               "Concorrência em PostgreSQL real (70 cenários)",
             ),
         );

@@ -28,7 +28,7 @@ describe("39.18 — Pipeline de CI vigente (quality gate + desktop Windows)", ()
       "Auditoria de dependências (high/critical bloqueia)",
       "Integração + RLS + desempenho (PGlite, migrations reais)",
       billingAtivo
-        ? "Concorrência em PostgreSQL real (230 checks)"
+        ? "Concorrência em PostgreSQL real (Fase 39)"
         : "Concorrência em PostgreSQL real (70 cenários)",
       "Gate — nenhum Playwright obrigatório ignorado",
     ]) {
@@ -44,6 +44,12 @@ describe("39.18 — Pipeline de CI vigente (quality gate + desktop Windows)", ()
         : "needs: [quality, database, e2e]",
     );
     expect(yml).toContain("name: commercial-approval");
+    // Rev12 5.1: os 232 checks são do script de cobrança, não do de
+    // concorrência da Fase 39 — rótulo no passo certo pós-cópia.
+    if (billingAtivo) {
+      expect(yml).toContain("Cobrança Rev8/Rev9 em PostgreSQL real (232 checks)");
+      expect(yml).not.toContain("(230 checks)");
+    }
   });
 
   it("homologação Windows roda no workflow desktop separado", () => {
