@@ -148,8 +148,8 @@ for (const file of migrationFiles) {
 }
 console.log(`migrations aplicadas: ${migrationFiles.length}`);
 check(
-  "migrations = 72 arquivos (Rev11)",
-  migrationFiles.length === 72,
+  "migrations = 73 arquivos (Rev13)",
+  migrationFiles.length === 73,
   String(migrationFiles.length),
 );
 

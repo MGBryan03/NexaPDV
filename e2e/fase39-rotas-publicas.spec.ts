@@ -64,10 +64,16 @@ test.describe("Fase 39.7 — rotas públicas reais", () => {
     await expect(page.locator("#email")).toBeVisible();
   });
 
-  test("/download carrega com botão do instalador Windows", async ({ page }) => {
+  // Rev13 §4.2: desktop em homologacao, instalador indisponivel por
+  // decisao comercial — o teste prova o comportamento aprovado, nao
+  // o botao antigo. Nao reintroduzir download indevido p/ passar.
+  test("/download informa homologacao e oferece a versao web, sem instalador", async ({ page }) => {
     await page.goto("/download");
     await expect(page.locator("h1").first()).toBeVisible();
-    await expect(page.getByRole("link", { name: /Baixar Instalador Windows/i })).toBeVisible();
+    await expect(page.getByText(/em homologação/i).first()).toBeVisible();
+    await expect(page.getByText(/Sem instalador público/i)).toBeVisible();
+    await expect(page.getByRole("link", { name: /Acessar a versão web/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Baixar Instalador Windows/i })).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
   });
 

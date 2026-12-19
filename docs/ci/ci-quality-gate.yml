@@ -28,7 +28,7 @@
 # ANTERIOR à cópia NÃO autoriza publicar. Depois da cópia, a
 # igualdade docs/ci x ativo é total e obrigatória, e o
 # `npm run release:check` bloqueia sem billing-database no ativo.
-# CI definitiva: a do commit fechado na sexta, já com as 69
+# CI definitiva: a do commit fechado na sexta, já com as 73
 # migrations homologadas no harness da cópia
 # (docs/IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md).
 #

@@ -297,41 +297,78 @@ for (let i = 0; i < N; i += 1) {
 }
 
 // --- 3. Dois cancelamentos da mesma venda --------------------------------
+// Rev13 §4.1: desde a migration 70, reverse_sale_tx recusa sessao de
+// caixa de outro operador. O cenario antigo mandava os dois operadores
+// com a sessao do primeiro e reprovava 5/10 no CI (run #155) sem
+// duplicar estoque. Cenario correto, sem enfraquecer a protecao:
+//  a) outro operador com a sessao alheia: BLOQUEADO, sem efeito;
+//  b) mesmo operador, duas conexoes, mesma chave: duas respostas
+//     validas (replay), um unico cancelamento;
+//  c) operadores autorizados (cada um no proprio caixa), chaves
+//     diferentes: exatamente uma reversao efetiva.
+// Nos tres casos: estoque volta uma unica vez e ha exatamente 1
+// registro em sale_refunds e 1 movimentacao de estorno no caixa.
 for (let i = 0; i < N; i += 1) {
   const product = await newProduct(10);
   const sale = await checkoutOn(cashierA, product, 2, `cancel-base-${i}`, session1);
   const item = (
     await admin.query(`SELECT id FROM public.sale_items WHERE sale_id = $1`, [sale.sale_id])
   ).rows[0];
-  const sameKey = i % 2 === 0;
-  const keyA = `44444444-4444-4444-8444-${String(i).padStart(12, "0")}`;
-  const keyB = sameKey ? keyA : `44444444-4444-4444-8444-${String(1000 + i).padStart(12, "0")}`;
-  const reverse = (client, key) =>
+  const reverse = (client, key, sessionId) =>
     client.query(
       `SELECT public.reverse_sale_tx(
-         _sale_id => $1::uuid, _kind => 'cancelamento', _reason => 'concorrência 39',
+         _sale_id => $1::uuid, _kind => 'cancelamento', _reason => 'concorrencia 39',
          _items => $2::jsonb, _refund_method => 'dinheiro',
          _cash_session_id => $3::uuid, _idempotency_key => $4::uuid) AS r`,
       [
         sale.sale_id,
         JSON.stringify([{ sale_item_id: item.id, quantity: 2, condition: "revendavel" }]),
-        session1,
+        sessionId,
         key,
       ],
     );
-  const pair = await parallel(
-    () => reverse(cashierA, keyA),
-    () => reverse(cashierB, keyB),
+  // a) Caixa de outro operador: bloqueado antes de qualquer efeito.
+  const blockedKey = `44444444-4444-4444-8444-${String(2000 + i).padStart(12, "0")}`;
+  const [blocked] = await Promise.allSettled([reverse(cashierB, blockedKey, session1)]);
+  const stockAfterBlock = await stockOf(product);
+  check(
+    "cancelamento_caixa_outro_operador",
+    blocked.status === "rejected" &&
+      /outro operador/i.test(blocked.reason?.message ?? "") &&
+      stockAfterBlock === 8,
+    `rep ${i}: status=${blocked.status} stock=${stockAfterBlock} erro=${blocked.reason?.message?.slice(0, 80)}`,
   );
+  const sameKey = i % 2 === 0;
+  const keyA = `44444444-4444-4444-8444-${String(i).padStart(12, "0")}`;
+  const keyB = sameKey ? keyA : `44444444-4444-4444-8444-${String(1000 + i).padStart(12, "0")}`;
+  // b) mesma chave: mesmo operador em duas conexoes (cashierA e user
+  // sao clientes pg distintos com o mesmo uid), sessao propria.
+  // c) chaves diferentes: A no caixa dele, B no caixa dele (session2).
+  const pair = sameKey
+    ? await parallel(
+        () => reverse(cashierA, keyA, session1),
+        () => reverse(user, keyB, session1),
+      )
+    : await parallel(
+        () => reverse(cashierA, keyA, session1),
+        () => reverse(cashierB, keyB, session2),
+      );
   const stock = await stockOf(product);
-  // Mesma chave: os dois retornam (replay), efeito único. Chaves
-  // diferentes: exatamente um cancela, o outro recebe erro. Nos dois
-  // casos o estoque volta uma única vez (10).
+  const counts = (
+    await admin.query(
+      `SELECT
+         (SELECT count(*)::int FROM public.sale_refunds WHERE sale_id = $1) AS refunds,
+         (SELECT count(*)::int FROM public.cash_movements cm
+            JOIN public.sale_refunds sr ON sr.id = cm.refund_id
+           WHERE sr.sale_id = $1) AS movements`,
+      [sale.sale_id],
+    )
+  ).rows[0];
   const expectedOk = sameKey ? 2 : 1;
   check(
     "dois_cancelamentos",
-    okCount(pair) === expectedOk && stock === 10,
-    `rep ${i} sameKey=${sameKey}: ok=${okCount(pair)} stock=${stock} erros=${pair.map((r) => r.reason?.message?.slice(0, 80))}`,
+    okCount(pair) === expectedOk && stock === 10 && counts.refunds === 1 && counts.movements === 1,
+    `rep ${i} sameKey=${sameKey}: ok=${okCount(pair)} stock=${stock} refunds=${counts.refunds} movements=${counts.movements} erros=${pair.map((r) => r.reason?.message?.slice(0, 80))}`,
   );
 }
 
