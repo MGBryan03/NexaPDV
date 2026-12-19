@@ -3,27 +3,34 @@
 # NexaPDV — Quality Gate completo (Fase 39.18 + auditoria v1.20.0 §5 +
 # correções residuais pré-piloto §4.4, Unidade 3 — versão FINAL revisada)
 #
-# ESTADO (16/12/2026): este workflow JÁ ESTÁ ATIVO em
-# .github/workflows/ci-quality-gate.yml e a CI roda nos pushes.
-# O corpo YAML (linhas não-comentário) dos dois arquivos é idêntico —
-# um teste da suíte garante isso; só este cabeçalho difere (a cópia
-# ativa mantém o cabeçalho antigo, com os refs dos projetos). Este
-# arquivo em docs/ci/ é a referência versionada; qualquer alteração
-# no corpo aqui só vale depois de copiada para .github/workflows/
-# pelo responsável (a integração do agente não tem permissão
-# `workflows`) e de uma CI verde do commit resultante.
-# Para a janela de virada: CI definitiva é a do commit fechado na
-# sexta, já com as 68 migrations homologadas no harness da cópia
-# (docs/IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md, itens 11c/11d).
-# Pendente de cópia pelo responsável na sexta, antes do freeze:
-# passo "Cobrança Rev8 em PostgreSQL real" no job database
-# (node scripts/billing-rev8-real-pg.mjs | tee billing-rev8-report.txt,
-# env BILLING_PG_HOST=127.0.0.1 BILLING_PG_PORT=5432
-# BILLING_PG_USER=postgres BILLING_PG_PASSWORD=postgres, shell bash
-# com set -o pipefail; artifact database-report inclui
-# billing-rev8-report.txt). Sem a cópia, corpo docs/ci x ativo
-# divergiria e o gate reprovaria — por isso o passo ainda não está
-# no corpo de nenhum dos dois arquivos.
+# ESTADO (17/12/2026, Rev9 §5.1): workflow JÁ ESTÁ ATIVO em
+# .github/workflows/ci-quality-gate.yml; o corpo abaixo já
+# contém o job EXECUTÁVEL `billing-database` (PostgreSQL descartável
+# próprio + scripts/billing-rev8-real-pg.mjs + artifact). A cópia
+# ativa em .github/workflows/ci-quality-gate.yml ainda NÃO tem esse
+# job (só comentários) — divergência ESPERADA e única até a cópia.
+# AÇÃO DO MIGUEL, sexta 18/12 ANTES do freeze (Rev10 §5.1, na ordem):
+#   1. copiar o corpo YAML (linhas não-comentário) deste arquivo para
+#      .github/workflows/ci-quality-gate.yml substituindo o corpo
+#      atual (manter o cabeçalho da cópia ativa);
+#   2. conferir no arquivo ativo: job `billing-database:` presente e
+#      `commercial-approval` com
+#      `needs: [quality, database, billing-database, e2e]`;
+#   3. commit + push desse commit (é o commit do freeze);
+#   4. executar a CI completa e aprovar somente a CI desse commit;
+#   5. registrar commit, número da execução (run) e aprovação humana
+#      no registro da janela (docs/IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md).
+# A integração do agente não tem permissão `workflows`, por isso a
+# cópia é manual. Sem a cópia, a cobrança em PostgreSQL real NÃO roda
+# no CI e o gate não aprova a virada. AVISO (Rev10 §5.1): a CI atual
+# pode ficar verde mesmo sem o job financeiro (tolerância temporária
+# do teste de igualdade, com prazo até o fim da sexta) — aprovação
+# ANTERIOR à cópia NÃO autoriza publicar. Depois da cópia, a
+# igualdade docs/ci x ativo é total e obrigatória, e o
+# `npm run release:check` bloqueia sem billing-database no ativo.
+# CI definitiva: a do commit fechado na sexta, já com as 73
+# migrations homologadas no harness da cópia
+# (docs/IMPLANTACAO-6-JANELA-BAR-DO-NALDO.md).
 #
 # Configuração que continua valendo no GitHub (já feita; conferir, não
 # refazer às cegas):
@@ -151,7 +158,7 @@ jobs:
       # nada de install dinâmico no CI.
       # Revisão 2 §5.4: pipefail — o tee não pode mascarar a falha do
       # teste de concorrência (exit code é o do node, não o do tee).
-      - name: Concorrência em PostgreSQL real (70 cenários)
+      - name: Concorrência em PostgreSQL real (Fase 39)
         shell: bash
         env:
           PHASE39_PG_HOST: 127.0.0.1
@@ -168,6 +175,52 @@ jobs:
         with:
           name: database-report
           path: concurrency-report.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+  billing-database:
+    name: Cobrança Rev8/Rev9 em PostgreSQL real isolado
+    runs-on: ubuntu-latest
+    # Revisão 9 §5.1/§5.2: job próprio com service PostgreSQL
+    # descartável só dele — papéis da instância não colidem com o job
+    # database e o passo é executável (não comentário).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: phase39-local-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Cobrança Rev8/Rev9 em PostgreSQL real (232 checks)
+        shell: bash
+        env:
+          BILLING_PG_HOST: 127.0.0.1
+          BILLING_PG_PORT: "5432"
+          BILLING_PG_USER: postgres
+          BILLING_PG_PASSWORD: phase39-local-only
+        run: |
+          set -o pipefail
+          node scripts/billing-rev8-real-pg.mjs | tee billing-rev8-report.txt
+      - name: Relatório cobrança PostgreSQL real
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: billing-database-report
+          path: billing-rev8-report.txt
           if-no-files-found: ignore
           retention-days: 14
 
@@ -217,7 +270,7 @@ jobs:
   commercial-approval:
     name: Aprovação comercial manual (auditoria §5)
     runs-on: ubuntu-latest
-    needs: [quality, database, e2e]
+    needs: [quality, database, billing-database, e2e]
     # Aprovação humana só faz sentido para release: main, release/* ou
     # execução manual — PR não fica aguardando revisor do environment.
     if: >-
@@ -232,5 +285,5 @@ jobs:
       - name: Release aprovada manualmente
         run: |
           echo "Aprovado por revisor humano (environment commercial-approval)"
-          echo "quality + database + e2e verdes, Vitest e Playwright sem testes obrigatorios ignorados."
+          echo "quality + database + billing-database + e2e verdes, Vitest e Playwright sem testes obrigatorios ignorados."
           echo "Commit: ${{ github.sha }}"
