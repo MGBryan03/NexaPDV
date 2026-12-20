@@ -44,12 +44,27 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+// HTML nunca pode ficar em cache heurístico: a janela do aplicativo aberta
+// antes de um deploy reutilizaria o documento antigo, apontando para chunks
+// que já não existem (404 e tela de erro). Assets com hash seguem imutáveis.
+function withDocumentNoCache(response: Response): Response {
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("text/html")) return response;
+  const headers = new Headers(response.headers);
+  headers.set("cache-control", "no-cache");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      return withDocumentNoCache(await normalizeCatastrophicSsrResponse(response));
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {

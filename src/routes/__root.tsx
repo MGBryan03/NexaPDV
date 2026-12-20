@@ -13,6 +13,7 @@ import { useEffect, type ReactNode, useState } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { appEnv } from "@/lib/env";
+import { isChunkLoadError, reloadOnceForChunkError } from "@/lib/chunk-reload";
 
 import type { User } from "@supabase/supabase-js";
 
@@ -40,7 +41,14 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
-  useEffect(() => {}, [error]);
+  // Janela aberta antes de um deploy tenta baixar chunk da release antiga
+  // (404). Recarregar o documento uma vez busca a release atual sozinho.
+  useEffect(() => {
+    reloadOnceForChunkError(error, {
+      storage: window.sessionStorage,
+      reload: () => window.location.reload(),
+    });
+  }, [error]);
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
@@ -48,6 +56,10 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
         <p className="mt-2 text-sm text-muted-foreground">Algo deu errado. Tente novamente.</p>
         <button
           onClick={() => {
+            if (isChunkLoadError(error)) {
+              window.location.reload();
+              return;
+            }
             router.invalidate();
             reset();
           }}
