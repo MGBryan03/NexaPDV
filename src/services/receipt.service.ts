@@ -179,12 +179,12 @@ export function buildThermalReceiptHtml(
   ${secondCopyBanner}
 
   ${
-    payload.customerName || payload.customerAddress || payload.customerPhone
+    payload.customerName?.trim() || payload.customerAddress?.trim() || payload.customerPhone?.trim()
       ? `<div class="dash"></div>
          <div class="meta">
-           ${payload.customerName ? `<div>Cliente: <strong>${escapeHtml(payload.customerName.toUpperCase())}</strong></div>` : ""}
-           ${payload.customerPhone ? `<div>Tel: ${escapeHtml(payload.customerPhone)}</div>` : ""}
-           ${payload.customerAddress ? `<div>Endereço: ${escapeHtml(payload.customerAddress.toUpperCase())}</div>` : ""}
+           ${payload.customerName?.trim() ? `<div>Cliente: <strong>${escapeHtml(payload.customerName.trim().toUpperCase())}</strong></div>` : ""}
+           ${payload.customerPhone?.trim() ? `<div>Tel: ${escapeHtml(payload.customerPhone.trim())}</div>` : ""}
+           ${payload.customerAddress?.trim() ? `<div>Endereço: ${escapeHtml(payload.customerAddress.trim().toUpperCase())}</div>` : ""}
          </div>`
       : ""
   }

@@ -163,19 +163,22 @@ export function ReceiptPreviewModal({
               </div>
             )}
 
-            {(data.customerName || data.customerAddress || data.customerPhone) && (
+            {(data.customerName?.trim() ||
+              data.customerAddress?.trim() ||
+              data.customerPhone?.trim()) && (
               <>
                 <div className="border-t border-dashed border-black my-2" />
                 <div className="text-[10px] space-y-0.5">
-                  {data.customerName && (
+                  {data.customerName?.trim() && (
                     <div>
-                      Cliente: <span className="font-bold uppercase">{data.customerName}</span>
+                      Cliente:{" "}
+                      <span className="font-bold uppercase">{data.customerName.trim()}</span>
                     </div>
                   )}
-                  {data.customerPhone && <div>Tel: {data.customerPhone}</div>}
-                  {data.customerAddress && (
+                  {data.customerPhone?.trim() && <div>Tel: {data.customerPhone.trim()}</div>}
+                  {data.customerAddress?.trim() && (
                     <div>
-                      Endereço: <span className="uppercase">{data.customerAddress}</span>
+                      Endereço: <span className="uppercase">{data.customerAddress.trim()}</span>
                     </div>
                   )}
                 </div>

@@ -63,6 +63,7 @@ export function PaymentModal({
   busy,
   customerName,
   onCustomerNameChange,
+  focusCustomerOnOpen,
   customerAddress,
   onCustomerAddressChange,
   customerPhone,
@@ -77,6 +78,7 @@ export function PaymentModal({
   busy: boolean;
   customerName: string;
   onCustomerNameChange: (v: string) => void;
+  focusCustomerOnOpen?: boolean;
   customerAddress: string;
   onCustomerAddressChange: (v: string) => void;
   customerPhone: string;
@@ -104,10 +106,12 @@ export function PaymentModal({
   const crmAccess = featureAccess("crm");
   const pdvAccess = featureAccess("pdv");
   const splitAccess = featureAccess("pagamentos_divididos");
-  // Fiado/pagamento parcial (saldo vira conta a receber) e dados do
-  // cliente no fechamento são CRM/financeiro (Business+): no
-  // Essencial/Pro a venda fecha à vista/cartão/Pix manual, sem saldo
-  // pendente. Taxa de entrega/serviço é operação do segmento
+  // Fiado/pagamento parcial (saldo vira conta a receber) é
+  // CRM/financeiro (Business+): no Essencial/Pro a venda fecha à
+  // vista/cartão/Pix manual, sem saldo pendente. Já identificar o
+  // cliente no cupom (nome, contato e endereço opcionais) é básico
+  // do PDV em todos os planos: o Naldo (Essencial) usa no balcão.
+  // Taxa de entrega/serviço é operação do segmento
   // (Business+); acréscimo genérico continua em todos os planos.
   const fiadoAccess = crmAccess;
   const segmentAccess = featureAccess("operacoes");
@@ -596,30 +600,38 @@ export function PaymentModal({
             </div>
           )}
 
-          {/* Dados do cliente/entrega: CRM/segmento (Business+). Sem o
-              módulo, o fechamento do Essencial não pede cliente. */}
-          {crmAccess && (
+          {/* Cliente no fechamento, abaixo dos métodos de pagamento:
+              nome, contato e endereço são opcionais em todos os planos
+              (identificação básica do cupom, não é CRM). Vazio não
+              imprime; preenchido sai alinhado no comprovante. */}
+          <div className="space-y-1.5">
+            <Label className="text-xs uppercase text-muted-foreground">Cliente (opcional)</Label>
             <div className="grid gap-2 sm:grid-cols-3">
               <Input
+                autoFocus={focusCustomerOnOpen}
                 value={customerName}
                 onChange={(e) => onCustomerNameChange(e.target.value)}
-                placeholder="Nome do cliente (opcional)"
+                placeholder="Nome do cliente"
+                aria-label="Nome do cliente (opcional)"
                 className="h-9 text-xs"
               />
               <Input
                 value={customerPhone}
                 onChange={(e) => onCustomerPhoneChange(e.target.value)}
-                placeholder="Telefone / WhatsApp"
+                placeholder="Contato / WhatsApp"
+                aria-label="Contato do cliente (opcional)"
+                inputMode="tel"
                 className="h-9 text-xs"
               />
               <Input
                 value={customerAddress}
                 onChange={(e) => onCustomerAddressChange(e.target.value)}
-                placeholder="Endereço entrega"
+                placeholder="Endereço"
+                aria-label="Endereço do cliente (opcional)"
                 className="h-9 text-xs"
               />
             </div>
-          )}
+          </div>
 
           {/* Pagamento parcial/fiado: CRM/financeiro (Business+). */}
           {fiadoAccess && (

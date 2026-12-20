@@ -369,7 +369,7 @@ function PDVPage() {
 
   const scanRef = useRef<HTMLInputElement>(null);
   const discountRef = useRef<HTMLInputElement>(null);
-  const customerRef = useRef<HTMLInputElement>(null);
+  const [focusCustomerOnOpen, setFocusCustomerOnOpen] = useState(false);
   const submittingRef = useRef(false);
   const typedProducts = (isOnline && !usingCachedCatalog
     ? products
@@ -642,7 +642,7 @@ function PDVPage() {
     setCart([]);
   }
 
-  function openPaymentModal() {
+  function openPaymentModal(focusCustomer = false) {
     if (!licenseCanWrite) return toast.error("Licença em modo consulta: novas vendas bloqueadas.");
     if (!canSell) return toast.error("Seu cargo não tem permissão para finalizar vendas.");
     if (!session) return toast.error("Abra o caixa antes de vender");
@@ -656,6 +656,7 @@ function PDVPage() {
     }
 
     ensureCheckoutOperation({ fingerprint: currentFingerprint() });
+    setFocusCustomerOnOpen(focusCustomer);
     setMethod("dinheiro");
     setPaid("");
     setPayOpen(true);
@@ -699,9 +700,10 @@ function PDVPage() {
         e.preventDefault();
         if (featureAccess("pdv")) setSuspendedOpen(true);
       } else if (e.key === shortcuts.identify_customer) {
+        // Cliente se identifica no fechamento, abaixo dos métodos de
+        // pagamento — não na tela de passar produtos.
         e.preventDefault();
-        customerRef.current?.focus();
-        customerRef.current?.select();
+        openPaymentModal(true);
       } else if (
         (e.key === shortcuts.close_modal || e.key === legacyShortcuts.clear_sale) &&
         cart.length &&
@@ -743,6 +745,9 @@ function PDVPage() {
     try {
       // 38.6: um único identificador permanente, persistido antes da
       // tentativa e reutilizado online, na fila offline e em retries.
+      const trimmedCustomerName = customerName.trim();
+      const trimmedCustomerPhone = customerPhone.trim();
+      const trimmedCustomerAddress = customerAddress.trim();
       const fingerprint = currentFingerprint();
       const operation = ensureCheckoutOperation({ fingerprint });
       const operationKey = operation.operationId;
@@ -780,13 +785,13 @@ function PDVPage() {
           cash_session_id: session.id,
           payment_method: primaryPaymentLabel,
           payments: payload.payments,
-          customer_name: customerName || null,
-          customer_address: customerAddress || null,
-          customer_phone: customerPhone || null,
+          customer_name: trimmedCustomerName || null,
+          customer_address: trimmedCustomerAddress || null,
+          customer_phone: trimmedCustomerPhone || null,
           notes: [
-            customerName ? `Cliente: ${customerName}` : "",
-            customerPhone ? `Tel: ${customerPhone}` : "",
-            customerAddress ? `End: ${customerAddress}` : "",
+            trimmedCustomerName ? `Cliente: ${trimmedCustomerName}` : "",
+            trimmedCustomerPhone ? `Tel: ${trimmedCustomerPhone}` : "",
+            trimmedCustomerAddress ? `End: ${trimmedCustomerAddress}` : "",
           ]
             .filter(Boolean)
             .join(" | "),
@@ -824,9 +829,9 @@ function PDVPage() {
             split_people: payload.splitPeople,
             allow_partial: payload.allowPartial,
             client_operation_id: operationKey,
-            customer_name: customerName,
-            customer_address: customerAddress,
-            customer_phone: customerPhone,
+            customer_name: trimmedCustomerName,
+            customer_address: trimmedCustomerAddress,
+            customer_phone: trimmedCustomerPhone,
             cash_session_id: session.id,
             terminal_id: terminalId,
           });
@@ -866,9 +871,9 @@ function PDVPage() {
         method: primaryPaymentLabel,
         amountPaid: payload.totalPaid,
         change: payload.change,
-        customerName,
-        customerAddress,
-        customerPhone,
+        customerName: trimmedCustomerName || undefined,
+        customerAddress: trimmedCustomerAddress || undefined,
+        customerPhone: trimmedCustomerPhone || undefined,
         operatorName: permissions?.full_name || permissions?.email || undefined,
         isSecondCopy: false,
         copyNumber: 1,
@@ -1338,16 +1343,6 @@ function PDVPage() {
         </div>
 
         <div className="space-y-2.5 border-t pt-3">
-          <div className="flex items-center justify-between gap-2 text-sm">
-            <span className="text-muted-foreground">Cliente ({shortcuts.identify_customer})</span>
-            <Input
-              ref={customerRef}
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              placeholder="Nome do cliente (opcional)"
-              className="h-8 w-44 text-xs"
-            />
-          </div>
           <div className="flex justify-between text-sm">
             <span className="text-muted-foreground">Subtotal</span>
             <span>{brl(subtotal)}</span>
@@ -1384,7 +1379,7 @@ function PDVPage() {
             size="lg"
             className="h-14 w-full text-lg font-bold"
             disabled={!cart.length || exceedsDiscountLimit || !licenseCanWrite}
-            onClick={openPaymentModal}
+            onClick={() => openPaymentModal()}
           >
             Finalizar ({shortcuts.finalize_sale})
           </Button>
@@ -1400,6 +1395,7 @@ function PDVPage() {
         busy={busy}
         customerName={customerName}
         onCustomerNameChange={setCustomerName}
+        focusCustomerOnOpen={focusCustomerOnOpen}
         customerAddress={customerAddress}
         onCustomerAddressChange={setCustomerAddress}
         customerPhone={customerPhone}
