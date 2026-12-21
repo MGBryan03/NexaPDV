@@ -20,15 +20,17 @@ export type ReceiptData = {
 const Row = ({ l, r, bold }: { l: string; r: string; bold?: boolean }) => (
   <div
     style={{
-      display: "flex",
-      justifyContent: "space-between",
+      display: "grid",
+      gridTemplateColumns: "minmax(0, 1fr) auto",
+      alignItems: "baseline",
       fontWeight: bold ? 800 : 700,
-      gap: "6px",
+      columnGap: "4px",
+      width: "100%",
       margin: "2px 0",
     }}
   >
-    <span style={{ minWidth: 0, overflowWrap: "break-word" }}>{l}</span>
-    <span style={{ flex: "0 0 auto", whiteSpace: "nowrap", textAlign: "right" }}>{r}</span>
+    <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{l}</span>
+    <span style={{ whiteSpace: "nowrap", textAlign: "right" }}>{r}</span>
   </div>
 );
 const Hr = () => <div style={{ borderTop: "2px dashed #000", margin: "6px 0" }} />;
@@ -67,21 +69,21 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
   if (!data) return null;
 
   return (
-    /* Auto-ajuste POS58: centralizado na largura real da página,
-       teto 44mm e respiro mínimo de 2mm por lado. */
+    /* POS58 à prova de margem: conteúdo útil de 40mm, nunca 44mm.
+       A folha de impressão limita também o deslocamento esquerdo. */
     <div
       className="receipt-print"
       style={{
         color: "#000",
         background: "#fff",
         fontFamily: "Arial, Helvetica, sans-serif",
-        fontSize: "clamp(8.5px, 5vw, 11px)",
+        fontSize: "10px",
         fontWeight: 700,
         lineHeight: 1.35,
-        width: "min(44mm, calc(100% - 4mm))",
-        maxWidth: "min(44mm, calc(100% - 4mm))",
+        width: "min(40mm, calc(100% - 10mm))",
+        maxWidth: "min(40mm, calc(100% - 10mm))",
         margin: "0 auto",
-        padding: "2.5mm 1mm",
+        padding: "2.5mm 1.5mm",
         overflow: "hidden",
         WebkitPrintColorAdjust: "exact",
         printColorAdjust: "exact",
@@ -94,7 +96,8 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
         style={{
           textAlign: "center",
           fontWeight: 700,
-          fontSize: "13px",
+          fontSize: "12.5px",
+          overflowWrap: "anywhere",
           textTransform: "uppercase",
           letterSpacing: "0",
         }}
@@ -196,7 +199,7 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
       <div
         style={{
           textAlign: "center",
-          fontSize: "clamp(8.5px, 5vw, 11px)",
+          fontSize: "10px",
           fontWeight: 700,
           margin: "4px 0 2px 0",
         }}

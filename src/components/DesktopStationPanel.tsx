@@ -122,7 +122,7 @@ export function DesktopStationPanel() {
     try {
       const is58 = activeStation.printerPrefs.paperWidth === "58mm";
       const html = `
-        <html><head><style>@page{size:${is58 ? "58mm" : "80mm"} auto;margin:0}*{box-sizing:border-box}html,body{width:100%;margin:0;padding:0}body{display:flex;justify-content:center}.t{width:min(${is58 ? "44mm" : "68mm"},calc(100% - 4mm));margin:0 auto;padding:2.5mm 1mm;font-family:Arial,Helvetica,sans-serif;font-weight:700;color:#000;font-size:${is58 ? "clamp(8.5px,5vw,11px)" : "clamp(9.5px,4.2vw,12.5px)"};overflow-wrap:anywhere}</style></head><body><div class="t">
+        <html><head><style>@page{size:${is58 ? "58mm" : "80mm"} auto;margin:0}*{box-sizing:border-box;max-width:100%;min-width:0}html,body{width:100%;margin:0;padding:0;overflow:hidden}.stage{width:min(${is58 ? "58mm" : "80mm"},100%);margin:0;display:flex;justify-content:center;overflow:hidden;container-type:inline-size}.t{width:min(${is58 ? "40mm" : "62mm"},calc(100% - 10mm));margin:0 auto;padding:2.5mm 1.5mm;font-family:Arial,Helvetica,sans-serif;font-weight:700;color:#000;font-size:${is58 ? "clamp(8px,4.6cqw,10.5px)" : "clamp(9.5px,3.8cqw,11.5px)"};overflow-wrap:anywhere}</style></head><body><div class="stage"><div class="t">
           <div style="text-align:center;font-weight:bold;">NEXAPDV — TESTE DE ESTAÇÃO</div>
           <div style="text-align:center;">${activeStation.terminalLabel || "Caixa"} (${activeStation.terminalId})</div>
           <hr style="border-top:1px dashed #000;"/>
@@ -133,7 +133,7 @@ export function DesktopStationPanel() {
           <div>Data/Hora: ${new Date().toLocaleString("pt-BR")}</div>
           <hr style="border-top:1px dashed #000;"/>
           <div style="text-align:center;font-weight:bold;">Impressão silenciosa OK!</div>
-        </div></body></html>
+        </div></div></body></html>
       `;
       const res = await window.nexaDesktop!.printSilent({ html, target: "receipt" });
       if (res?.ok) {

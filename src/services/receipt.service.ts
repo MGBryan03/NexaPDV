@@ -76,20 +76,28 @@ export function buildThermalReceiptHtml(
   }
   const is58 = settings.paper_width === "58mm";
   const pageMm = is58 ? "58mm" : "80mm";
-  // Auto-ajuste POS58/POS80: a PÁGINA ocupa 100% da largura que o
-  // driver entregar (58mm, área imprimível ~48mm ou outra) e o cupom
-  // fica CENTRALIZADO nela com no máximo 44mm/68mm e respiro mínimo
-  // de 2mm de cada lado. Antes html+body tinham 44mm: o margin:auto
-  // não centralizava nada, o cupom nascia colado na borda esquerda do
-  // papel — fora da área da cabeça térmica — e comia o lado esquerdo
-  // inteiro (foto do Naldo 21/12, venda #000704).
-  const contentMm = is58 ? "44mm" : "68mm";
-  const contentWidth = `min(${contentMm}, calc(100% - 4mm))`;
-  // Fonte acompanha a largura real da página (vw na impressão = papel):
-  // página menor que o esperado reduz a fonte em vez de cortar.
-  const fontBase = is58 ? "clamp(8.5px, 5vw, 11px)" : "clamp(9.5px, 4.2vw, 12.5px)";
-  const fontMeta = is58 ? "clamp(8px, 4.6vw, 10px)" : "clamp(8.5px, 3.7vw, 11px)";
-  const fontBig = is58 ? "clamp(11px, 6.4vw, 14px)" : "clamp(12px, 5.3vw, 16px)";
+  // POS58 à prova de margem do driver: o palco nunca passa da bobina
+  // (min(58mm, 100%)) e fica ancorado à esquerda. Se o driver entregar
+  // viewport/página de 80mm, o cupom NÃO centraliza nos 80mm e desloca
+  // para fora da bobina física de 58mm. Dentro do palco, o conteúdo
+  // útil é bem mais estreito que a área imprimível nominal: 40mm no
+  // POS58 (9mm livres de cada lado em 58mm; 4mm em área de 48mm) e
+  // 62mm no POS80. As correções de 44mm/68mm ainda cortavam
+  // Subtotal/TOTAL na impressora real do Naldo em 21/12.
+  const contentMm = is58 ? "40mm" : "62mm";
+  const contentWidth = `min(${contentMm}, calc(100% - 10mm))`;
+  // Fonte pela largura do PALCO (cqw), nunca vw: vw pode ser a janela
+  // ou uma página 80mm/A4 e inflava a fonte até estourar a bobina.
+  // --fit é reduzido pelo script de medição antes da impressão.
+  const fontBase = is58
+    ? "calc(clamp(8px, 4.6cqw, 10.5px) * var(--fit, 1))"
+    : "calc(clamp(9.5px, 3.8cqw, 11.5px) * var(--fit, 1))";
+  const fontMeta = is58
+    ? "calc(clamp(7.8px, 4.2cqw, 9.5px) * var(--fit, 1))"
+    : "calc(clamp(8.5px, 3.4cqw, 10.5px) * var(--fit, 1))";
+  const fontBig = is58
+    ? "calc(clamp(10px, 5.8cqw, 12.5px) * var(--fit, 1))"
+    : "calc(clamp(11px, 5cqw, 15px) * var(--fit, 1))";
   const formattedNum = formatReceiptNumber(payload.receiptNumber);
   const methodLabel =
     (PAYMENT_LABEL as Record<string, string>)[payload.method] || payload.method.toUpperCase();
@@ -132,12 +140,22 @@ export function buildThermalReceiptHtml(
   @page { size: ${pageMm} auto; margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; max-width: 100%; margin: 0; padding: 0; overflow: hidden; }
-  body { display: flex; justify-content: center; }
+  .print-stage {
+    width: min(${pageMm}, 100%);
+    max-width: 100%;
+    margin: 0;
+    display: flex;
+    justify-content: center;
+    overflow: hidden;
+    container-type: inline-size;
+  }
   .receipt {
+    --fit: 1;
     width: ${contentWidth};
     max-width: ${contentWidth};
+    min-width: 0;
     margin: 0 auto;
-    padding: 2.5mm 1mm;
+    padding: 2.5mm 1.5mm;
     overflow: hidden;
     /* Sans negrito rasteriza muito mais forte na térmica que Courier
        regular, que saía apagado/cinza nas fotos do cliente. */
@@ -154,14 +172,23 @@ export function buildThermalReceiptHtml(
     -webkit-font-smoothing: none;
     text-rendering: optimizeLegibility;
   }
+  .receipt *, .receipt *::before, .receipt *::after {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .row, .total-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 4px;
+    width: 100%;
+  }
   .row > span:last-child, .total-row > span:last-child {
-    flex: 0 0 auto;
     white-space: nowrap;
     text-align: right;
   }
   .row > span:first-child, .total-row > span:first-child {
-    min-width: 0;
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
   }
   img { max-width: 100%; filter: grayscale(1) contrast(2); }
   svg { max-width: 100%; height: auto; }
@@ -176,13 +203,9 @@ export function buildThermalReceiptHtml(
   }
   .meta { font-size: ${fontMeta}; overflow-wrap: anywhere; }
   .dash { border-top: 2px dashed #000; margin: 5px 0; }
-  .row { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; }
   .item-block { margin-bottom: 4px; }
   .item-name { font-weight: 800; overflow-wrap: anywhere; }
   .total-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 4px;
     font-size: ${fontBig};
     font-weight: 800;
     margin: 3px 0;
@@ -193,7 +216,8 @@ export function buildThermalReceiptHtml(
     border: 2px solid #000;
     padding: 2px 4px;
     margin: 5px 0;
-    font-size: 10px;
+    font-size: calc(9.5px * var(--fit, 1));
+    overflow-wrap: anywhere;
   }
   .barcode-wrap { display: flex; justify-content: center; margin: 6px 0 3px; }
   .footer { text-align: center; margin-top: 6px; font-weight: 700; overflow-wrap: anywhere; }
@@ -201,6 +225,7 @@ export function buildThermalReceiptHtml(
 </style>
 </head>
 <body>
+<div class="print-stage">
 <main class="receipt">
   <div class="center">
     ${settings.logo_url ? `<img src="${escapeHtml(settings.logo_url)}" style="max-height:36px;margin-bottom:3px;" />` : ""}
@@ -254,6 +279,35 @@ export function buildThermalReceiptHtml(
   ${payload.offlineOperationId ? '<div class="legal">Pagamento registrado manualmente, pendente de conferência. Documento fiscal pendente de emissão online.</div>' : ""}
   <div class="legal">Documento sem valor fiscal</div>
 </main>
+</div>
+<script>
+(function () {
+  function fitReceipt() {
+    var receipt = document.querySelector(".receipt");
+    if (!receipt) return;
+    var scale = 1;
+    receipt.style.setProperty("--fit", "1");
+    for (var i = 0; i < 16; i++) {
+      var overflow = receipt.scrollWidth - receipt.clientWidth;
+      var rows = receipt.querySelectorAll(".row, .total-row");
+      for (var j = 0; j < rows.length; j++) {
+        overflow = Math.max(overflow, rows[j].scrollWidth - rows[j].clientWidth);
+      }
+      if (overflow <= 1 || scale <= 0.68) break;
+      scale = Math.max(0.68, scale - 0.04);
+      receipt.style.setProperty("--fit", String(scale));
+    }
+    receipt.setAttribute("data-fit-scale", scale.toFixed(2));
+  }
+  window.__nexaFitReceipt = fitReceipt;
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", fitReceipt);
+  } else {
+    fitReceipt();
+  }
+  window.addEventListener("beforeprint", fitReceipt);
+})();
+</script>
 </body>
 </html>`;
 }
@@ -319,6 +373,7 @@ export async function executeReceiptPrint(
       iframe.style.left = "-10000px";
       iframe.style.top = "0";
       iframe.style.width = settings.paper_width === "58mm" ? "58mm" : "80mm";
+      iframe.style.maxWidth = iframe.style.width;
       iframe.style.height = "120mm";
       iframe.style.border = "0";
       iframe.style.opacity = "0";
@@ -343,6 +398,9 @@ export async function executeReceiptPrint(
 
       setTimeout(() => {
         try {
+          const fit = (iframe.contentWindow as unknown as { __nexaFitReceipt?: () => void } | null)
+            ?.__nexaFitReceipt;
+          fit?.();
           iframe.contentWindow?.focus();
           iframe.contentWindow?.print();
           setTimeout(() => {
@@ -371,6 +429,7 @@ export function downloadReceiptPdf(
   win.document.write(html);
   win.document.close();
   setTimeout(() => {
+    (win as unknown as { __nexaFitReceipt?: () => void }).__nexaFitReceipt?.();
     win.focus();
     win.print();
   }, 300);
