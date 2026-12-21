@@ -19,7 +19,7 @@ import {
   saveReceiptSettings,
   type ReceiptSettings,
 } from "@/repositories/receipt.repository";
-import { isElectronPrintAvailable, listSystemPrinters } from "@/services/receipt.service";
+import { getPos58Profile, isElectronPrintAvailable, listSystemPrinters, type Pos58Profile } from "@/services/receipt.service";
 import { errMsg, maskCnpjInput, maskPhoneInput } from "@/utils/format";
 import { usePermissions } from "@/hooks/usePermissions";
 
@@ -53,6 +53,7 @@ export function ReceiptSettingsModal({
   });
 
   const [form, setForm] = useState<Omit<ReceiptSettings, "company_id">>(DEFAULT_RECEIPT_SETTINGS);
+  const [pos58Profile, setPos58Profile] = useState<Pos58Profile>(() => getPos58Profile());
   const [printers, setPrinters] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const hasDesktopBridge = desktopAccess && isElectronPrintAvailable();
@@ -83,6 +84,7 @@ export function ReceiptSettingsModal({
       const { paper_width, footer_message, show_barcode, logo_url, ...basic } = form;
       try {
         localStorage.setItem("nexapdv:paper-width", paper_width);
+        localStorage.setItem("nexapdv:pos58-profile", pos58Profile);
       } catch {
         // ignora
       }
@@ -251,6 +253,31 @@ export function ReceiptSettingsModal({
                   </span>
                 </button>
               </div>
+
+              {form.paper_width === "58mm" && (
+                <div className="pt-1 space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">
+                    Calibração de Margem / Zoom da POS-58 (nesta estação)
+                  </Label>
+                  <select
+                    value={pos58Profile}
+                    onChange={(e) => {
+                      const val = e.target.value as Pos58Profile;
+                      setPos58Profile(val);
+                      try {
+                        localStorage.setItem("nexapdv:pos58-profile", val);
+                      } catch {
+                        // ignora
+                      }
+                    }}
+                    className="h-8 w-full rounded-md border bg-background px-2.5 text-xs"
+                  >
+                    <option value="standard">Padrão POS-58 (38mm + margem 7mm)</option>
+                    <option value="compact">Compacto Anti-Corte Direita (32mm — para drivers com zoom)</option>
+                    <option value="left0">Alinhado à Esquerda (42mm — sem margem esquerda)</option>
+                  </select>
+                </div>
+              )}
             </div>
           )}
           {/* Rodapé (personalização), numeração e impressão automática */}
