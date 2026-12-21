@@ -76,9 +76,20 @@ export function buildThermalReceiptHtml(
   }
   const is58 = settings.paper_width === "58mm";
   const pageMm = is58 ? "58mm" : "80mm";
-  // Área segura: bobina 58mm imprime ~48mm e drivers deslocam/escalam;
-  // 44mm mantém valores dentro do papel mesmo com margem do driver.
+  // Auto-ajuste POS58/POS80: a PÁGINA ocupa 100% da largura que o
+  // driver entregar (58mm, área imprimível ~48mm ou outra) e o cupom
+  // fica CENTRALIZADO nela com no máximo 44mm/68mm e respiro mínimo
+  // de 2mm de cada lado. Antes html+body tinham 44mm: o margin:auto
+  // não centralizava nada, o cupom nascia colado na borda esquerda do
+  // papel — fora da área da cabeça térmica — e comia o lado esquerdo
+  // inteiro (foto do Naldo 21/12, venda #000704).
   const contentMm = is58 ? "44mm" : "68mm";
+  const contentWidth = `min(${contentMm}, calc(100% - 4mm))`;
+  // Fonte acompanha a largura real da página (vw na impressão = papel):
+  // página menor que o esperado reduz a fonte em vez de cortar.
+  const fontBase = is58 ? "clamp(8.5px, 5vw, 11px)" : "clamp(9.5px, 4.2vw, 12.5px)";
+  const fontMeta = is58 ? "clamp(8px, 4.6vw, 10px)" : "clamp(8.5px, 3.7vw, 11px)";
+  const fontBig = is58 ? "clamp(11px, 6.4vw, 14px)" : "clamp(12px, 5.3vw, 16px)";
   const formattedNum = formatReceiptNumber(payload.receiptNumber);
   const methodLabel =
     (PAYMENT_LABEL as Record<string, string>)[payload.method] || payload.method.toUpperCase();
@@ -120,14 +131,18 @@ export function buildThermalReceiptHtml(
 <style>
   @page { size: ${pageMm} auto; margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: ${contentMm}; max-width: ${contentMm}; overflow: hidden; }
-  body {
+  html, body { width: 100%; max-width: 100%; margin: 0; padding: 0; overflow: hidden; }
+  body { display: flex; justify-content: center; }
+  .receipt {
+    width: ${contentWidth};
+    max-width: ${contentWidth};
     margin: 0 auto;
     padding: 2.5mm 1mm;
+    overflow: hidden;
     /* Sans negrito rasteriza muito mais forte na térmica que Courier
        regular, que saía apagado/cinza nas fotos do cliente. */
     font-family: Arial, Helvetica, sans-serif;
-    font-size: ${is58 ? "11px" : "12.5px"};
+    font-size: ${fontBase};
     font-weight: 700;
     line-height: 1.35;
     letter-spacing: 0;
@@ -149,16 +164,17 @@ export function buildThermalReceiptHtml(
     overflow-wrap: break-word;
   }
   img { max-width: 100%; filter: grayscale(1) contrast(2); }
-  svg { max-width: 100%; }
+  svg { max-width: 100%; height: auto; }
   .center { text-align: center; }
   .bold { font-weight: 700; }
   .store-title {
-    font-size: ${is58 ? "14px" : "16px"};
+    font-size: ${fontBig};
+    overflow-wrap: anywhere;
     font-weight: 800;
     text-transform: uppercase;
     margin-bottom: 2px;
   }
-  .meta { font-size: ${is58 ? "10px" : "11px"}; overflow-wrap: anywhere; }
+  .meta { font-size: ${fontMeta}; overflow-wrap: anywhere; }
   .dash { border-top: 2px dashed #000; margin: 5px 0; }
   .row { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; }
   .item-block { margin-bottom: 4px; }
@@ -166,7 +182,8 @@ export function buildThermalReceiptHtml(
   .total-row {
     display: flex;
     justify-content: space-between;
-    font-size: ${is58 ? "14px" : "16px"};
+    gap: 4px;
+    font-size: ${fontBig};
     font-weight: 800;
     margin: 3px 0;
   }
@@ -179,11 +196,12 @@ export function buildThermalReceiptHtml(
     font-size: 10px;
   }
   .barcode-wrap { display: flex; justify-content: center; margin: 6px 0 3px; }
-  .footer { text-align: center; margin-top: 6px; font-weight: 700; }
-  .legal { text-align: center; font-size: 9.5px; margin-top: 2px; }
+  .footer { text-align: center; margin-top: 6px; font-weight: 700; overflow-wrap: anywhere; }
+  .legal { text-align: center; font-size: ${fontMeta}; margin-top: 2px; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
+<main class="receipt">
   <div class="center">
     ${settings.logo_url ? `<img src="${escapeHtml(settings.logo_url)}" style="max-height:36px;margin-bottom:3px;" />` : ""}
     <div class="store-title">${escapeHtml(settings.store_name || "SUA EMPRESA")}</div>
@@ -235,6 +253,7 @@ export function buildThermalReceiptHtml(
   ${barcodeBlock}
   ${payload.offlineOperationId ? '<div class="legal">Pagamento registrado manualmente, pendente de conferência. Documento fiscal pendente de emissão online.</div>' : ""}
   <div class="legal">Documento sem valor fiscal</div>
+</main>
 </body>
 </html>`;
 }
@@ -294,12 +313,17 @@ export async function executeReceiptPrint(
   return new Promise((resolve) => {
     try {
       const iframe = document.createElement("iframe");
+      // Iframe com a largura real do papel (nunca 0): o layout de
+      // impressão nasce na medida da bobina e o auto-ajuste centraliza.
       iframe.style.position = "fixed";
-      iframe.style.right = "0";
-      iframe.style.bottom = "0";
-      iframe.style.width = "0";
-      iframe.style.height = "0";
+      iframe.style.left = "-10000px";
+      iframe.style.top = "0";
+      iframe.style.width = settings.paper_width === "58mm" ? "58mm" : "80mm";
+      iframe.style.height = "120mm";
       iframe.style.border = "0";
+      iframe.style.opacity = "0";
+      iframe.style.pointerEvents = "none";
+      iframe.setAttribute("aria-hidden", "true");
       document.body.appendChild(iframe);
 
       const doc = iframe.contentWindow?.document;

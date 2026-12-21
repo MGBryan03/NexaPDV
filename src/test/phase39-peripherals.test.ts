@@ -11,7 +11,7 @@ describe("39.16 — Homologação de impressoras térmicas (58mm/80mm) e perifé
   it("01. Impressora térmica 58 mm: largura compacta, UTF-8/acentos e comprovante longo", async () => {
     const panelSrc = readFileSync("src/components/DesktopStationPanel.tsx", "utf8");
     expect(panelSrc).toContain('paperWidth === "58mm"');
-    expect(panelSrc).toContain('width:${is58 ? "210px" : "290px"}');
+    expect(panelSrc).toContain('width:min(${is58 ? "44mm" : "68mm"},calc(100% - 4mm))');
 
     let printed = false;
     await printReceiptSmart({

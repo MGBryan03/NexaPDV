@@ -67,18 +67,19 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
   if (!data) return null;
 
   return (
-    /* Largura útil da bobina 58mm (POS58), com respiro à esquerda. */
+    /* Auto-ajuste POS58: centralizado na largura real da página,
+       teto 44mm e respiro mínimo de 2mm por lado. */
     <div
       className="receipt-print"
       style={{
         color: "#000",
         background: "#fff",
         fontFamily: "Arial, Helvetica, sans-serif",
-        fontSize: "11px",
+        fontSize: "clamp(8.5px, 5vw, 11px)",
         fontWeight: 700,
         lineHeight: 1.35,
-        width: "44mm",
-        maxWidth: "44mm",
+        width: "min(44mm, calc(100% - 4mm))",
+        maxWidth: "min(44mm, calc(100% - 4mm))",
         margin: "0 auto",
         padding: "2.5mm 1mm",
         overflow: "hidden",
@@ -193,7 +194,12 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
 
       {/* RODAPÉ */}
       <div
-        style={{ textAlign: "center", fontSize: "11px", fontWeight: 700, margin: "4px 0 2px 0" }}
+        style={{
+          textAlign: "center",
+          fontSize: "clamp(8.5px, 5vw, 11px)",
+          fontWeight: 700,
+          margin: "4px 0 2px 0",
+        }}
       >
         {company?.settings?.footer_message || "Obrigado e volte sempre!"}
       </div>

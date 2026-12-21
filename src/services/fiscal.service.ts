@@ -649,6 +649,7 @@ export async function printFiscalDanfe(
   <title>DANFE ${isNfce ? "NFC-e" : "NF-e"} #${doc.doc_number}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { width: 100%; max-width: 100%; margin: 0; padding: 0; }
     body {
       font-family: Arial, Helvetica, sans-serif;
       color: #000;
@@ -658,11 +659,14 @@ export async function printFiscalDanfe(
       -webkit-font-smoothing: none;
       background: #fff;
       padding: ${!isNfce ? "24px" : "2.5mm 1mm"};
-      width: ${!isNfce ? "auto" : is58mm ? "44mm" : "68mm"};
-      max-width: ${!isNfce ? "800px" : is58mm ? "44mm" : "68mm"};
+      /* Auto-ajuste: centralizado na largura real da página, teto
+         44mm/68mm e respiro mínimo de 2mm por lado — nunca colado
+         na borda esquerda fora da cabeça térmica. */
+      width: ${!isNfce ? "auto" : is58mm ? "min(44mm, calc(100% - 4mm))" : "min(68mm, calc(100% - 4mm))"};
+      max-width: ${!isNfce ? "800px" : is58mm ? "min(44mm, calc(100% - 4mm))" : "min(68mm, calc(100% - 4mm))"};
       overflow: ${isNfce ? "hidden" : "visible"};
       margin: 0 auto;
-      font-size: ${!isNfce ? "12px" : is58mm ? "9.5px" : "11px"};
+      font-size: ${!isNfce ? "12px" : is58mm ? "clamp(8px, 4.4vw, 9.5px)" : "clamp(9px, 3.7vw, 11px)"};
       line-height: ${is58mm ? "1.25" : "1.32"};
     }
     .center { text-align: center; }
@@ -715,10 +719,12 @@ export async function printFiscalDanfe(
       margin: 4px 0;
     }
     .qr-box {
-      flex-shrink: 0;
-      width: ${qrSize}px;
-      height: ${qrSize}px;
+      flex-shrink: 1;
+      min-width: 0;
+      width: min(${qrSize}px, 42vw);
+      height: auto;
     }
+    .qr-box svg { width: 100%; height: auto; display: block; }
     .qr-meta {
       flex: 1;
       font-size: ${is58mm ? "8.2px" : "9.8px"};

@@ -155,9 +155,14 @@
     visibility: visible;
   }
   body:has(.receipt-print) .receipt-print {
+    /* Centraliza sem transform: left/right 0 + margin auto na largura
+       real da página; transform deslocava e comia o lado esquerdo. */
     position: absolute;
     top: 0;
-    left: 50%;
-    transform: translateX(-50%);
+    left: 0;
+    right: 0;
+    margin: 0 auto;
+    width: min(44mm, calc(100% - 4mm)) !important;
+    max-width: min(44mm, calc(100% - 4mm)) !important;
   }
 }
