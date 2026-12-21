@@ -140,13 +140,18 @@
 ::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--muted-foreground) / 0.5);
 }
-/* Comprovante de caixa/sangria: imprime só o cupom térmico, nunca a
-   página inteira do sistema junto (window.print na rota de caixa). */
+/* Comprovante de caixa/sangria: mesma largura resolvida das vendas
+   (58mm padrão; 80mm somente quando configurado para a empresa/
+   estação). Páginas nomeadas com sintaxe @page válida. */
+@page receipt58 {
+  size: 58mm 297mm;
+  margin: 0;
+}
+@page receipt80 {
+  size: 80mm 297mm;
+  margin: 0;
+}
 @media print {
-  @page {
-    size: 58mm auto;
-    margin: 0;
-  }
   body:has(.receipt-print) * {
     visibility: hidden;
   }
@@ -155,15 +160,17 @@
     visibility: visible;
   }
   body:has(.receipt-print) .receipt-print {
-    /* Texto simples, sem transform: 38mm deslocados 7mm da esquerda. */
     position: absolute;
     top: 0;
-    left: 7mm;
     right: auto;
-    margin: 0;
-    width: 38mm !important;
-    max-width: 38mm !important;
+    margin-top: 0;
+    margin-bottom: 0;
     padding: 2.5mm 1mm !important;
-    font-size: 10px !important;
+  }
+  body:has(.receipt-print-58) .receipt-print-58 {
+    page: receipt58;
+  }
+  body:has(.receipt-print-80) .receipt-print-80 {
+    page: receipt80;
   }
 }

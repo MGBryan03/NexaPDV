@@ -19,7 +19,18 @@ import {
   saveReceiptSettings,
   type ReceiptSettings,
 } from "@/repositories/receipt.repository";
-import { getPos58Profile, isElectronPrintAvailable, listSystemPrinters, type Pos58Profile } from "@/services/receipt.service";
+import {
+  executeReceiptPrint,
+  isElectronPrintAvailable,
+  listSystemPrinters,
+} from "@/services/receipt.service";
+import {
+  getPos58Profile,
+  resolvePaperWidthWithSource,
+  savePos58Profile,
+  saveStationPaperWidth,
+  type Pos58Profile,
+} from "@/lib/receipt-paper";
 import { errMsg, maskCnpjInput, maskPhoneInput } from "@/utils/format";
 import { usePermissions } from "@/hooks/usePermissions";
 
@@ -53,7 +64,8 @@ export function ReceiptSettingsModal({
   });
 
   const [form, setForm] = useState<Omit<ReceiptSettings, "company_id">>(DEFAULT_RECEIPT_SETTINGS);
-  const [pos58Profile, setPos58Profile] = useState<Pos58Profile>(() => getPos58Profile());
+  const [pos58Profile, setPos58Profile] = useState<Pos58Profile>("standard");
+  const [testingPrint, setTestingPrint] = useState(false);
   const [printers, setPrinters] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const hasDesktopBridge = desktopAccess && isElectronPrintAvailable();
@@ -63,6 +75,7 @@ export function ReceiptSettingsModal({
     if (savedSettings) {
       const { company_id: _omit, ...rest } = savedSettings;
       setForm({ ...DEFAULT_RECEIPT_SETTINGS, ...rest });
+      setPos58Profile(getPos58Profile(savedSettings));
     }
     listSystemPrinters().then(setPrinters);
   }, [open, savedSettings]);
@@ -82,12 +95,13 @@ export function ReceiptSettingsModal({
     setSaving(true);
     try {
       const { paper_width, footer_message, show_barcode, logo_url, ...basic } = form;
-      try {
-        localStorage.setItem("nexapdv:paper-width", paper_width);
-        localStorage.setItem("nexapdv:pos58-profile", pos58Profile);
-      } catch {
-        // ignora
-      }
+      const stationSettings = {
+        company_id: savedSettings?.company_id || "",
+        paper_width,
+        printer_name: form.printer_name,
+      };
+      saveStationPaperWidth(stationSettings, paper_width);
+      savePos58Profile(stationSettings, pos58Profile);
       await saveReceiptSettings({
         ...basic,
         ...(receiptCustomization
@@ -110,6 +124,57 @@ export function ReceiptSettingsModal({
       setSaving(false);
     }
   }
+  const effectivePaper = resolvePaperWidthWithSource({
+    company_id: savedSettings?.company_id || "",
+    paper_width: form.paper_width,
+    printer_name: form.printer_name,
+  });
+  const paperSourceLabel =
+    effectivePaper.source === "printer-name"
+      ? "nome da impressora POS-58"
+      : effectivePaper.source === "station"
+        ? "esta estação (empresa + impressora)"
+        : effectivePaper.source === "company"
+          ? "banco da empresa"
+          : "padrão 58mm";
+
+  async function handlePhysicalTest() {
+    setTestingPrint(true);
+    try {
+      const stationSettings = {
+        company_id: savedSettings?.company_id || "",
+        paper_width: form.paper_width,
+        printer_name: form.printer_name,
+      };
+      saveStationPaperWidth(stationSettings, form.paper_width);
+      savePos58Profile(stationSettings, pos58Profile);
+      const res = await executeReceiptPrint(
+        {
+          receiptNumber: 1,
+          createdAt: new Date().toISOString(),
+          items: [
+            { name: "TESTE DE CALIBRAÇÃO POS-58", qty: 1, price: 27 },
+            { name: "PRODUTO COM NOME LONGO PARA CONFERIR A MARGEM", qty: 2, price: 12.5 },
+          ],
+          subtotal: 52,
+          total: 52,
+          method: "debito",
+          amountPaid: 52,
+          change: 0,
+          isSecondCopy: true,
+          copyNumber: 2,
+        },
+        { company_id: savedSettings?.company_id || "", ...form },
+      );
+      if (!res.ok) throw new Error(res.error || "Falha no teste físico.");
+      toast.success(`Teste físico enviado em ${effectivePaper.width}. Confira as duas margens.`);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setTestingPrint(false);
+    }
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl max-h-[92vh] overflow-y-auto">
@@ -201,85 +266,100 @@ export function ReceiptSettingsModal({
           </div>
 
           {/* Largura da bobina: disponivel em todos os planos (salvo localmente na estacao quando Essencial). */}
-          {true && (
-            <div className="space-y-2.5 rounded-xl border bg-muted/20 p-3.5">
-              <div className="flex items-center justify-between">
-                <div className="text-xs font-bold uppercase text-muted-foreground">
-                  Modelo / Largura da Bobina Térmica
-                </div>
-                <Badge className="bg-primary/20 text-primary border-primary/30 text-[10px]">
-                  Padrão POS-58mm
-                </Badge>
+          <div className="space-y-2.5 rounded-xl border bg-muted/20 p-3.5">
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-bold uppercase text-muted-foreground">
+                Modelo / Largura da Bobina Térmica
               </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => updateField("paper_width", "58mm")}
-                  className={`flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
-                    form.paper_width === "58mm"
-                      ? "border-primary bg-primary/15 text-foreground"
-                      : "border-border bg-background/50 text-muted-foreground hover:border-primary/50"
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 font-bold text-sm text-foreground">
-                    <span>58 mm (POS-58)</span>
-                    {form.paper_width === "58mm" && (
-                      <CheckCircle2 className="h-4 w-4 text-primary" />
-                    )}
-                  </div>
-                  <span className="text-[11px] text-muted-foreground mt-0.5">
-                    Mini impressoras térmicas USB/Bluetooth (48mm útil)
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => updateField("paper_width", "80mm")}
-                  className={`flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
-                    form.paper_width === "80mm"
-                      ? "border-primary bg-primary/15 text-foreground"
-                      : "border-border bg-background/50 text-muted-foreground hover:border-primary/50"
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 font-bold text-sm text-foreground">
-                    <span>80 mm (Padrão)</span>
-                    {form.paper_width === "80mm" && (
-                      <CheckCircle2 className="h-4 w-4 text-primary" />
-                    )}
-                  </div>
-                  <span className="text-[11px] text-muted-foreground mt-0.5">
-                    Impressoras térmicas de balcão largas (72mm útil)
-                  </span>
-                </button>
-              </div>
-
-              {form.paper_width === "58mm" && (
-                <div className="pt-1 space-y-1">
-                  <Label className="text-[11px] text-muted-foreground">
-                    Calibração de Margem / Zoom da POS-58 (nesta estação)
-                  </Label>
-                  <select
-                    value={pos58Profile}
-                    onChange={(e) => {
-                      const val = e.target.value as Pos58Profile;
-                      setPos58Profile(val);
-                      try {
-                        localStorage.setItem("nexapdv:pos58-profile", val);
-                      } catch {
-                        // ignora
-                      }
-                    }}
-                    className="h-8 w-full rounded-md border bg-background px-2.5 text-xs"
-                  >
-                    <option value="standard">Padrão POS-58 (38mm + margem 7mm)</option>
-                    <option value="compact">Compacto Anti-Corte Direita (32mm — para drivers com zoom)</option>
-                    <option value="left0">Alinhado à Esquerda (42mm — sem margem esquerda)</option>
-                  </select>
-                </div>
-              )}
+              <Badge className="bg-primary/20 text-primary border-primary/30 text-[10px]">
+                Padrão POS-58mm
+              </Badge>
             </div>
-          )}
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => updateField("paper_width", "58mm")}
+                className={`flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
+                  form.paper_width === "58mm"
+                    ? "border-primary bg-primary/15 text-foreground"
+                    : "border-border bg-background/50 text-muted-foreground hover:border-primary/50"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-bold text-sm text-foreground">
+                  <span>58 mm (POS-58)</span>
+                  {form.paper_width === "58mm" && <CheckCircle2 className="h-4 w-4 text-primary" />}
+                </div>
+                <span className="text-[11px] text-muted-foreground mt-0.5">
+                  Mini impressoras térmicas USB/Bluetooth (48mm útil)
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => updateField("paper_width", "80mm")}
+                className={`flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
+                  form.paper_width === "80mm"
+                    ? "border-primary bg-primary/15 text-foreground"
+                    : "border-border bg-background/50 text-muted-foreground hover:border-primary/50"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-bold text-sm text-foreground">
+                  <span>80 mm (Bobina larga)</span>
+                  {form.paper_width === "80mm" && <CheckCircle2 className="h-4 w-4 text-primary" />}
+                </div>
+                <span className="text-[11px] text-muted-foreground mt-0.5">
+                  Somente para impressoras térmicas largas de 80mm
+                </span>
+              </button>
+            </div>
+
+            {form.paper_width === "58mm" && (
+              <div className="pt-1 space-y-1">
+                <Label className="text-[11px] text-muted-foreground">
+                  Calibração de Margem / Zoom da POS-58 (nesta estação)
+                </Label>
+                <select
+                  value={pos58Profile}
+                  onChange={(e) => {
+                    const val = e.target.value as Pos58Profile;
+                    setPos58Profile(val);
+                    savePos58Profile(
+                      {
+                        company_id: savedSettings?.company_id || "",
+                        paper_width: form.paper_width,
+                        printer_name: form.printer_name,
+                      },
+                      val,
+                    );
+                  }}
+                  className="h-8 w-full rounded-md border bg-background px-2.5 text-xs"
+                >
+                  <option value="standard">Padrão POS-58 (38mm + margem 7mm)</option>
+                  <option value="compact">
+                    Compacto Anti-Corte Direita (32mm — para drivers com zoom)
+                  </option>
+                  <option value="left0">Alinhado à Esquerda (42mm — sem margem esquerda)</option>
+                </select>
+              </div>
+            )}
+            <div className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-[11px] leading-relaxed">
+              <strong>Diagnóstico:</strong> impressão efetiva em{" "}
+              <strong>{effectivePaper.width}</strong> ({paperSourceLabel}). Configurações locais
+              antigas sem empresa/impressora são ignoradas. No Windows, use papel{" "}
+              {effectivePaper.width}, escala 100% e margens nenhuma.
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={testingPrint}
+              onClick={handlePhysicalTest}
+            >
+              <Printer className="h-4 w-4 mr-1.5" />
+              {testingPrint ? "Enviando teste..." : "Imprimir teste físico de calibração"}
+            </Button>
+          </div>
           {/* Rodapé (personalização), numeração e impressão automática */}
           <div className="space-y-3 rounded-xl border bg-muted/20 p-3.5">
             <div className="grid gap-3 sm:grid-cols-2">

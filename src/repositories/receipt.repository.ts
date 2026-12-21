@@ -1,4 +1,5 @@
 import { supabase, getCurrentCompanyId } from "@/integrations/supabase/client";
+import { resolvePaperWidth } from "@/lib/receipt-paper";
 
 export interface ReceiptSettings {
   company_id: string;
@@ -52,19 +53,10 @@ export async function fetchReceiptSettings(): Promise<ReceiptSettings> {
     ...((data as Partial<ReceiptSettings>) || {}),
     company_id: companyId,
   };
-  if (typeof window !== "undefined") {
-    try {
-      const localWidth = localStorage.getItem("nexapdv:paper-width");
-      if (localWidth === "58mm" || localWidth === "80mm") {
-        merged.paper_width = localWidth;
-      }
-      if (merged.printer_name && /(pos[-_ ]?58|58mm|mtp[-_ ]?(ii|2)|mini)/i.test(merged.printer_name)) {
-        merged.paper_width = "58mm";
-      }
-    } catch {
-      // ignora restricao de storage
-    }
-  }
+  // Fonte única: nome POS-58 > estação escopada (empresa+impressora)
+  // > banco da empresa > padrão 58mm. A chave local genérica antiga
+  // é ignorada/removida e não sobrescreve mais o banco.
+  merged.paper_width = resolvePaperWidth(merged);
   return merged;
 }
 

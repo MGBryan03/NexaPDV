@@ -66,7 +66,7 @@ export const NEXAPDV_MANUAL_ARTICLES: ManualArticle[] = [
     steps: [
       "Acesse Implantação no menu lateral (ou clique em Cupom / Impressora dentro do PDV).",
       "Preencha o Nome Comercial, Telefone/WhatsApp e sua Chave PIX para sair nos comprovantes.",
-      "Escolha a largura da bobina: 58mm (mini impressoras Bluetooth/USB) ou 80mm (padrão balcão).",
+      "Escolha a largura da bobina: 58mm (POS-58, padrão) ou 80mm somente para bobina larga.",
       "Clique em Salvar e Avançar para sincronizar automaticamente com o PDV.",
     ],
     minPlan: "essencial",

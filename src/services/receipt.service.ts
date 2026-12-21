@@ -1,6 +1,14 @@
 import type { ReceiptSettings } from "@/repositories/receipt.repository";
 import { brl, dateTime, PAYMENT_LABEL } from "@/utils/format";
 import { isDesktopApp } from "@/services/desktop-runtime.service";
+import {
+  getPos58Profile,
+  resolvePaperWidth,
+  thermalLayout,
+  type Pos58Profile,
+} from "@/lib/receipt-paper";
+
+export { getPos58Profile, resolvePaperWidth, type Pos58Profile };
 
 export interface ReceiptLineItem {
   name: string;
@@ -63,63 +71,21 @@ function buildBarcodeSvg(codeText: string): string {
   return `<svg width="${Math.ceil(x)}" height="36" viewBox="0 0 ${Math.ceil(x)} 36" xmlns="http://w3.org">${bars}</svg>`;
 }
 
-export type Pos58Profile = "standard" | "compact" | "left0";
-
-export function getPos58Profile(): Pos58Profile {
-  if (typeof window !== "undefined") {
-    try {
-      const p = localStorage.getItem("nexapdv:pos58-profile");
-      if (p === "compact" || p === "left0" || p === "standard") return p;
-    } catch {
-      // ignora
-    }
-  }
-  return "standard";
-}
-
-export function resolvePaperWidth(settings: Pick<ReceiptSettings, "paper_width" | "printer_name">): "58mm" | "80mm" {
-  if (settings.printer_name && /(pos[-_ ]?58|58mm|mtp[-_ ]?(ii|2)|mini)/i.test(settings.printer_name)) {
-    return "58mm";
-  }
-  if (settings.paper_width === "58mm" || settings.paper_width === "80mm") {
-    return settings.paper_width;
-  }
-  if (typeof window !== "undefined") {
-    try {
-      const saved = localStorage.getItem("nexapdv:paper-width");
-      if (saved === "58mm" || saved === "80mm") return saved;
-    } catch {
-      // ignora
-    }
-  }
-  return "58mm";
-}
-
 export function buildThermalReceiptHtml(
   payload: PrintableReceiptPayload,
   settings: ReceiptSettings,
 ): string {
   const effectiveWidth = resolvePaperWidth(settings);
-  if (typeof window !== "undefined") {
-    try {
-      localStorage.setItem("nexapdv:paper-width", effectiveWidth);
-    } catch {
-      // ignora restrição de storage
-    }
-  }
   const is58 = effectiveWidth === "58mm";
-  const pageMm = is58 ? "58mm" : "80mm";
+  const pageMm = effectiveWidth;
   // Documento deliberadamente simples: texto puro, medidas fixas e
   // deslocamento esquerdo seguro. Sem unidades de viewport/container,
   // script de medição ou centralização em viewport desconhecida.
   // No POS58, logo e código de barras também ficam fora: o driver do
   // cliente imprimiu dados gráficos como caracteres de lixo/NVLogo.
-  const profile58 = is58 ? getPos58Profile() : "standard";
-  const contentMm = !is58 ? "62mm" : profile58 === "compact" ? "32mm" : profile58 === "left0" ? "42mm" : "38mm";
-  const leftMm = !is58 ? "6mm" : profile58 === "compact" ? "2mm" : profile58 === "left0" ? "1mm" : "7mm";
-  const fontBase = !is58 ? "11px" : profile58 === "compact" ? "8.5px" : "10px";
-  const fontMeta = !is58 ? "10px" : profile58 === "compact" ? "8px" : "9px";
-  const fontBig = !is58 ? "15px" : profile58 === "compact" ? "10.5px" : "12px";
+  const profile58 = is58 ? getPos58Profile(settings) : "standard";
+  const layout = thermalLayout(effectiveWidth, profile58);
+  const { contentMm, leftMm, fontBase, fontMeta, fontBig, pageSizeCss } = layout;
   const formattedNum = formatReceiptNumber(payload.receiptNumber);
   const methodLabel =
     (PAYMENT_LABEL as Record<string, string>)[payload.method] || payload.method.toUpperCase();
@@ -156,7 +122,7 @@ export function buildThermalReceiptHtml(
 <meta charset="UTF-8" />
 <title>${payload.offlineOperationId ? "Comprovante provisório offline" : `Cupom #${formattedNum}`}</title>
 <style>
-  @page { size: ${pageMm} auto; margin: 0; }
+  @page { size: ${pageSizeCss}; margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: ${pageMm}; margin: 0; padding: 0; background: #fff; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .receipt {
@@ -177,8 +143,8 @@ export function buildThermalReceiptHtml(
   }
   table.row { width: 100%; border-collapse: collapse; table-layout: fixed; }
   table.row td { vertical-align: top; padding: 0; overflow-wrap: break-word; }
-  table.row td.label { width: 58%; text-align: left; }
-  table.row td.value { width: 42%; text-align: right; white-space: nowrap; }
+  table.row td.label { width: 45%; text-align: left; }
+  table.row td.value { width: 55%; text-align: right; overflow-wrap: anywhere; }
   img { max-width: 100%; }
   svg { max-width: 100%; height: auto; }
   .center { text-align: center; }

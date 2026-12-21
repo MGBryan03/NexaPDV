@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { brl, dateTime, formatCnpjBR, formatPhoneBR, paymentLabel } from "@/lib/format";
+import { fetchReceiptSettings } from "@/repositories/receipt.repository";
+import { getPos58Profile, resolvePaperWidth, thermalLayout } from "@/lib/receipt-paper";
 
 export type ReceiptData = {
   number: number;
@@ -30,14 +32,14 @@ const Row = ({ l, r, bold }: { l: string; r: string; bold?: boolean }) => (
   >
     <tbody>
       <tr>
-        <td style={{ width: "58%", textAlign: "left", overflowWrap: "break-word", padding: 0 }}>
+        <td style={{ width: "45%", textAlign: "left", overflowWrap: "break-word", padding: 0 }}>
           {l}
         </td>
         <td
           style={{
-            width: "42%",
+            width: "55%",
             textAlign: "right",
-            whiteSpace: "nowrap",
+            overflowWrap: "anywhere",
             padding: 0,
           }}
         >
@@ -71,32 +73,47 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
         supabase.from("companies").select("name").eq("id", profile.company_id).maybeSingle(),
         supabase
           .from("receipt_settings")
-          .select("store_name, phone, pix_key, address, city, cnpj, footer_message")
+          .select(
+            "store_name, phone, pix_key, address, city, cnpj, footer_message, paper_width, printer_name",
+          )
           .eq("company_id", profile.company_id)
           .maybeSingle(),
       ]);
 
-      return { companyName: comp?.name || null, settings };
+      return { companyName: comp?.name || null, companyId: profile.company_id, settings };
     },
+  });
+
+  const { data: receiptSettings } = useQuery({
+    queryKey: ["receipt-settings"],
+    enabled: Boolean(data),
+    queryFn: fetchReceiptSettings,
   });
 
   if (!data) return null;
 
+  const effectiveSettings = receiptSettings || {
+    company_id: company?.companyId || "",
+    paper_width: company?.settings?.paper_width as "58mm" | "80mm" | undefined,
+    printer_name: company?.settings?.printer_name,
+  };
+  const paperWidth = resolvePaperWidth(effectiveSettings);
+  const layout = thermalLayout(paperWidth, getPos58Profile(effectiveSettings));
+
   return (
-    /* POS58 simples: 38mm úteis; a folha de impressão desloca 7mm
-       para a direita, longe da margem que cortava os rótulos. */
     <div
-      className="receipt-print"
+      className={`receipt-print receipt-print-${paperWidth === "58mm" ? "58" : "80"}`}
+      data-paper-width={paperWidth}
       style={{
         color: "#000",
         background: "#fff",
         fontFamily: "Arial, Helvetica, sans-serif",
-        fontSize: "10px",
+        fontSize: layout.fontBase,
         fontWeight: 700,
         lineHeight: 1.35,
-        width: "38mm",
-        maxWidth: "38mm",
-        margin: "0 auto",
+        width: layout.contentMm,
+        maxWidth: layout.contentMm,
+        margin: `0 0 0 ${layout.leftMm}`,
         padding: "2.5mm 1mm",
         WebkitPrintColorAdjust: "exact",
         printColorAdjust: "exact",

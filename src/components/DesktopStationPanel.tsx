@@ -106,13 +106,6 @@ export function DesktopStationPanel() {
 
   async function handleSavePrinter(patch: Partial<typeof activeStation.printerPrefs>) {
     await window.nexaDesktop!.savePrinterPrefs(patch);
-    if (patch.paperWidth) {
-      try {
-        localStorage.setItem("nexapdv:paper-width", patch.paperWidth);
-      } catch {
-        // localStorage indisponível: a preferência já foi salva na estação.
-      }
-    }
     toast.success("Preferências de impressão salvas nesta estação!");
     qc.invalidateQueries({ queryKey: ["desktop-station-info"] });
   }
@@ -122,7 +115,7 @@ export function DesktopStationPanel() {
     try {
       const is58 = activeStation.printerPrefs.paperWidth === "58mm";
       const html = `
-        <!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" /><style>@page{size:${is58 ? "58mm" : "80mm"} auto;margin:0}*{box-sizing:border-box}html,body{width:${is58 ? "58mm" : "80mm"};margin:0;padding:0;background:#fff}.t{width:${is58 ? "38mm" : "62mm"};margin:0 0 0 ${is58 ? "7mm" : "6mm"};padding:2.5mm 1mm;font-family:Arial,Helvetica,sans-serif;font-weight:700;color:#000;font-size:${is58 ? "10px" : "11px"};line-height:1.35;overflow-wrap:break-word}</style></head><body><div class="t">
+        <!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8" /><style>@page{size:${is58 ? "58mm 297mm" : "80mm 297mm"};margin:0}*{box-sizing:border-box}html,body{width:${is58 ? "58mm" : "80mm"};margin:0;padding:0;background:#fff}.t{width:${is58 ? "38mm" : "62mm"};margin:0 0 0 ${is58 ? "7mm" : "6mm"};padding:2.5mm 1mm;font-family:Arial,Helvetica,sans-serif;font-weight:700;color:#000;font-size:${is58 ? "10px" : "11px"};line-height:1.35;overflow-wrap:break-word}</style></head><body><div class="t">
           <div style="text-align:center;font-weight:bold;">NEXAPDV — TESTE DE ESTAÇÃO</div>
           <div style="text-align:center;">${activeStation.terminalLabel || "Caixa"} (${activeStation.terminalId})</div>
           <hr style="border-top:1px dashed #000;"/>
@@ -392,8 +385,8 @@ export function DesktopStationPanel() {
                   handleSavePrinter({ paperWidth: e.target.value as "80mm" | "58mm" })
                 }
               >
-                <option value="80mm">80mm (Padrão)</option>
-                <option value="58mm">58mm (Compacta)</option>
+                <option value="80mm">80mm (Bobina larga)</option>
+                <option value="58mm">58mm (POS-58, padrão)</option>
               </select>
             </div>
           </div>

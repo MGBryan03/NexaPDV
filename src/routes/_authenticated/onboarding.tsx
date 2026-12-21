@@ -70,7 +70,7 @@ function OnboardingWizardPage() {
   const [phone, setPhone] = useState("");
   const [pixKey, setPixKey] = useState("");
   const [address, setAddress] = useState("");
-  const [printerWidth, setPrinterWidth] = useState<"58mm" | "80mm">("80mm");
+  const [printerWidth, setPrinterWidth] = useState<"58mm" | "80mm">("58mm");
 
   // Etapa 2: Importação CSV
   const [parsedProducts, setParsedProducts] = useState<CsvProductRow[]>([]);
@@ -442,8 +442,8 @@ function OnboardingWizardPage() {
                   onChange={(e) => setPrinterWidth(e.target.value as "58mm" | "80mm")}
                   className="w-full h-10 rounded-md border bg-background px-3 text-sm"
                 >
-                  <option value="80mm">80mm (Padrão Balcão)</option>
-                  <option value="58mm">58mm (Mini Impressora)</option>
+                  <option value="80mm">80mm (Bobina larga)</option>
+                  <option value="58mm">58mm (POS-58, padrão)</option>
                 </select>
               </div>
             )}

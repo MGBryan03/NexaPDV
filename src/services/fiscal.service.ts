@@ -2,6 +2,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { assertFeatureAccess } from "@/lib/feature-guard";
 import QRCode from "qrcode";
 import { APP_VERSION } from "@/lib/app-version";
+import { fetchReceiptSettings } from "@/repositories/receipt.repository";
+import { getPos58Profile, resolvePaperWidth, thermalLayout } from "@/lib/receipt-paper";
 import {
   fiscalEmissionBlockers,
   isValidAccessKey,
@@ -555,21 +557,22 @@ export async function printFiscalDanfe(
   }
   const isNfce = doc.doc_model === "65";
 
-  // Detecta automaticamente 58mm ou 80mm da estação Desktop ou configuração salva no navegador
-  let paperWidth: "58mm" | "80mm" = paperWidthOverride || "80mm";
-  if (!paperWidthOverride && typeof window !== "undefined") {
+  // Mesma resolução das vendas/caixa: estação escopada ou banco da
+  // empresa; sem configuração, o padrão seguro é 58mm (nunca 80mm).
+  let paperWidth: "58mm" | "80mm" = paperWidthOverride || "58mm";
+  let receiptSettings: Awaited<ReturnType<typeof fetchReceiptSettings>> | null = null;
+  if (!paperWidthOverride) {
     try {
-      const desktopInfo = await window.nexaDesktop?.getStationInfo?.();
-      if (desktopInfo?.printerPrefs?.paperWidth === "58mm") {
-        paperWidth = "58mm";
-      } else {
-        const savedWidth = localStorage.getItem("nexapdv:paper-width");
-        if (savedWidth === "58mm") paperWidth = "58mm";
-      }
+      receiptSettings = await fetchReceiptSettings();
+      paperWidth = resolvePaperWidth(receiptSettings);
     } catch {
-      // mantém 80mm padrão
+      paperWidth = "58mm";
     }
   }
+  const fiscalLayout = thermalLayout(
+    paperWidth,
+    receiptSettings ? getPos58Profile(receiptSettings) : "standard",
+  );
   const is58mm = isNfce && paperWidth === "58mm";
 
   const formattedKey = String(doc.access_key)
@@ -662,11 +665,11 @@ export async function printFiscalDanfe(
       /* Texto simples e medidas fixas. POS58: 38mm deslocados 7mm
          da esquerda; sem unidades de viewport/container e sem
          script de ajuste durante a impressão. */
-      width: ${!isNfce ? "auto" : is58mm ? "38mm" : "62mm"};
-      max-width: ${!isNfce ? "800px" : is58mm ? "38mm" : "62mm"};
+      width: ${!isNfce ? "auto" : fiscalLayout.contentMm};
+      max-width: ${!isNfce ? "800px" : fiscalLayout.contentMm};
       margin-top: 0;
       margin-bottom: 0;
-      margin-left: ${!isNfce ? "auto" : is58mm ? "7mm" : "6mm"};
+      margin-left: ${!isNfce ? "auto" : fiscalLayout.leftMm};
       margin-right: ${!isNfce ? "auto" : "0"};
       font-size: ${!isNfce ? "12px" : is58mm ? "9px" : "11px"};
       line-height: ${is58mm ? "1.25" : "1.32"};
@@ -677,7 +680,7 @@ export async function printFiscalDanfe(
     .mono { font-family: 'Courier New', Courier, monospace; }
     .divider { border-top: 2px dashed #000; margin: 5px 0; }
     .row { width: 100%; margin: 1.5px 0; overflow-wrap: break-word; }
-    .row > span:last-child { float: right; white-space: nowrap; text-align: right; }
+    .row > span:last-child { float: right; max-width: 55%; overflow-wrap: anywhere; text-align: right; }
     .total-line { font-size: ${is58mm ? "11px" : "14px"}; }
     .break-anywhere { overflow-wrap: break-word; word-break: break-all; }
     .homolog {
@@ -739,7 +742,7 @@ export async function printFiscalDanfe(
       line-height: 1.32;
     }
     @media print {
-      @page { size: ${isNfce ? (is58mm ? "58mm" : "80mm") + " auto" : "A4"}; margin: ${isNfce ? "0" : "10mm"}; }
+      @page { size: ${isNfce ? fiscalLayout.pageSizeCss : "A4"}; margin: ${isNfce ? "0" : "10mm"}; }
     }
   </style>
 </head>

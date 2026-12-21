@@ -92,7 +92,7 @@ function readConfig() {
       receiptPrinter: "",
       kitchenPrinter: "",
       silentPrint: true,
-      paperWidth: "80mm",
+      paperWidth: "58mm",
       autoOpenDrawer: false,
       marginMm: 2,
       fontScale: 100,
