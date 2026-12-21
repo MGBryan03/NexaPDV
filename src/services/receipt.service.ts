@@ -76,7 +76,9 @@ export function buildThermalReceiptHtml(
   }
   const is58 = settings.paper_width === "58mm";
   const pageMm = is58 ? "58mm" : "80mm";
-  const contentMm = is58 ? "48mm" : "72mm";
+  // Área segura: bobina 58mm imprime ~48mm e drivers deslocam/escalam;
+  // 44mm mantém valores dentro do papel mesmo com margem do driver.
+  const contentMm = is58 ? "44mm" : "68mm";
   const formattedNum = formatReceiptNumber(payload.receiptNumber);
   const methodLabel =
     (PAYMENT_LABEL as Record<string, string>)[payload.method] || payload.method.toUpperCase();
@@ -118,48 +120,67 @@ export function buildThermalReceiptHtml(
 <style>
   @page { size: ${pageMm} auto; margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: ${contentMm}; max-width: ${contentMm}; overflow: hidden; }
   body {
-    width: ${contentMm};
-    max-width: ${contentMm};
     margin: 0 auto;
-    padding: 2.5mm 1.5mm;
-    font-family: "Courier New", Courier, monospace;
-    font-size: ${is58 ? "10.5px" : "12px"};
-    line-height: 1.3;
+    padding: 2.5mm 1mm;
+    /* Sans negrito rasteriza muito mais forte na térmica que Courier
+       regular, que saía apagado/cinza nas fotos do cliente. */
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: ${is58 ? "11px" : "12.5px"};
+    font-weight: 700;
+    line-height: 1.35;
+    letter-spacing: 0;
     color: #000;
     background: #fff;
+    opacity: 1;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    -webkit-font-smoothing: none;
+    text-rendering: optimizeLegibility;
   }
+  .row > span:last-child, .total-row > span:last-child {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    text-align: right;
+  }
+  .row > span:first-child, .total-row > span:first-child {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+  img { max-width: 100%; filter: grayscale(1) contrast(2); }
+  svg { max-width: 100%; }
   .center { text-align: center; }
   .bold { font-weight: 700; }
   .store-title {
-    font-size: ${is58 ? "13px" : "15px"};
-    font-weight: 700;
+    font-size: ${is58 ? "14px" : "16px"};
+    font-weight: 800;
     text-transform: uppercase;
     margin-bottom: 2px;
   }
-  .meta { font-size: ${is58 ? "9.5px" : "10.5px"}; word-break: break-word; }
-  .dash { border-top: 1px dashed #000; margin: 5px 0; }
+  .meta { font-size: ${is58 ? "10px" : "11px"}; overflow-wrap: anywhere; }
+  .dash { border-top: 2px dashed #000; margin: 5px 0; }
   .row { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; }
   .item-block { margin-bottom: 4px; }
-  .item-name { font-weight: 700; word-break: break-word; }
+  .item-name { font-weight: 800; overflow-wrap: anywhere; }
   .total-row {
     display: flex;
     justify-content: space-between;
-    font-size: ${is58 ? "13px" : "15px"};
-    font-weight: 700;
+    font-size: ${is58 ? "14px" : "16px"};
+    font-weight: 800;
     margin: 3px 0;
   }
   .copy-badge {
     text-align: center;
     font-weight: 700;
-    border: 1px solid #000;
+    border: 2px solid #000;
     padding: 2px 4px;
     margin: 5px 0;
     font-size: 10px;
   }
   .barcode-wrap { display: flex; justify-content: center; margin: 6px 0 3px; }
   .footer { text-align: center; margin-top: 6px; font-weight: 700; }
-  .legal { text-align: center; font-size: 9px; margin-top: 2px; }
+  .legal { text-align: center; font-size: 9.5px; margin-top: 2px; }
 </style>
 </head>
 <body>

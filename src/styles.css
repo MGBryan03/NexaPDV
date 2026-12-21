@@ -140,3 +140,24 @@
 ::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--muted-foreground) / 0.5);
 }
+/* Comprovante de caixa/sangria: imprime só o cupom térmico, nunca a
+   página inteira do sistema junto (window.print na rota de caixa). */
+@media print {
+  @page {
+    size: 58mm auto;
+    margin: 0;
+  }
+  body:has(.receipt-print) * {
+    visibility: hidden;
+  }
+  body:has(.receipt-print) .receipt-print,
+  body:has(.receipt-print) .receipt-print * {
+    visibility: visible;
+  }
+  body:has(.receipt-print) .receipt-print {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}

@@ -650,23 +650,31 @@ export async function printFiscalDanfe(
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: ${isNfce ? "'Courier New', Courier, monospace" : "Arial, sans-serif"};
-      color: #111;
+      font-family: Arial, Helvetica, sans-serif;
+      color: #000;
+      font-weight: ${isNfce ? "700" : "400"};
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+      -webkit-font-smoothing: none;
       background: #fff;
-      padding: ${!isNfce ? "24px" : is58mm ? "3px 4px" : "6px 8px"};
-      max-width: ${!isNfce ? "800px" : is58mm ? "216px" : "310px"};
+      padding: ${!isNfce ? "24px" : "2.5mm 1mm"};
+      width: ${!isNfce ? "auto" : is58mm ? "44mm" : "68mm"};
+      max-width: ${!isNfce ? "800px" : is58mm ? "44mm" : "68mm"};
+      overflow: ${isNfce ? "hidden" : "visible"};
       margin: 0 auto;
-      font-size: ${!isNfce ? "12px" : is58mm ? "8.8px" : "10.5px"};
+      font-size: ${!isNfce ? "12px" : is58mm ? "9.5px" : "11px"};
       line-height: ${is58mm ? "1.25" : "1.32"};
     }
     .center { text-align: center; }
     .right { text-align: right; }
     .bold { font-weight: bold; }
     .mono { font-family: 'Courier New', Courier, monospace; }
-    .divider { border-top: 1px dashed #333; margin: 5px 0; }
-    .row { display: flex; justify-content: space-between; align-items: baseline; margin: 1.5px 0; }
+    .divider { border-top: 2px dashed #000; margin: 5px 0; }
+    .row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin: 1.5px 0; }
+    .row > span:last-child { flex: 0 0 auto; white-space: nowrap; text-align: right; }
+    .row > span:first-child { min-width: 0; overflow-wrap: break-word; }
     .homolog {
-      border: 1px dashed #111;
+      border: 2px dashed #000;
       padding: 3px 4px;
       margin: 4px 0;
       font-weight: bold;
@@ -680,8 +688,8 @@ export async function printFiscalDanfe(
       margin: 2px 0;
     }
     .items-table thead th {
-      border-top: 1px dashed #333;
-      border-bottom: 1px dashed #333;
+      border-top: 2px dashed #000;
+      border-bottom: 2px dashed #000;
       padding: 3px 1px;
       text-align: left;
       font-weight: bold;
@@ -721,7 +729,7 @@ export async function printFiscalDanfe(
       line-height: 1.32;
     }
     @media print {
-      @page { margin: ${isNfce ? "2mm" : "10mm"}; }
+      @page { size: ${isNfce ? (is58mm ? "58mm" : "80mm") + " auto" : "A4"}; margin: ${isNfce ? "0" : "10mm"}; }
     }
   </style>
 </head>

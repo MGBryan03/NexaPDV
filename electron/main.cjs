@@ -608,6 +608,8 @@ ipcMain.handle("desktop:printSilent", async (event, { html, target, printerName 
       {
         silent: true,
         printBackground: true,
+        margins: { marginType: "none" },
+        scaleFactor: 100,
         deviceName: chosenPrinter || undefined,
       },
       (success, failureReason) => {

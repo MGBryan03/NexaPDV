@@ -22,15 +22,16 @@ const Row = ({ l, r, bold }: { l: string; r: string; bold?: boolean }) => (
     style={{
       display: "flex",
       justifyContent: "space-between",
-      fontWeight: bold ? 700 : 400,
+      fontWeight: bold ? 800 : 700,
+      gap: "6px",
       margin: "2px 0",
     }}
   >
-    <span>{l}</span>
-    <span>{r}</span>
+    <span style={{ minWidth: 0, overflowWrap: "break-word" }}>{l}</span>
+    <span style={{ flex: "0 0 auto", whiteSpace: "nowrap", textAlign: "right" }}>{r}</span>
   </div>
 );
-const Hr = () => <div style={{ borderTop: "1px dashed #000", margin: "6px 0" }} />;
+const Hr = () => <div style={{ borderTop: "2px dashed #000", margin: "6px 0" }} />;
 
 export function Receipt({ data }: { data: ReceiptData | null }) {
   const { data: company } = useQuery({
@@ -71,12 +72,18 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
       className="receipt-print"
       style={{
         color: "#000",
-        fontFamily: "monospace",
+        background: "#fff",
+        fontFamily: "Arial, Helvetica, sans-serif",
         fontSize: "11px",
-        width: "100%",
-        maxWidth: "54mm",
-        paddingLeft: "14px",
-        paddingRight: "4px",
+        fontWeight: 700,
+        lineHeight: 1.35,
+        width: "44mm",
+        maxWidth: "44mm",
+        margin: "0 auto",
+        padding: "2.5mm 1mm",
+        overflow: "hidden",
+        WebkitPrintColorAdjust: "exact",
+        printColorAdjust: "exact",
         boxSizing: "border-box",
       }}
     >
@@ -88,7 +95,7 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
           fontWeight: 700,
           fontSize: "13px",
           textTransform: "uppercase",
-          letterSpacing: "0.5px",
+          letterSpacing: "0",
         }}
       >
         {company?.settings?.store_name || company?.companyName || "NEXAPDV"}
@@ -127,7 +134,7 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
         </div>
       )}
 
-      <div style={{ textAlign: "center", fontSize: "9px", color: "#333" }}>Cupom não fiscal</div>
+      <div style={{ textAlign: "center", fontSize: "9px", color: "#000" }}>Cupom não fiscal</div>
       <div style={{ textAlign: "center", fontSize: "10px" }}>{dateTime(data.created_at)}</div>
       <div style={{ textAlign: "center", fontSize: "10px", fontWeight: 700 }}>
         Venda #{data.number}
@@ -190,7 +197,7 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
       >
         {company?.settings?.footer_message || "Obrigado e volte sempre!"}
       </div>
-      <div style={{ textAlign: "center", fontSize: "9px", color: "#444" }}>
+      <div style={{ textAlign: "center", fontSize: "9px", color: "#000" }}>
         Documento sem valor fiscal
       </div>
     </div>
