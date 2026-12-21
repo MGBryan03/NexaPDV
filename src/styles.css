@@ -155,18 +155,15 @@
     visibility: visible;
   }
   body:has(.receipt-print) .receipt-print {
-    /* POS58 à prova de margem: 40mm úteis e deslocamento esquerdo
-       entre 5mm e 9mm. Não centraliza numa página/viewport de 80mm,
-       que empurraria o cupom para fora da bobina física de 58mm. */
+    /* Texto simples, sem transform: 38mm deslocados 7mm da esquerda. */
     position: absolute;
     top: 0;
-    left: clamp(5mm, calc((100% - 40mm) / 2), 9mm);
+    left: 7mm;
     right: auto;
     margin: 0;
-    width: min(40mm, calc(100% - 10mm)) !important;
-    max-width: min(40mm, calc(100% - 10mm)) !important;
-    padding: 2.5mm 1.5mm !important;
+    width: 38mm !important;
+    max-width: 38mm !important;
+    padding: 2.5mm 1mm !important;
     font-size: 10px !important;
-    overflow: hidden;
   }
 }

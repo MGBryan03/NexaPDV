@@ -18,20 +18,34 @@ export type ReceiptData = {
 };
 
 const Row = ({ l, r, bold }: { l: string; r: string; bold?: boolean }) => (
-  <div
+  <table
     style={{
-      display: "grid",
-      gridTemplateColumns: "minmax(0, 1fr) auto",
-      alignItems: "baseline",
-      fontWeight: bold ? 800 : 700,
-      columnGap: "4px",
       width: "100%",
+      borderCollapse: "collapse",
+      tableLayout: "fixed",
+      fontWeight: bold ? 800 : 700,
+      fontSize: bold ? "12px" : undefined,
       margin: "2px 0",
     }}
   >
-    <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{l}</span>
-    <span style={{ whiteSpace: "nowrap", textAlign: "right" }}>{r}</span>
-  </div>
+    <tbody>
+      <tr>
+        <td style={{ width: "58%", textAlign: "left", overflowWrap: "break-word", padding: 0 }}>
+          {l}
+        </td>
+        <td
+          style={{
+            width: "42%",
+            textAlign: "right",
+            whiteSpace: "nowrap",
+            padding: 0,
+          }}
+        >
+          {r}
+        </td>
+      </tr>
+    </tbody>
+  </table>
 );
 const Hr = () => <div style={{ borderTop: "2px dashed #000", margin: "6px 0" }} />;
 
@@ -69,8 +83,8 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
   if (!data) return null;
 
   return (
-    /* POS58 à prova de margem: conteúdo útil de 40mm, nunca 44mm.
-       A folha de impressão limita também o deslocamento esquerdo. */
+    /* POS58 simples: 38mm úteis; a folha de impressão desloca 7mm
+       para a direita, longe da margem que cortava os rótulos. */
     <div
       className="receipt-print"
       style={{
@@ -80,11 +94,10 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
         fontSize: "10px",
         fontWeight: 700,
         lineHeight: 1.35,
-        width: "min(40mm, calc(100% - 10mm))",
-        maxWidth: "min(40mm, calc(100% - 10mm))",
+        width: "38mm",
+        maxWidth: "38mm",
         margin: "0 auto",
-        padding: "2.5mm 1.5mm",
-        overflow: "hidden",
+        padding: "2.5mm 1mm",
         WebkitPrintColorAdjust: "exact",
         printColorAdjust: "exact",
         boxSizing: "border-box",
@@ -96,8 +109,8 @@ export function Receipt({ data }: { data: ReceiptData | null }) {
         style={{
           textAlign: "center",
           fontWeight: 700,
-          fontSize: "12.5px",
-          overflowWrap: "anywhere",
+          fontSize: "12px",
+          overflowWrap: "break-word",
           textTransform: "uppercase",
           letterSpacing: "0",
         }}

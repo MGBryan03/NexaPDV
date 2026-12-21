@@ -76,28 +76,16 @@ export function buildThermalReceiptHtml(
   }
   const is58 = settings.paper_width === "58mm";
   const pageMm = is58 ? "58mm" : "80mm";
-  // POS58 à prova de margem do driver: o palco nunca passa da bobina
-  // (min(58mm, 100%)) e fica ancorado à esquerda. Se o driver entregar
-  // viewport/página de 80mm, o cupom NÃO centraliza nos 80mm e desloca
-  // para fora da bobina física de 58mm. Dentro do palco, o conteúdo
-  // útil é bem mais estreito que a área imprimível nominal: 40mm no
-  // POS58 (9mm livres de cada lado em 58mm; 4mm em área de 48mm) e
-  // 62mm no POS80. As correções de 44mm/68mm ainda cortavam
-  // Subtotal/TOTAL na impressora real do Naldo em 21/12.
-  const contentMm = is58 ? "40mm" : "62mm";
-  const contentWidth = `min(${contentMm}, calc(100% - 10mm))`;
-  // Fonte pela largura do PALCO (cqw), nunca vw: vw pode ser a janela
-  // ou uma página 80mm/A4 e inflava a fonte até estourar a bobina.
-  // --fit é reduzido pelo script de medição antes da impressão.
-  const fontBase = is58
-    ? "calc(clamp(8px, 4.6cqw, 10.5px) * var(--fit, 1))"
-    : "calc(clamp(9.5px, 3.8cqw, 11.5px) * var(--fit, 1))";
-  const fontMeta = is58
-    ? "calc(clamp(7.8px, 4.2cqw, 9.5px) * var(--fit, 1))"
-    : "calc(clamp(8.5px, 3.4cqw, 10.5px) * var(--fit, 1))";
-  const fontBig = is58
-    ? "calc(clamp(10px, 5.8cqw, 12.5px) * var(--fit, 1))"
-    : "calc(clamp(11px, 5cqw, 15px) * var(--fit, 1))";
+  // Documento deliberadamente simples: texto puro, medidas fixas e
+  // deslocamento esquerdo seguro. Sem unidades de viewport/container,
+  // script de medição ou centralização em viewport desconhecida.
+  // No POS58, logo e código de barras também ficam fora: o driver do
+  // cliente imprimiu dados gráficos como caracteres de lixo/NVLogo.
+  const contentMm = is58 ? "38mm" : "62mm";
+  const leftMm = is58 ? "7mm" : "6mm";
+  const fontBase = is58 ? "10px" : "11px";
+  const fontMeta = is58 ? "9px" : "10px";
+  const fontBig = is58 ? "12px" : "15px";
   const formattedNum = formatReceiptNumber(payload.receiptNumber);
   const methodLabel =
     (PAYMENT_LABEL as Record<string, string>)[payload.method] || payload.method.toUpperCase();
@@ -109,10 +97,7 @@ export function buildThermalReceiptHtml(
       return `
         <div class="item-block">
           <div class="item-name">${escapeHtml(it.name.toUpperCase())}</div>
-          <div class="row">
-            <span>${it.qty} x ${unitFormatted}</span>
-            <span>${lineTotal}</span>
-          </div>
+          <table class="row"><tr><td class="label">${it.qty} x ${unitFormatted}</td><td class="value">${lineTotal}</td></tr></table>
         </div>
       `;
     })
@@ -124,7 +109,7 @@ export function buildThermalReceiptHtml(
       : "";
 
   const barcodeBlock =
-    settings.show_barcode && !payload.offlineOperationId
+    !is58 && settings.show_barcode && !payload.offlineOperationId
       ? `<div class="barcode-wrap">${buildBarcodeSvg(formattedNum)}</div>`
       : "";
   const saleLabel = payload.offlineOperationId
@@ -139,26 +124,12 @@ export function buildThermalReceiptHtml(
 <style>
   @page { size: ${pageMm} auto; margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: 100%; max-width: 100%; margin: 0; padding: 0; overflow: hidden; }
-  .print-stage {
-    width: min(${pageMm}, 100%);
-    max-width: 100%;
-    margin: 0;
-    display: flex;
-    justify-content: center;
-    overflow: hidden;
-    container-type: inline-size;
-  }
+  html, body { width: ${pageMm}; margin: 0; padding: 0; background: #fff; }
   .receipt {
-    --fit: 1;
-    width: ${contentWidth};
-    max-width: ${contentWidth};
-    min-width: 0;
-    margin: 0 auto;
-    padding: 2.5mm 1.5mm;
-    overflow: hidden;
-    /* Sans negrito rasteriza muito mais forte na térmica que Courier
-       regular, que saía apagado/cinza nas fotos do cliente. */
+    width: ${contentMm};
+    max-width: ${contentMm};
+    margin: 0 0 0 ${leftMm};
+    padding: 2.5mm 1mm;
     font-family: Arial, Helvetica, sans-serif;
     font-size: ${fontBase};
     font-weight: 700;
@@ -169,66 +140,45 @@ export function buildThermalReceiptHtml(
     opacity: 1;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
-    -webkit-font-smoothing: none;
-    text-rendering: optimizeLegibility;
   }
-  .receipt *, .receipt *::before, .receipt *::after {
-    max-width: 100%;
-    min-width: 0;
-  }
-  .row, .total-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    column-gap: 4px;
-    width: 100%;
-  }
-  .row > span:last-child, .total-row > span:last-child {
-    white-space: nowrap;
-    text-align: right;
-  }
-  .row > span:first-child, .total-row > span:first-child {
-    overflow-wrap: anywhere;
-  }
-  img { max-width: 100%; filter: grayscale(1) contrast(2); }
+  table.row { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  table.row td { vertical-align: top; padding: 0; overflow-wrap: break-word; }
+  table.row td.label { width: 58%; text-align: left; }
+  table.row td.value { width: 42%; text-align: right; white-space: nowrap; }
+  img { max-width: 100%; }
   svg { max-width: 100%; height: auto; }
   .center { text-align: center; }
   .bold { font-weight: 700; }
   .store-title {
     font-size: ${fontBig};
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     font-weight: 800;
     text-transform: uppercase;
     margin-bottom: 2px;
   }
-  .meta { font-size: ${fontMeta}; overflow-wrap: anywhere; }
+  .meta { font-size: ${fontMeta}; overflow-wrap: break-word; }
   .dash { border-top: 2px dashed #000; margin: 5px 0; }
   .item-block { margin-bottom: 4px; }
-  .item-name { font-weight: 800; overflow-wrap: anywhere; }
-  .total-row {
-    font-size: ${fontBig};
-    font-weight: 800;
-    margin: 3px 0;
-  }
+  .item-name { font-weight: 800; overflow-wrap: break-word; }
+  .total-row { font-size: ${fontBig}; font-weight: 800; margin: 3px 0; }
   .copy-badge {
     text-align: center;
     font-weight: 700;
     border: 2px solid #000;
     padding: 2px 4px;
     margin: 5px 0;
-    font-size: calc(9.5px * var(--fit, 1));
-    overflow-wrap: anywhere;
+    font-size: 9.5px;
+    overflow-wrap: break-word;
   }
-  .barcode-wrap { display: flex; justify-content: center; margin: 6px 0 3px; }
-  .footer { text-align: center; margin-top: 6px; font-weight: 700; overflow-wrap: anywhere; }
-  .legal { text-align: center; font-size: ${fontMeta}; margin-top: 2px; overflow-wrap: anywhere; }
+  .barcode-wrap { text-align: center; margin: 6px 0 3px; }
+  .footer { text-align: center; margin-top: 6px; font-weight: 700; overflow-wrap: break-word; }
+  .legal { text-align: center; font-size: ${fontMeta}; margin-top: 2px; overflow-wrap: break-word; }
 </style>
 </head>
 <body>
-<div class="print-stage">
 <main class="receipt">
   <div class="center">
-    ${settings.logo_url ? `<img src="${escapeHtml(settings.logo_url)}" style="max-height:36px;margin-bottom:3px;" />` : ""}
+    ${!is58 && settings.logo_url ? `<img src="${escapeHtml(settings.logo_url)}" style="max-height:36px;margin-bottom:3px;" />` : ""}
     <div class="store-title">${escapeHtml(settings.store_name || "SUA EMPRESA")}</div>
     ${settings.phone ? `<div class="meta">Tel: ${escapeHtml(settings.phone)}</div>` : ""}
     ${settings.pix_key ? `<div class="meta bold">Pix: ${escapeHtml(settings.pix_key)}</div>` : ""}
@@ -257,21 +207,18 @@ export function buildThermalReceiptHtml(
   ${itemsRows}
   <div class="dash"></div>
 
-  <div class="row"><span>Subtotal</span><span>${brl(payload.subtotal)}</span></div>
-  ${(payload.discount || 0) > 0 ? `<div class="row"><span>Desconto</span><span>- ${brl(payload.discount!)}</span></div>` : ""}
-  ${(payload.surcharge || 0) > 0 ? `<div class="row"><span>Acréscimo</span><span>+ ${brl(payload.surcharge!)}</span></div>` : ""}
-  ${(payload.deliveryFee || 0) > 0 ? `<div class="row"><span>Taxa Entrega</span><span>+ ${brl(payload.deliveryFee!)}</span></div>` : ""}
-  ${(payload.serviceFee || 0) > 0 ? `<div class="row"><span>Taxa Serviço</span><span>+ ${brl(payload.serviceFee!)}</span></div>` : ""}
+  <table class="row"><tr><td class="label">Subtotal</td><td class="value">${brl(payload.subtotal)}</td></tr></table>
+  ${(payload.discount || 0) > 0 ? `<table class="row"><tr><td class="label">Desconto</td><td class="value">- ${brl(payload.discount!)}</td></tr></table>` : ""}
+  ${(payload.surcharge || 0) > 0 ? `<table class="row"><tr><td class="label">Acréscimo</td><td class="value">+ ${brl(payload.surcharge!)}</td></tr></table>` : ""}
+  ${(payload.deliveryFee || 0) > 0 ? `<table class="row"><tr><td class="label">Taxa Entrega</td><td class="value">+ ${brl(payload.deliveryFee!)}</td></tr></table>` : ""}
+  ${(payload.serviceFee || 0) > 0 ? `<table class="row"><tr><td class="label">Taxa Serviço</td><td class="value">+ ${brl(payload.serviceFee!)}</td></tr></table>` : ""}
 
-  <div class="total-row">
-    <span>TOTAL</span>
-    <span>${brl(payload.total)}</span>
-  </div>
+  <table class="row total-row"><tr><td class="label">TOTAL</td><td class="value">${brl(payload.total)}</td></tr></table>
 
   <div class="dash"></div>
-  <div class="row"><span>Pagamento</span><span class="bold">${escapeHtml(methodLabel.toUpperCase())}</span></div>
-  ${payload.amountPaid !== undefined ? `<div class="row"><span>Valor pago</span><span>${brl(payload.amountPaid)}</span></div>` : ""}
-  ${payload.change !== undefined ? `<div class="row"><span>Troco</span><span>${brl(payload.change)}</span></div>` : ""}
+  <table class="row"><tr><td class="label">Pagamento</td><td class="value">${escapeHtml(methodLabel.toUpperCase())}</td></tr></table>
+  ${payload.amountPaid !== undefined ? `<table class="row"><tr><td class="label">Valor pago</td><td class="value">${brl(payload.amountPaid)}</td></tr></table>` : ""}
+  ${payload.change !== undefined ? `<table class="row"><tr><td class="label">Troco</td><td class="value">${brl(payload.change)}</td></tr></table>` : ""}
   <div class="dash"></div>
 
   <div class="footer">${escapeHtml(settings.footer_message || "Obrigado e volte sempre!")}</div>
@@ -279,35 +226,7 @@ export function buildThermalReceiptHtml(
   ${payload.offlineOperationId ? '<div class="legal">Pagamento registrado manualmente, pendente de conferência. Documento fiscal pendente de emissão online.</div>' : ""}
   <div class="legal">Documento sem valor fiscal</div>
 </main>
-</div>
-<script>
-(function () {
-  function fitReceipt() {
-    var receipt = document.querySelector(".receipt");
-    if (!receipt) return;
-    var scale = 1;
-    receipt.style.setProperty("--fit", "1");
-    for (var i = 0; i < 16; i++) {
-      var overflow = receipt.scrollWidth - receipt.clientWidth;
-      var rows = receipt.querySelectorAll(".row, .total-row");
-      for (var j = 0; j < rows.length; j++) {
-        overflow = Math.max(overflow, rows[j].scrollWidth - rows[j].clientWidth);
-      }
-      if (overflow <= 1 || scale <= 0.68) break;
-      scale = Math.max(0.68, scale - 0.04);
-      receipt.style.setProperty("--fit", String(scale));
-    }
-    receipt.setAttribute("data-fit-scale", scale.toFixed(2));
-  }
-  window.__nexaFitReceipt = fitReceipt;
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", fitReceipt);
-  } else {
-    fitReceipt();
-  }
-  window.addEventListener("beforeprint", fitReceipt);
-})();
-</script>
+
 </body>
 </html>`;
 }
@@ -367,10 +286,9 @@ export async function executeReceiptPrint(
   return new Promise((resolve) => {
     try {
       const iframe = document.createElement("iframe");
-      // Iframe com a largura real do papel (nunca 0): o layout de
-      // impressão nasce na medida da bobina e o auto-ajuste centraliza.
+      // Iframe na largura do papel, sem script de medição/ajuste.
       iframe.style.position = "fixed";
-      iframe.style.left = "-10000px";
+      iframe.style.left = "0";
       iframe.style.top = "0";
       iframe.style.width = settings.paper_width === "58mm" ? "58mm" : "80mm";
       iframe.style.maxWidth = iframe.style.width;
@@ -398,9 +316,6 @@ export async function executeReceiptPrint(
 
       setTimeout(() => {
         try {
-          const fit = (iframe.contentWindow as unknown as { __nexaFitReceipt?: () => void } | null)
-            ?.__nexaFitReceipt;
-          fit?.();
           iframe.contentWindow?.focus();
           iframe.contentWindow?.print();
           setTimeout(() => {
@@ -429,7 +344,6 @@ export function downloadReceiptPdf(
   win.document.write(html);
   win.document.close();
   setTimeout(() => {
-    (win as unknown as { __nexaFitReceipt?: () => void }).__nexaFitReceipt?.();
     win.focus();
     win.print();
   }, 300);

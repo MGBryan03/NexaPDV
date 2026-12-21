@@ -649,7 +649,7 @@ export async function printFiscalDanfe(
   <title>DANFE ${isNfce ? "NFC-e" : "NF-e"} #${doc.doc_number}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { width: 100%; max-width: 100%; margin: 0; padding: 0; container-type: inline-size; }
+    html { margin: 0; padding: 0; }
     body {
       font-family: Arial, Helvetica, sans-serif;
       color: #000;
@@ -658,19 +658,17 @@ export async function printFiscalDanfe(
       print-color-adjust: exact;
       -webkit-font-smoothing: none;
       background: #fff;
-      padding: ${!isNfce ? "24px" : "2.5mm 1.5mm"};
-      /* POS58 à prova de margem: conteúdo útil de 40mm (62mm no 80),
-         deslocamento esquerdo limitado a 9mm. Mesmo se o driver
-         entregar página/viewport de 80mm para bobina de 58mm, o
-         DANFE não centraliza nos 80mm nem sai da bobina física. */
-      width: ${!isNfce ? "auto" : is58mm ? "min(40mm, calc(100% - 10mm))" : "min(62mm, calc(100% - 10mm))"};
-      max-width: ${!isNfce ? "800px" : is58mm ? "min(40mm, calc(100% - 10mm))" : "min(62mm, calc(100% - 10mm))"};
-      overflow: ${isNfce ? "hidden" : "visible"};
+      padding: ${!isNfce ? "24px" : "2.5mm 1mm"};
+      /* Texto simples e medidas fixas. POS58: 38mm deslocados 7mm
+         da esquerda; sem unidades de viewport/container e sem
+         script de ajuste durante a impressão. */
+      width: ${!isNfce ? "auto" : is58mm ? "38mm" : "62mm"};
+      max-width: ${!isNfce ? "800px" : is58mm ? "38mm" : "62mm"};
       margin-top: 0;
       margin-bottom: 0;
-      margin-left: ${!isNfce ? "auto" : is58mm ? "clamp(5mm, calc((100% - 40mm) / 2), 9mm)" : "clamp(5mm, calc((100% - 62mm) / 2), 9mm)"};
+      margin-left: ${!isNfce ? "auto" : is58mm ? "7mm" : "6mm"};
       margin-right: ${!isNfce ? "auto" : "0"};
-      font-size: ${!isNfce ? "12px" : is58mm ? "calc(clamp(7.8px, 4.2cqw, 9.5px) * var(--fit, 1))" : "calc(clamp(9px, 3.6cqw, 11px) * var(--fit, 1))"};
+      font-size: ${!isNfce ? "12px" : is58mm ? "9px" : "11px"};
       line-height: ${is58mm ? "1.25" : "1.32"};
     }
     .center { text-align: center; }
@@ -678,31 +676,22 @@ export async function printFiscalDanfe(
     .bold { font-weight: bold; }
     .mono { font-family: 'Courier New', Courier, monospace; }
     .divider { border-top: 2px dashed #000; margin: 5px 0; }
-    body * { max-width: 100%; min-width: 0; }
-    .row {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: baseline;
-      column-gap: 4px;
-      width: 100%;
-      margin: 1.5px 0;
-    }
-    .row > span:last-child { white-space: nowrap; text-align: right; }
-    .row > span:first-child { overflow-wrap: anywhere; }
-    .total-line { font-size: ${is58mm ? "calc(clamp(9.5px, 5.2cqw, 11.5px) * var(--fit, 1))" : "calc(clamp(11px, 4.6cqw, 14px) * var(--fit, 1))"}; }
-    .break-anywhere { overflow-wrap: anywhere; word-break: break-all; }
+    .row { width: 100%; margin: 1.5px 0; overflow-wrap: break-word; }
+    .row > span:last-child { float: right; white-space: nowrap; text-align: right; }
+    .total-line { font-size: ${is58mm ? "11px" : "14px"}; }
+    .break-anywhere { overflow-wrap: break-word; word-break: break-all; }
     .homolog {
       border: 2px dashed #000;
       padding: 3px 4px;
       margin: 4px 0;
       font-weight: bold;
       text-align: center;
-      font-size: calc(${is58mm ? "8px" : "9.5px"} * var(--fit, 1)); overflow-wrap: anywhere;
+      font-size: ${is58mm ? "8px" : "9.5px"}; overflow-wrap: break-word;
     }
     .items-table {
       width: 100%;
       border-collapse: collapse;
-      font-size: calc(${is58mm ? "7.8px" : "9.8px"} * var(--fit, 1));
+      font-size: ${is58mm ? "7.8px" : "9.8px"};
       margin: 2px 0;
     }
     .items-table thead th {
@@ -717,11 +706,11 @@ export async function printFiscalDanfe(
     .items-table tbody td {
       padding: 2.5px 1px;
       vertical-align: top;
-      overflow-wrap: anywhere;
+      overflow-wrap: break-word;
       word-break: break-word;
     }
     .access-key {
-      font-size: calc(${is58mm ? "7.8px" : "9.4px"} * var(--fit, 1));
+      font-size: ${is58mm ? "7.8px" : "9.4px"};
       letter-spacing: -0.2px;
       text-align: center;
       margin: 3px 0 5px 0;
@@ -734,20 +723,19 @@ export async function printFiscalDanfe(
       margin: 4px 0;
     }
     .qr-box {
-      flex-shrink: 1;
-      min-width: 0;
-      width: min(${qrSize}px, 42cqw);
-      height: auto;
+      flex-shrink: 0;
+      width: ${qrSize}px;
+      height: ${qrSize}px;
     }
     .qr-box svg { width: 100%; height: auto; display: block; }
     .qr-meta {
       flex: 1;
-      font-size: calc(${is58mm ? "7.8px" : "9.8px"} * var(--fit, 1));
-      overflow-wrap: anywhere;
+      font-size: ${is58mm ? "7.8px" : "9.8px"};
+      overflow-wrap: break-word;
       line-height: ${is58mm ? "1.26" : "1.38"};
     }
     .footer-tax {
-      font-size: calc(${is58mm ? "7.8px" : "9.5px"} * var(--fit, 1));
+      font-size: ${is58mm ? "7.8px" : "9.5px"};
       line-height: 1.32;
     }
     @media print {
@@ -813,7 +801,7 @@ export async function printFiscalDanfe(
     <div class="access-key bold">${formattedKey}</div>
 
     <div class="qr-grid">
-      <div class="qr-box">${qrSvgHtml}</div>
+      ${is58mm ? "" : `<div class="qr-box">${qrSvgHtml}</div>`}
       <div class="qr-meta">
         <div class="bold">CONSUMIDOR - ${doc.customer_document ? doc.customer_document : "NAO IDENTIFICADO"}</div>
         <div>NFC-e n <span class="bold">${String(doc.doc_number).padStart(9, "0")}</span> Serie <span class="bold">${paddedSeries}</span></div>
@@ -858,24 +846,7 @@ export async function printFiscalDanfe(
   }
 
   <script>
-    function fitDanfe() {
-      var scale = 1;
-      document.body.style.setProperty("--fit", "1");
-      for (var i = 0; i < 16; i++) {
-        var overflow = document.body.scrollWidth - document.body.clientWidth;
-        var rows = document.querySelectorAll(".row");
-        for (var j = 0; j < rows.length; j++) {
-          overflow = Math.max(overflow, rows[j].scrollWidth - rows[j].clientWidth);
-        }
-        if (overflow <= 1 || scale <= 0.68) break;
-        scale = Math.max(0.68, scale - 0.04);
-        document.body.style.setProperty("--fit", String(scale));
-      }
-      document.body.setAttribute("data-fit-scale", scale.toFixed(2));
-    }
-    window.addEventListener("beforeprint", fitDanfe);
     window.onload = function () {
-      fitDanfe();
       setTimeout(function () { window.print(); }, 250);
     };
   </script>
