@@ -81,6 +81,11 @@ export function ReceiptSettingsModal({
     setSaving(true);
     try {
       const { paper_width, footer_message, show_barcode, logo_url, ...basic } = form;
+      try {
+        localStorage.setItem("nexapdv:paper-width", paper_width);
+      } catch {
+        // ignora
+      }
       await saveReceiptSettings({
         ...basic,
         ...(receiptCustomization
@@ -193,8 +198,8 @@ export function ReceiptSettingsModal({
             </div>
           </div>
 
-          {/* Largura da bobina: personalização (Pro+/concessão). */}
-          {receiptCustomization && (
+          {/* Largura da bobina: disponivel em todos os planos (salvo localmente na estacao quando Essencial). */}
+          {true && (
             <div className="space-y-2.5 rounded-xl border bg-muted/20 p-3.5">
               <div className="flex items-center justify-between">
                 <div className="text-xs font-bold uppercase text-muted-foreground">
@@ -281,7 +286,13 @@ export function ReceiptSettingsModal({
                 {printers.length > 0 ? (
                   <select
                     value={form.printer_name || ""}
-                    onChange={(e) => updateField("printer_name", e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      updateField("printer_name", val);
+                      if (/(pos[-_ ]?58|58mm|mtp[-_ ]?(ii|2)|mini)/i.test(val)) {
+                        updateField("paper_width", "58mm");
+                      }
+                    }}
                     className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                   >
                     <option value="">Impressora Padrão do Windows</option>
@@ -294,7 +305,13 @@ export function ReceiptSettingsModal({
                 ) : (
                   <Input
                     value={form.printer_name || ""}
-                    onChange={(e) => updateField("printer_name", e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      updateField("printer_name", val);
+                      if (/(pos[-_ ]?58|58mm|mtp[-_ ]?(ii|2)|mini)/i.test(val)) {
+                        updateField("paper_width", "58mm");
+                      }
+                    }}
                     placeholder="Ex: POS-58"
                   />
                 )}

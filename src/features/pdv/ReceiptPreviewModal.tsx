@@ -16,6 +16,7 @@ import {
   downloadReceiptPdf,
   executeReceiptPrint,
   formatReceiptNumber,
+  resolvePaperWidth,
   type PrintableReceiptPayload,
 } from "@/services/receipt.service";
 import { brl, dateTime, PAYMENT_LABEL } from "@/utils/format";
@@ -39,7 +40,8 @@ export function ReceiptPreviewModal({
 
   if (!data) return null;
 
-  const is58 = settings.paper_width === "58mm";
+  const effectiveWidth = resolvePaperWidth(settings);
+  const is58 = effectiveWidth === "58mm";
   const formattedNum = formatReceiptNumber(data.receiptNumber);
   const methodLabel =
     (PAYMENT_LABEL as Record<string, string>)[data.method] || data.method.toUpperCase();
@@ -90,7 +92,7 @@ export function ReceiptPreviewModal({
           <div className="flex items-center justify-between gap-2 pr-6">
             <DialogTitle className="uppercase">Cupom #{formattedNum}</DialogTitle>
             <Badge variant="outline" className="font-mono text-[11px]">
-              Impressão Térmica {settings.paper_width}
+              Impressão Térmica {effectiveWidth}
             </Badge>
           </div>
         </DialogHeader>
@@ -267,7 +269,7 @@ export function ReceiptPreviewModal({
                 {settings.footer_message || "Obrigado e volte sempre!"}
               </div>
 
-              {settings.show_barcode && (
+              {!is58 && settings.show_barcode && (
                 <div className="my-2 flex justify-center">
                   <div className="flex h-8 items-stretch gap-[1.5px]">
                     {Array.from({ length: 34 }).map((_, idx) => (

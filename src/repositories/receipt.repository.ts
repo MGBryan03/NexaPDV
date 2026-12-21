@@ -47,15 +47,25 @@ export async function fetchReceiptSettings(): Promise<ReceiptSettings> {
     .eq("company_id", companyId)
     .maybeSingle();
 
-  if (!data) {
-    return { company_id: companyId, ...DEFAULT_RECEIPT_SETTINGS };
-  }
-
-  return {
+  const merged: ReceiptSettings = {
     ...DEFAULT_RECEIPT_SETTINGS,
-    ...(data as Partial<ReceiptSettings>),
+    ...((data as Partial<ReceiptSettings>) || {}),
     company_id: companyId,
   };
+  if (typeof window !== "undefined") {
+    try {
+      const localWidth = localStorage.getItem("nexapdv:paper-width");
+      if (localWidth === "58mm" || localWidth === "80mm") {
+        merged.paper_width = localWidth;
+      }
+      if (merged.printer_name && /(pos[-_ ]?58|58mm|mtp[-_ ]?(ii|2)|mini)/i.test(merged.printer_name)) {
+        merged.paper_width = "58mm";
+      }
+    } catch {
+      // ignora restricao de storage
+    }
+  }
+  return merged;
 }
 
 export async function saveReceiptSettings(input: Partial<ReceiptSettings>): Promise<void> {

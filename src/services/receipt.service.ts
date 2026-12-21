@@ -63,18 +63,37 @@ function buildBarcodeSvg(codeText: string): string {
   return `<svg width="${Math.ceil(x)}" height="36" viewBox="0 0 ${Math.ceil(x)} 36" xmlns="http://w3.org">${bars}</svg>`;
 }
 
+export function resolvePaperWidth(settings: Pick<ReceiptSettings, "paper_width" | "printer_name">): "58mm" | "80mm" {
+  if (settings.printer_name && /(pos[-_ ]?58|58mm|mtp[-_ ]?(ii|2)|mini)/i.test(settings.printer_name)) {
+    return "58mm";
+  }
+  if (settings.paper_width === "58mm" || settings.paper_width === "80mm") {
+    return settings.paper_width;
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const saved = localStorage.getItem("nexapdv:paper-width");
+      if (saved === "58mm" || saved === "80mm") return saved;
+    } catch {
+      // ignora
+    }
+  }
+  return "58mm";
+}
+
 export function buildThermalReceiptHtml(
   payload: PrintableReceiptPayload,
   settings: ReceiptSettings,
 ): string {
-  if (typeof window !== "undefined" && settings.paper_width) {
+  const effectiveWidth = resolvePaperWidth(settings);
+  if (typeof window !== "undefined") {
     try {
-      localStorage.setItem("nexapdv:paper-width", settings.paper_width);
+      localStorage.setItem("nexapdv:paper-width", effectiveWidth);
     } catch {
       // ignora restrição de storage
     }
   }
-  const is58 = settings.paper_width === "58mm";
+  const is58 = effectiveWidth === "58mm";
   const pageMm = is58 ? "58mm" : "80mm";
   // Documento deliberadamente simples: texto puro, medidas fixas e
   // deslocamento esquerdo seguro. Sem unidades de viewport/container,
@@ -290,7 +309,7 @@ export async function executeReceiptPrint(
       iframe.style.position = "fixed";
       iframe.style.left = "0";
       iframe.style.top = "0";
-      iframe.style.width = settings.paper_width === "58mm" ? "58mm" : "80mm";
+      iframe.style.width = resolvePaperWidth(settings) === "58mm" ? "58mm" : "80mm";
       iframe.style.maxWidth = iframe.style.width;
       iframe.style.height = "120mm";
       iframe.style.border = "0";

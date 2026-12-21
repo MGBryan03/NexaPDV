@@ -98,6 +98,6 @@ describe("Impressão POS58 simples após lixo gráfico (Naldo 21/12 12:44)", () 
     const svc = src("src/services/receipt.service.ts");
     expect(svc).not.toContain("__nexaFitReceipt");
     expect(svc).not.toContain("beforeprint");
-    expect(svc).toContain('iframe.style.width = settings.paper_width === "58mm" ? "58mm" : "80mm"');
+    expect(svc).toContain('iframe.style.width = resolvePaperWidth(settings) === "58mm" ? "58mm" : "80mm"');
   });
 });
