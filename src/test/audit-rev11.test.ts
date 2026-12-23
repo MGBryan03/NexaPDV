@@ -34,9 +34,9 @@ describe("Rev11 §5.4 Caixa sem indicadores gerenciais (migration 72)", () => {
 });
 
 describe("Rev11 §5.2/§5.3 contagem derivada e harness decisivo", () => {
-  it("73 arquivos e harness/PG/docs na mesma contagem", () => {
+  it("74 arquivos e harness/PG/docs na mesma contagem", () => {
     const n = readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).length;
-    expect(n).toBe(73);
+    expect(n).toBe(74);
     expect(harness).toContain(`const EXPECTED_MIGRATIONS = ${n};`);
   });
 

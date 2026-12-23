@@ -32,12 +32,21 @@ function AuthPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [companyName, setCompanyName] = useState("");
+  const [ownerName, setOwnerName] = useState("");
+  const [ownerPhone, setOwnerPhone] = useState("");
+  const [desiredPlan, setDesiredPlan] = useState("essencial");
+  const [signupSource, setSignupSource] = useState("site");
   const [businessSegment, setBusinessSegment] = useState<BusinessSegmentId>("general_retail");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const urlMode = params.get("mode");
+    const planParam = params.get("plan");
+    if (planParam && ["essencial", "pro", "business", "enterprise"].includes(planParam))
+      setDesiredPlan(planParam);
+    const sourceParam = params.get("source");
+    if (sourceParam) setSignupSource(sourceParam.slice(0, 40));
     if (urlMode === "reset") {
       setMode("reset");
     } else if (urlMode === "up") {
@@ -151,6 +160,10 @@ function AuthPage() {
             emailRedirectTo: `${window.location.origin}/pdv`,
             data: {
               company_name: companyName.trim() || undefined,
+              owner_name: ownerName.trim() || undefined,
+              owner_phone: ownerPhone.trim() || undefined,
+              desired_plan_code: desiredPlan,
+              signup_source: signupSource,
               business_segment: segDef.id,
               enabled_modules: segDef.defaultModules,
             },
@@ -266,6 +279,54 @@ function AuthPage() {
                   ))}
                 </div>
               </div>
+            </div>
+          </>
+        )}
+
+        {mode === "up" && (
+          <>
+            <div className="space-y-2">
+              <Label htmlFor="ownerName" className="text-slate-300">
+                Seu nome
+              </Label>
+              <Input
+                id="ownerName"
+                type="text"
+                value={ownerName}
+                onChange={(e) => setOwnerName(e.target.value)}
+                className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="ownerPhone" className="text-slate-300">
+                WhatsApp
+              </Label>
+              <Input
+                id="ownerPhone"
+                type="tel"
+                value={ownerPhone}
+                onChange={(e) => setOwnerPhone(e.target.value)}
+                className="bg-[#071329] border-slate-800 text-white placeholder-slate-500 focus:border-[#10b981]"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="desiredPlan" className="text-slate-300">
+                Plano desejado
+              </Label>
+              <select
+                id="desiredPlan"
+                value={desiredPlan}
+                onChange={(e) => setDesiredPlan(e.target.value)}
+                className="w-full rounded-md bg-[#071329] border border-slate-800 text-white px-3 h-10 text-sm focus:border-[#10b981] outline-none"
+              >
+                <option value="essencial">Essencial — R$ 100/mês</option>
+                <option value="pro">Pro — R$ 159,90/mês</option>
+                <option value="business">Business — R$ 229,90/mês</option>
+                <option value="enterprise">Enterprise — a partir de R$ 349,90/mês</option>
+              </select>
+              <p className="text-[11px] text-slate-400">
+                Cadastro passa por aprovação do administrador NexaPDV antes da liberação.
+              </p>
             </div>
           </>
         )}

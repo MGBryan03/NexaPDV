@@ -63,7 +63,7 @@ manutenção 503 do Nginx ligada e congelamento total no **início**
 hash + cópia externa criptografada; 05 **restauração isolada do
 backup definitivo de sábado** em cópia descartável, contagens/somas
 contra o inventário — só com restore provado segue para qualquer
-passo destrutivo; 06 passo 10 + 73 migrations + passos 20/30/40;
+passo destrutivo; 06 passo 10 + 74 migrations + passos 20/30/40;
 07 validação/smoke com manutenção ligada; 08 decisão, desligar
 manutenção e comunicar. O restore de sexta (backup recente +
 harness) continua obrigatório como ensaio, mas **não substitui** o
@@ -162,7 +162,7 @@ passo indicado.
 | **T0**              | **01 Manutenção 503 do Nginx ligada + congelamento efetivo total** (Rev10 §6): ninguém vende; sessões revogadas com a validade dos JWTs considerada; integrações/agendamentos que escrevem pausados; admin restrito à equipe. Registrar `T_CUTOVER` só com o congelamento efetivo, antes de qualquer backup/migração. |
 | T+10                | 02–04 Backup definitivo em duas execuções (§Backup): 1ª inventário do congelamento, 2ª `--final --operacoes-congeladas --expected-file <inventário>`; hash do manifesto + segunda cópia externa criptografada. |
 | T+25                | 05 **Restauração isolada do backup definitivo** em cópia descartável: contagens/somas contra o inventário do congelamento. Restore não provado = parar aqui, nada destrutivo. |
-| T+45                | 06 Passo 10 + **73 migrations pelo runner** (DEPLOYMENT §4.10) + passos 20/30/40. Nunca `db push`. Parar em qualquer erro: não improvisar script na hora.                                                                                                                                                                                                                                                                                  |
+| T+45                | 06 Passo 10 + **74 migrations pelo runner** (DEPLOYMENT §4.10) + passos 20/30/40. Nunca `db push`. Parar em qualquer erro: não improvisar script na hora.                                                                                                                                                                                                                                                                                  |
 | T+60                | Provisionar o Bar do Naldo exatamente no plano **Essencial (R$ 100/mês)** (passo 30 com `implantacao.empresa_real_uuid` confirmado na mesma sessão: confere módulos do Essencial e registra a concessão de personalização de comprovantes só desta empresa) e criar a **conta superadmin oficial nova**; trocar todas as credenciais (decisão pendente de execução, ver abaixo). Conferir `platform_staff`: só UUIDs autorizados. |
 | T+70                | Publicar as 4 Edge Functions reais no oficial e configurar segredos por nome (item 4, §5); reconfigurar agendamento da outbox e conferir HTTP 200.                                                                                                                                                                                                                                                                                |
 | T+75                | **Preservar o legado isolado** (4.1): conferir `legado_oficial` revogado de anon/authenticated/service_role e empresas de teste fora do modelo novo. **Não** rodar o passo 50 nem excluir nada no sábado.                                                                                                                                                                                                                         |
@@ -239,7 +239,7 @@ históricos sem correção homologada dentro da janela.
    DEPLOYMENT §6 (fonte única R1–R5) — os dois cron jobs
    desagendados e conferidos, Edge despublicadas, superadmin órfão
    desativado, sessões revogadas, `migration repair --status
-   reverted` com a lista das 73; as senhas novas continuam valendo
+   reverted` com a lista das 74; as senhas novas continuam valendo
    e o Naldo é avisado disso.
 6. Comunicar o cliente com o texto de rollback, registrar motivo,
    horários e reconciliação; nova janela só após causa corrigida e
@@ -358,7 +358,7 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
       oficial (contagem e tamanho por bucket; vazio também se
       registra) e cópia externa do que existir, com hashes — o
       backup lógico de tabelas não contém binários.
-- [ ] 11c. **Homologação às 73 migrations**: harness da cópia verde
+- [ ] 11c. **Homologação às 74 migrations**: harness da cópia verde
       com o total de arquivos = 73 homologadas (incl. caso sintético
       de saldo histórico 7.3 e primeira venda nova Rev11 §5.3) **antes** de fechar o commit da CI
       definitiva; migration nova depois disso reabre a homologação.
@@ -401,7 +401,7 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
 - [ ] 16. UUID real reconferido contra o backup final.
 - [ ] 17. Passo 10 com UUID confirmado (legado isolado + snapshot
       de rollback gravado).
-- [ ] 18. **73 migrations em ordem, como postgres**, sobre o `public` vazio (nunca `db push` sobre o legado); contagem conferida arquivo a arquivo.
+- [ ] 18. **74 migrations em ordem, como postgres**, sobre o `public` vazio (nunca `db push` sobre o legado); contagem conferida arquivo a arquivo.
 - [ ] 19. Passo 20: dados do Bar do Naldo no Essencial.
 - [ ] 20. Passo 30: superadmin oficial novo; `platform_staff` único.
 - [ ] 21. Passo 40: reconciliação com diferenças zero — incluindo
@@ -422,7 +422,7 @@ confirmado** manualmente; **rollback funcional testado** na cópia.
 - [ ] 21c. **Auth no congelamento**: sessões ativas revogadas antes
       da troca; login novo do Naldo e do superadmin testados só na
       validação pós-virada.
-- [ ] 21d. **Histórico de migrations**: pós-virada, registrar as 73
+- [ ] 21d. **Histórico de migrations**: pós-virada, registrar as 74
       como aplicadas no histórico do oficial (nenhuma ferramenta pode
       tentar reaplicar); em rollback, limpar o registro (voltar a 0).
 - [ ] 22. Legado preservado e revogado; passo 50 **não** executado;

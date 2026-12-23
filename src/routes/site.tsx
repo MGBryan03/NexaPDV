@@ -362,7 +362,7 @@ function NexaCommercialSitePage() {
                 <p className="text-[11px] text-muted-foreground mt-4">{plan.idealFor}</p>
               </div>
 
-              <a href="/auth?mode=up" className="mt-6 block">
+              <a href={`/auth?mode=up&plan=${plan.code}&source=site`} className="mt-6 block">
                 <Button className="w-full" size="sm" variant={plan.badge ? "default" : "outline"}>
                   Contratar {plan.name.replace("NexaPDV ", "")}
                 </Button>

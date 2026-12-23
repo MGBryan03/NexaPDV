@@ -147,11 +147,7 @@ for (const file of migrationFiles) {
   await admin.query(readFileSync(path.join(ROOT, "supabase/migrations", file), "utf8"));
 }
 console.log(`migrations aplicadas: ${migrationFiles.length}`);
-check(
-  "migrations = 73 arquivos (Rev13)",
-  migrationFiles.length === 73,
-  String(migrationFiles.length),
-);
+check("migrations = 74 arquivos", migrationFiles.length === 74, String(migrationFiles.length));
 
 // ---- Fixtures descartáveis -------------------------------------------
 const U = {

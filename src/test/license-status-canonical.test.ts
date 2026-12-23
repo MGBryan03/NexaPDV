@@ -201,7 +201,7 @@ describe("varredura das telas — sem derivação local de status", () => {
   it("superadmin: badge/filtro/contadores/formulário via resolveLicenseState", () => {
     const src = read("src/routes/_authenticated/superadmin.tsx");
     expect(src).toContain("resolveLicenseState(c)");
-    expect(src).toContain("summarizeLicenseStates(companies)");
+    expect(src).toContain("summarizeLicenseStates(companies.filter((c) => !c.is_demo))");
     expect(src).toContain("resolveLicenseState(c).effective !== statusFilter");
     expect(src).toContain("Alterações não salvas");
     expect(src).not.toContain("STATUS_BADGE");

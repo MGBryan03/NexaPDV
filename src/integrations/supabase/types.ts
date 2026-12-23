@@ -7284,6 +7284,26 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: Json;
       };
+      superadmin_list_registration_queue: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      superadmin_review_registration: {
+        Args: { _company_id: string; _decision: string; _justification: string };
+        Returns: Json;
+      };
+      superadmin_ensure_demo_company: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      superadmin_reset_demo_data: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      superadmin_view_company_snapshot: {
+        Args: { _company_id: string; _justification: string };
+        Returns: Json;
+      };
       superadmin_review_invoice: {
         Args: {
           _invoice_id: string;

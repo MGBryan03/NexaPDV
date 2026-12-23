@@ -46,6 +46,11 @@ import {
   requestSupportAccessSession,
   revokeSupportAccessSession,
   getAdminMfaStatus,
+  listRegistrationQueue,
+  reviewRegistration,
+  ensureDemoCompany,
+  resetDemoData,
+  viewCompanySnapshot,
   startAdminTotpEnrollment,
   verifyAdminTotpCode,
 } from "@/services/superadmin.service";
@@ -68,7 +73,14 @@ export const Route = createFileRoute("/_authenticated/superadmin")({
 });
 
 type AdminTab =
-  "companies" | "plans" | "billing" | "tickets" | "announcements" | "monitoring" | "audit";
+  | "registrations"
+  | "companies"
+  | "plans"
+  | "billing"
+  | "tickets"
+  | "announcements"
+  | "monitoring"
+  | "audit";
 
 // Badge/filtro/contadores/formulário derivam TODOS de
 // resolveLicenseState (src/lib/subscription-state), a máquina
@@ -100,7 +112,7 @@ function SuperAdminPage() {
   // Self-guard: sem superadmin confirmado no banco, nenhuma query
   // administrativa é montada (nem por URL direta).
   const { isSuperadmin, isLoading: loadingPerms } = usePermissions();
-  const [tab, setTab] = useState<AdminTab>("companies");
+  const [tab, setTab] = useState<AdminTab>("registrations");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
@@ -246,7 +258,71 @@ function SuperAdminPage() {
     );
   });
 
-  const stats = useMemo(() => summarizeLicenseStates(companies), [companies]);
+  const stats = useMemo(
+    () => summarizeLicenseStates(companies.filter((c) => !c.is_demo)),
+    [companies],
+  );
+  const { data: registrationQueue = [], refetch: refetchQueue } = useQuery({
+    queryKey: ["superadmin-registration-queue"],
+    enabled: isSuperadmin,
+    queryFn: listRegistrationQueue,
+    staleTime: 30_000,
+  });
+  const [reviewJustifications, setReviewJustifications] = useState<Record<string, string>>({});
+  const [snapshot, setSnapshot] = useState<Record<string, unknown> | null>(null);
+
+  async function handleReviewRegistration(companyId: string, decision: "approve" | "reject") {
+    const justification = (reviewJustifications[companyId] || "").trim();
+    if (!isMeaningfulJustification(justification)) return toast.error(JUSTIFICATION_HINT);
+    setActionBusy(true);
+    try {
+      await reviewRegistration({ companyId, decision, justification });
+      toast.success(
+        decision === "approve"
+          ? "Comércio aprovado e liberado!"
+          : "Cadastro recusado e registrado.",
+      );
+      await refetchQueue();
+      await qc.invalidateQueries({ queryKey: ["superadmin-overview"] });
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+  async function handleEnterDemo() {
+    setActionBusy(true);
+    try {
+      await ensureDemoCompany();
+      localStorage.removeItem("nexapdv_cached_company_id");
+      toast.success("Empresa demonstração Enterprise pronta. Abrindo o PDV…");
+      window.location.href = "/pdv";
+    } catch (e) {
+      toast.error((e as Error).message);
+      setActionBusy(false);
+    }
+  }
+  async function handleResetDemo() {
+    setActionBusy(true);
+    try {
+      await resetDemoData();
+      toast.success("Dados demo restaurados.");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+  async function handleViewAs(companyId: string) {
+    const justification =
+      window.prompt("Justificativa para ver como cliente (somente leitura):") || "";
+    if (!isMeaningfulJustification(justification)) return toast.error(JUSTIFICATION_HINT);
+    try {
+      setSnapshot(await viewCompanySnapshot(companyId, justification));
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
 
   const filteredCompanies = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -744,6 +820,13 @@ function SuperAdminPage() {
       <div className="flex flex-wrap gap-2 border-b pb-3">
         <Button
           size="sm"
+          variant={tab === "registrations" ? "default" : "outline"}
+          onClick={() => setTab("registrations")}
+        >
+          Cadastros ({registrationQueue.length})
+        </Button>
+        <Button
+          size="sm"
           variant={tab === "companies" ? "default" : "outline"}
           onClick={() => setTab("companies")}
         >
@@ -798,6 +881,96 @@ function SuperAdminPage() {
           Auditoria ({audits.length})
         </Button>
       </div>
+
+      {tab === "registrations" && (
+        <div className="space-y-3 text-xs">
+          <div className="rounded-xl border bg-card p-4 space-y-2">
+            <div className="font-bold text-sm">NexaPDV Demonstração — Enterprise</div>
+            <p className="text-muted-foreground">
+              Empresa fictícia sua para mostrar venda, fiado, caixa, estoque acabando e upgrade de
+              plano. Fora das métricas reais e sem cobrança.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={actionBusy} onClick={handleEnterDemo}>
+                Entrar na demonstração
+              </Button>
+              <Button size="sm" variant="outline" disabled={actionBusy} onClick={handleResetDemo}>
+                Resetar dados demo
+              </Button>
+            </div>
+            <ol className="list-decimal ml-4 text-muted-foreground space-y-1">
+              <li>Venda no PDV com comprovante</li>
+              <li>Fiado do Cliente Fiado Demonstração (CRM)</li>
+              <li>Abertura e fechamento de caixa</li>
+              <li>Produto acabando no estoque</li>
+              <li>Comparar planos e upgrade</li>
+            </ol>
+          </div>
+          {registrationQueue.length === 0 && (
+            <div className="rounded-xl border bg-card p-4 text-muted-foreground">
+              Nenhum cadastro aguardando aprovação.
+            </div>
+          )}
+          {registrationQueue.map((r) => (
+            <div key={r.company_id} className="rounded-xl border bg-card p-4 space-y-2">
+              <div className="flex flex-wrap justify-between gap-2">
+                <span className="font-bold text-sm">{r.name}</span>
+                <Badge variant="outline">{r.desired_plan_code || r.plan_code || "essencial"}</Badge>
+              </div>
+              <div className="text-muted-foreground">
+                {r.owner_name || "Responsável não informado"} · {r.owner_phone || "sem telefone"} ·{" "}
+                {r.owner_email || r.owner_login_email || "sem e-mail"} · origem:{" "}
+                {r.signup_source || "site"} · {dateTime(r.created_at)}
+              </div>
+              <div>
+                Implantação {brl(Number(r.setup_fee || 0))}: {r.setup_paid ? "paga" : "não paga"} ·
+                Mensalidade {brl(Number(r.monthly_price || 0))}:{" "}
+                {r.monthly_paid ? "paga" : "não paga"}
+              </div>
+              {(r.invoices || []).map((i) => (
+                <div key={i.id} className="text-muted-foreground">
+                  Fatura {i.kind} · {brl(Number(i.final_amount))} · {i.status}
+                  {i.paid_at ? ` · paga em ${dateTime(i.paid_at)}` : ""}
+                  {i.customer_note ? ` · comprovante/nota: ${i.customer_note}` : ""}
+                </div>
+              ))}
+              <Input
+                value={reviewJustifications[r.company_id] || ""}
+                onChange={(e) =>
+                  setReviewJustifications((prev) => ({ ...prev, [r.company_id]: e.target.value }))
+                }
+                placeholder="Justificativa da decisão (obrigatória)"
+                className="h-8 text-xs"
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  disabled={actionBusy}
+                  onClick={() => handleReviewRegistration(r.company_id, "approve")}
+                >
+                  Aprovar e liberar
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={actionBusy}
+                  onClick={() => handleReviewRegistration(r.company_id, "reject")}
+                >
+                  Recusar
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => handleViewAs(r.company_id)}>
+                  Ver como cliente (somente leitura)
+                </Button>
+              </div>
+            </div>
+          ))}
+          {snapshot && (
+            <pre className="rounded-xl border bg-card p-4 overflow-auto whitespace-pre-wrap">
+              {JSON.stringify(snapshot, null, 2)}
+            </pre>
+          )}
+        </div>
+      )}
 
       {/* ABA 1: EMPRESAS & LICENÇAS */}
       {tab === "companies" && (

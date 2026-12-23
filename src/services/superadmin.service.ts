@@ -38,6 +38,9 @@ export interface SaasCompanyRow {
   last_seen_at: string | null;
   members_count: number;
   sales_count: number;
+  is_demo?: boolean;
+  registration_status?: string;
+  signup_source?: string | null;
 }
 
 export interface SaasPlanRow {
@@ -401,4 +404,72 @@ export async function verifyAdminTotpCode(factorId: string, code: string): Promi
     code: code.trim(),
   });
   if (error) throw new Error(error.message);
+}
+
+export interface RegistrationQueueRow {
+  company_id: string;
+  name: string;
+  created_at: string;
+  business_segment: string;
+  signup_source: string | null;
+  desired_plan_code: string | null;
+  plan_code: string | null;
+  subscription_status: string | null;
+  owner_name: string | null;
+  owner_phone: string | null;
+  owner_email: string | null;
+  owner_login_email: string | null;
+  owner_status: string | null;
+  setup_fee: number;
+  monthly_price: number;
+  setup_paid: boolean;
+  monthly_paid: boolean;
+  invoices: Array<{
+    id: string;
+    kind: string;
+    final_amount: number;
+    status: string;
+    due_date: string;
+    paid_at: string | null;
+    customer_note: string | null;
+  }> | null;
+}
+
+export async function listRegistrationQueue(): Promise<RegistrationQueueRow[]> {
+  const { data, error } = await supabase.rpc("superadmin_list_registration_queue");
+  if (error) throw new Error(error.message);
+  return (data as unknown as RegistrationQueueRow[]) || [];
+}
+
+export async function reviewRegistration(params: {
+  companyId: string;
+  decision: "approve" | "reject";
+  justification: string;
+}): Promise<void> {
+  const { error } = await supabase.rpc("superadmin_review_registration", {
+    _company_id: params.companyId,
+    _decision: params.decision,
+    _justification: params.justification.trim(),
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function ensureDemoCompany(): Promise<{ company_id: string }> {
+  const { data, error } = await supabase.rpc("superadmin_ensure_demo_company");
+  if (error) throw new Error(error.message);
+  return data as unknown as { company_id: string };
+}
+
+export async function resetDemoData(): Promise<void> {
+  const { error } = await supabase.rpc("superadmin_reset_demo_data");
+  if (error) throw new Error(error.message);
+}
+
+export async function viewCompanySnapshot(companyId: string, justification: string) {
+  const { data, error } = await supabase.rpc("superadmin_view_company_snapshot", {
+    _company_id: companyId,
+    _justification: justification.trim(),
+  });
+  if (error) throw new Error(error.message);
+  return data as unknown as Record<string, unknown>;
 }
