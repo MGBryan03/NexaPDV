@@ -424,6 +424,7 @@ export interface RegistrationQueueRow {
   monthly_price: number;
   setup_paid: boolean;
   monthly_paid: boolean;
+  payment_state?: string;
   invoices: Array<{
     id: string;
     kind: string;
@@ -432,6 +433,9 @@ export interface RegistrationQueueRow {
     due_date: string;
     paid_at: string | null;
     customer_note: string | null;
+    proof_storage_path?: string | null;
+    proof_file_name?: string | null;
+    proof_submitted_at?: string | null;
   }> | null;
 }
 
@@ -445,11 +449,13 @@ export async function reviewRegistration(params: {
   companyId: string;
   decision: "approve" | "reject";
   justification: string;
+  paymentChecked?: boolean;
 }): Promise<void> {
   const { error } = await supabase.rpc("superadmin_review_registration", {
     _company_id: params.companyId,
     _decision: params.decision,
     _justification: params.justification.trim(),
+    _payment_checked: params.paymentChecked || false,
   });
   if (error) throw new Error(error.message);
 }

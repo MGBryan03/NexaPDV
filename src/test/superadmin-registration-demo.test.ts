@@ -86,9 +86,45 @@ describe("migration 74 — cadastro, demo, notificações, view-as", () => {
     expect(notes[0].n).toBeGreaterThanOrEqual(1);
   });
 
+  it("pending gera fatura implantação+mensalidade, envia comprovante e só aprova conferido", async () => {
+    await db.exec(`SELECT set_config('test.uid', '${OWNER}', false)`);
+    const pay = await query(`SELECT public.get_my_registration_payment() AS r`);
+    const payment = pay[0].r as Record<string, unknown>;
+    expect(payment.payment_state).toBe("awaiting_payment");
+    expect(Number(payment.total)).toBe(Number(payment.setup_fee) + Number(payment.monthly_price));
+    expect(payment.invoice_id).toBeTruthy();
+    // idempotente: segunda chamada reusa a mesma fatura
+    const pay2 = await query(`SELECT public.get_my_registration_payment() AS r`);
+    expect((pay2[0].r as Record<string, unknown>).invoice_id).toBe(payment.invoice_id);
+    const linkMail = await query(
+      `SELECT count(*)::int AS n FROM public.admin_email_notifications
+        WHERE kind = 'registration_payment_link' AND body LIKE '%auth?mode=payment%'`,
+    );
+    expect(linkMail[0].n).toBe(1);
+
+    await db.exec(`SELECT set_config('test.uid', '${STAFF}', false)`);
+    await expect(
+      query(
+        `SELECT public.superadmin_review_registration('${COMPANY}', 'approve', 'tentativa sem conferir pagamento')`,
+      ),
+    ).rejects.toThrow();
+
+    await db.exec(`SELECT set_config('test.uid', '${OWNER}', false)`);
+    await query(
+      `SELECT public.submit_registration_payment_proof('${payment.invoice_id}', '${COMPANY}/${payment.invoice_id}/comprovante.pdf', 'comprovante.pdf', 'Pix pago')`,
+    );
+    const queueRows = await db.exec(`SELECT set_config('test.uid', '${STAFF}', false)`);
+    void queueRows;
+    const q = await query(`SELECT public.superadmin_list_registration_queue() AS r`);
+    const mine = (q[0].r as Array<Record<string, unknown>>).find(
+      (x) => x.name === "Loja Nova Teste",
+    );
+    expect(mine?.payment_state).toBe("awaiting_review");
+  });
+
   it("aprovar ativa assinatura e dono, audita e avisa cliente na fila", async () => {
     await query(
-      `SELECT public.superadmin_review_registration('${COMPANY}', 'approve', 'pagamento conferido no extrato')`,
+      `SELECT public.superadmin_review_registration('${COMPANY}', 'approve', 'comprovante conferido no extrato')`,
     );
     const rows = await query(`
       SELECT c.registration_status, s.status AS sub_status, s.plan_code, up.status AS owner_status

@@ -55,6 +55,7 @@ import {
   verifyAdminTotpCode,
 } from "@/services/superadmin.service";
 import { APP_VERSION } from "@/lib/app-version";
+import { getProofSignedUrl } from "@/services/registration-payment.service";
 import { planCatalogEntry } from "@/lib/commercial-catalog";
 import { parseMoneyInput } from "@/lib/money";
 import { brl, dateTime, decimalBR, enumLabel } from "@/utils/format";
@@ -269,6 +270,7 @@ function SuperAdminPage() {
     staleTime: 30_000,
   });
   const [reviewJustifications, setReviewJustifications] = useState<Record<string, string>>({});
+  const [paymentChecked, setPaymentChecked] = useState<Record<string, boolean>>({});
   const [snapshot, setSnapshot] = useState<Record<string, unknown> | null>(null);
 
   async function handleReviewRegistration(companyId: string, decision: "approve" | "reject") {
@@ -276,7 +278,12 @@ function SuperAdminPage() {
     if (!isMeaningfulJustification(justification)) return toast.error(JUSTIFICATION_HINT);
     setActionBusy(true);
     try {
-      await reviewRegistration({ companyId, decision, justification });
+      await reviewRegistration({
+        companyId,
+        decision,
+        justification,
+        paymentChecked: !!paymentChecked[companyId],
+      });
       toast.success(
         decision === "approve"
           ? "Comércio aprovado e liberado!"
@@ -927,13 +934,50 @@ function SuperAdminPage() {
                 Mensalidade {brl(Number(r.monthly_price || 0))}:{" "}
                 {r.monthly_paid ? "paga" : "não paga"}
               </div>
+              <div>
+                Pagamento:{" "}
+                {r.payment_state === "awaiting_review"
+                  ? "comprovante enviado, aguardando conferência"
+                  : r.payment_state === "paid"
+                    ? "pago"
+                    : r.payment_state === "awaiting_payment"
+                      ? "aguardando Pix do cliente"
+                      : "sem fatura ainda"}
+              </div>
               {(r.invoices || []).map((i) => (
                 <div key={i.id} className="text-muted-foreground">
                   Fatura {i.kind} · {brl(Number(i.final_amount))} · {i.status}
                   {i.paid_at ? ` · paga em ${dateTime(i.paid_at)}` : ""}
-                  {i.customer_note ? ` · comprovante/nota: ${i.customer_note}` : ""}
+                  {i.customer_note ? ` · nota: ${i.customer_note}` : ""}
+                  {i.proof_storage_path && (
+                    <button
+                      type="button"
+                      className="ml-2 underline"
+                      onClick={async () => {
+                        try {
+                          window.open(await getProofSignedUrl(i.proof_storage_path!), "_blank");
+                        } catch (e) {
+                          toast.error(e instanceof Error ? e.message : "Erro ao abrir comprovante");
+                        }
+                      }}
+                    >
+                      Ver comprovante{i.proof_file_name ? ` (${i.proof_file_name})` : ""}
+                    </button>
+                  )}
                 </div>
               ))}
+              {r.payment_state !== "awaiting_review" && r.payment_state !== "paid" && (
+                <label className="flex items-center gap-2 text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={!!paymentChecked[r.company_id]}
+                    onChange={(e) =>
+                      setPaymentChecked((prev) => ({ ...prev, [r.company_id]: e.target.checked }))
+                    }
+                  />
+                  Conferi o pagamento no extrato (aprovar sem comprovante no sistema)
+                </label>
+              )}
               <Input
                 value={reviewJustifications[r.company_id] || ""}
                 onChange={(e) =>

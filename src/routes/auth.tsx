@@ -13,6 +13,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errMsg } from "@/utils/format";
+import { QRCodeSVG } from "qrcode.react";
+import { buildPixCopyPastePayload } from "@/services/subscription.service";
+import {
+  getMyRegistrationPayment,
+  submitRegistrationProof,
+  type RegistrationPayment,
+} from "@/services/registration-payment.service";
+
+const brl = (v: number) =>
+  Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -27,7 +37,10 @@ export const Route = createFileRoute("/auth")({
 });
 
 function AuthPage() {
-  const [mode, setMode] = useState<"in" | "up" | "forgot" | "reset">("in");
+  const [mode, setMode] = useState<"in" | "up" | "forgot" | "reset" | "payment">("in");
+  const [payment, setPayment] = useState<RegistrationPayment | null>(null);
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [proofNote, setProofNote] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -51,6 +64,12 @@ function AuthPage() {
       setMode("reset");
     } else if (urlMode === "up") {
       setMode("up");
+    } else if (urlMode === "payment") {
+      // Link retomável do e-mail: logado cai no pagamento; sem sessão,
+      // login pending redireciona para a mesma tela.
+      supabase.auth.getSession().then(({ data }) => {
+        if (data.session) void openPayment();
+      });
     }
 
     // QA 17/12: já logado, "Entrar" caía no login preenchido.
@@ -76,6 +95,36 @@ function AuthPage() {
       .maybeSingle();
 
     return profile?.status || "pendente";
+  }
+
+  async function openPayment(): Promise<boolean> {
+    try {
+      const data = await getMyRegistrationPayment();
+      if (data.registration_status === "approved") return false;
+      setPayment(data);
+      setMode("payment");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function submitProof() {
+    if (!payment || !proofFile) {
+      toast.error("Selecione o comprovante do Pix.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await submitRegistrationProof({ payment, file: proofFile, note: proofNote });
+      toast.success("Comprovante enviado! Aguardando conferência do administrador.");
+      setProofFile(null);
+      await openPayment();
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function submit(e: React.FormEvent) {
@@ -145,6 +194,7 @@ function AuthPage() {
             return;
           }
           if (status !== "ativo") {
+            if (await openPayment()) return;
             await supabase.auth.signOut();
             toast.error("Sua conta está aguardando ativação pelo administrador.");
             return;
@@ -176,17 +226,11 @@ function AuthPage() {
 
           const status = await verifyAccountStatus(signUpData.user.id);
           if (status !== "ativo") {
+            toast.success("Conta criada! Finalize o pagamento para ativar.");
+            if (await openPayment()) return;
             await supabase.auth.signOut();
-            toast.warning(
-              "Conta criada com sucesso! Aguarde a liberação do administrador NexaPDV.",
-            );
+            toast.warning("Aguarde a liberação do administrador NexaPDV.");
             setMode("in");
-            setEmail("");
-            setPassword("");
-            setCompanyName("");
-            setTimeout(() => {
-              window.location.href = "/auth";
-            }, 500);
             return;
           }
           toast.success("Convite aceito! Bem-vindo ao NexaPDV.");
@@ -204,6 +248,113 @@ function AuthPage() {
     }
   }
   const currentSegDef = getSegmentDefinition(businessSegment);
+
+  if (mode === "payment" && payment) {
+    const pixPayload = payment.pix_key
+      ? buildPixCopyPastePayload({
+          pixKey: payment.pix_key,
+          receiverName: payment.receiver_name,
+          receiverCity: payment.receiver_city,
+          amount: Number(payment.total),
+          txId: `NEXA${(payment.invoice_id || "").replace(/-/g, "").slice(0, 16)}`,
+        })
+      : "";
+    return (
+      <div className="flex min-h-screen items-center justify-center p-4 bg-[#0a192f]">
+        <div className="w-full max-w-md space-y-4 rounded-xl border border-slate-800 bg-[#0d1e3d] p-8 text-white shadow-2xl">
+          <h1 className="text-2xl font-black">Finalize para ativar</h1>
+          <p className="text-sm text-slate-300">
+            {payment.company_name} · Plano {payment.plan_name}
+          </p>
+          <div className="space-y-1 rounded-lg bg-[#071329] p-4 text-sm">
+            <div className="flex justify-between">
+              <span>Implantação</span>
+              <strong>{brl(payment.setup_fee)}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span>Primeira mensalidade</span>
+              <strong>{brl(payment.monthly_price)}</strong>
+            </div>
+            <div className="flex justify-between border-t border-slate-700 pt-2 text-base">
+              <span>Total</span>
+              <strong>{brl(payment.total)}</strong>
+            </div>
+          </div>
+          {payment.payment_state === "awaiting_review" ? (
+            <p className="rounded-lg bg-emerald-950 p-4 text-sm text-emerald-200">
+              Comprovante enviado{payment.proof_file_name ? ` (${payment.proof_file_name})` : ""}.
+              Aguardando conferência do administrador. Você recebe e-mail quando aprovar.
+            </p>
+          ) : payment.payment_state === "rejected" ? (
+            <p className="rounded-lg bg-red-950 p-4 text-sm text-red-200">
+              Cadastro não aprovado. {payment.rejection_reason || "Fale com o suporte NexaPDV."}
+            </p>
+          ) : (
+            <>
+              {pixPayload ? (
+                <div className="flex flex-col items-center gap-3 rounded-lg bg-white p-4">
+                  <QRCodeSVG value={pixPayload} size={190} level="M" />
+                  <span className="text-xs text-slate-700">
+                    Pix para {payment.receiver_name}
+                    {payment.bank_name ? ` · ${payment.bank_name}` : ""}
+                  </span>
+                </div>
+              ) : (
+                <p className="rounded-lg bg-amber-950 p-4 text-sm text-amber-200">
+                  Chave Pix ainda não configurada pelo administrador. Fale com o suporte.
+                </p>
+              )}
+              {pixPayload && (
+                <Button
+                  type="button"
+                  className="w-full"
+                  onClick={() => {
+                    navigator.clipboard.writeText(pixPayload);
+                    toast.success("Pix copia e cola copiado!");
+                  }}
+                >
+                  Copiar Pix copia e cola
+                </Button>
+              )}
+              <div className="space-y-2">
+                <Label className="text-slate-300">Comprovante do pagamento (PDF ou imagem)</Label>
+                <Input
+                  type="file"
+                  accept=".pdf,image/png,image/jpeg,image/webp"
+                  onChange={(e) => setProofFile(e.target.files?.[0] || null)}
+                  className="bg-[#071329] border-slate-800 text-white"
+                />
+                <Input
+                  placeholder="Observação (opcional): ex. Pix pago às 14:32"
+                  value={proofNote}
+                  onChange={(e) => setProofNote(e.target.value)}
+                  className="bg-[#071329] border-slate-800 text-white"
+                />
+              </div>
+              <Button
+                type="button"
+                disabled={busy || !proofFile}
+                className="w-full bg-[#10b981] hover:bg-[#0d9488] font-bold"
+                onClick={submitProof}
+              >
+                Enviar comprovante
+              </Button>
+            </>
+          )}
+          <button
+            type="button"
+            className="w-full text-xs text-slate-400 hover:text-white"
+            onClick={async () => {
+              await supabase.auth.signOut();
+              setMode("in");
+            }}
+          >
+            Sair e voltar depois
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center p-4 bg-[#0a192f]">

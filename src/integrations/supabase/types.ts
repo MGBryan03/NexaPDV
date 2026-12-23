@@ -7289,7 +7289,25 @@ export type Database = {
         Returns: Json;
       };
       superadmin_review_registration: {
-        Args: { _company_id: string; _decision: string; _justification: string };
+        Args: {
+          _company_id: string;
+          _decision: string;
+          _justification: string;
+          _payment_checked?: boolean;
+        };
+        Returns: Json;
+      };
+      get_my_registration_payment: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      submit_registration_payment_proof: {
+        Args: {
+          _invoice_id: string;
+          _proof_path: string;
+          _file_name: string;
+          _note?: string;
+        };
         Returns: Json;
       };
       superadmin_ensure_demo_company: {
