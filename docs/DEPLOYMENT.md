@@ -142,7 +142,7 @@ antes de tocar produção. Ordem obrigatória:
    venda, cancelamento, estoque, impressão e relatórios; módulos
    experimentais (fiscal real, Pix automático, offline) bloqueados;
    monitoramento da operação inicial.
-10. **Runner das 76 migrations (P6, fonte única).** A 73ª (`202612180002_audit_rev13_rate_limit_race`, Rev13 §4.1: corrida no rate-limit do PIN revelada pelo cancelamento concorrente legítimo) entrou em 18/12; a 72ª (`202612180001_audit_rev11_caixa_sem_indicadores`, Rev11 §5.4: Caixa sem indicadores gerenciais) entrou em 18/12; a 71ª (`202612170003_qa_matrix_backend_locks`, matriz QA backend 4 planos × 5 cargos) e a 70ª (`202612170002_audit_qa_backend_locks`, QA visual 17/12) entraram em 17/12; harness roda às 73 com o script 20 atualizado e a primeira venda pós-migração (Rev11 §5.3). A 67ª
+10. **Runner das 77 migrations (P6, fonte única).** A 73ª (`202612180002_audit_rev13_rate_limit_race`, Rev13 §4.1: corrida no rate-limit do PIN revelada pelo cancelamento concorrente legítimo) entrou em 18/12; a 72ª (`202612180001_audit_rev11_caixa_sem_indicadores`, Rev11 §5.4: Caixa sem indicadores gerenciais) entrou em 18/12; a 71ª (`202612170003_qa_matrix_backend_locks`, matriz QA backend 4 planos × 5 cargos) e a 70ª (`202612170002_audit_qa_backend_locks`, QA visual 17/12) entraram em 17/12; harness roda às 73 com o script 20 atualizado e a primeira venda pós-migração (Rev11 §5.3). A 67ª
     (`202612160004_billing_single_pending_invoice`) e a 68ª
     (`202612160005_billing_rev8_permissions_webhook_locks`, Auditoria
     Revisão 8 §5.2/§5.4/§5.5) entraram depois da homologação das 66.
@@ -160,7 +160,7 @@ antes de tocar produção. Ordem obrigatória:
    `db push`, nunca pular arquivo, nunca continuar após erro:
 
    ```bash
-   ls supabase/migrations/*.sql | wc -l   # precisa ser exatamente 76
+   ls supabase/migrations/*.sql | wc -l   # precisa ser exatamente 77
    for f in supabase/migrations/*.sql; do
      echo "== $f"
      psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f" || exit 1
@@ -291,7 +291,7 @@ par antigo completo.
   -- (≤1h): manter manutenção/congelamento até lá
   ```
 
-  Histórico das 76 (só registro; `repair` não aplica nem desfaz
+  Histórico das 77 (só registro; `repair` não aplica nem desfaz
   schema — Rev10 §5.4: nunca usar o histórico como substituto da
   validação estrutural do banco; o registro precisa corresponder
   exatamente às migrations efetivamente aplicadas). Gerar a lista
@@ -301,7 +301,7 @@ par antigo completo.
   ```bash
   versions=$(ls supabase/migrations/*.sql \
     | sed -E 's#.*/([0-9]+)_.*#\1#' | tr '\n' ' ')
-  echo "$versions" | wc -w   # exatamente 76
+  echo "$versions" | wc -w   # exatamente 77
   # pós-virada:
   npx supabase migration repair --status applied $versions \
     --project-ref ynmigmkgvcdlzwhcoejn
@@ -345,7 +345,7 @@ par antigo completo.
 - [x] Exportar o esquema oficial — catálogo completo no backup lógico (fora do git)
 - [x] Realizar backup verdadeiro — lógico somente leitura 16/12/2026 com manifesto/checksums; repetir imediatamente antes da janela (sistema em uso) e sem hashes de senha
 - [x] Restaurar o backup em ambiente isolado — cópia descartável local (PGlite), contagens/somas conferidas
-- [x] Comparar os esquemas antigo e atualizado — legado 7 tabelas × 76 migrations
+- [x] Comparar os esquemas antigo e atualizado — legado 7 tabelas × 77 migrations
 - [x] Preparar migração incremental — `supabase/implantacao-oficial/` (Relatório Final v1.20: legado preservado isolado 7–14 dias, empresas de teste não importadas e exclusão só posterior com lista de UUIDs conferida; rollback funcional completo testado na cópia; backup sem contagens hardcoded; empresa real por UUID confirmado; Bar do Naldo no Essencial R$ 100/mês)
 - [x] Testar a migração sobre os dados isolados — harness da cópia verde, idempotente, rollback provado
 - [x] Reconciliar vendas, estoque, usuários e caixa — diferenças zero na cópia; repetir na janela com backup novo
@@ -386,12 +386,12 @@ restauração que o backup não sustenta.
   pendência sem registro.
 - **Histórico de migrations do oficial**: hoje 0 registradas
   (integração GitHub falhou sem aplicar). Pós-virada, registrar as
-  **76 migrations como aplicadas** no histórico do projeto
+  **77 migrations como aplicadas** no histórico do projeto
   (`supabase_migrations.schema_migrations`, via CLI `migration repair`
   ou registro equivalente conferido no painel) para nenhuma
   ferramenta tentar reaplicá-las; a aplicação em si continua sendo
   pelo runner do §4.10, nunca `db push` sobre o legado. Comandos
-  exatos de `migration repair` applied/reverted com a lista das 76
+  exatos de `migration repair` applied/reverted com a lista das 77
   gerada dos arquivos: §6 (R5).
 - **Auth no rollback**: senhas novas trocadas na janela **continuam
   valendo** (rollback de banco não restaura hashes antigos — o backup

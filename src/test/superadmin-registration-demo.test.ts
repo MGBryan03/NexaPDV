@@ -110,6 +110,14 @@ describe("migration 74 — cadastro, demo, notificações, view-as", () => {
     ).rejects.toThrow();
 
     await db.exec(`SELECT set_config('test.uid', '${OWNER}', false)`);
+    // Regressão RLS storage: dono pending (status pendente, sem
+    // current_company_id) acessa só o próprio company/invoice.
+    const access = await query(
+      `SELECT public.can_access_registration_proof('${COMPANY}/${payment.invoice_id}/comprovante.pdf') AS own,
+              public.can_access_registration_proof('${NALDO_LIKE}/${payment.invoice_id}/comprovante.pdf') AS other_company,
+              public.can_access_registration_proof('${COMPANY}/99999999-9999-4999-8999-333333333339/comprovante.pdf') AS other_invoice`,
+    );
+    expect(access[0]).toMatchObject({ own: true, other_company: false, other_invoice: false });
     await query(
       `SELECT public.submit_registration_payment_proof('${payment.invoice_id}', '${COMPANY}/${payment.invoice_id}/comprovante.pdf', 'comprovante.pdf', 'Pix pago')`,
     );
